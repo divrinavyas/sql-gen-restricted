@@ -6,6 +6,22 @@ global:
   labels:
     app: pep-cgpt-cgf-rstrct-query
     environment: dev
+
+platform-chart:
+  autoscalingEnabled: true
+  hpaConfigMinReplicas: 3
+  hpaConfigMaxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 70
+
+  virtualService: 
+    enabled: true
+    hosts: 
+      - pep-cgpt-cgf-rstrct-query.aisp.gw01.aks01.eus.nonprod.azure.intra.pepsico.com
+    routes:
+    - prefix: /
+      destinationService: pep-cgpt-cgf-rstrct-query
+      port: 8080
   
 app-chart:
   replicaCount: 2
