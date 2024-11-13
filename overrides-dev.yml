@@ -1,0 +1,106 @@
+global:
+  fullnameOverride: "pep-cgpt-cgf-rstrct-query"
+  namespace: pep-eiap-cgf-ckptgpt-dev  
+  autoscalingEnabled: false
+  pdbEnabled: false
+  labels:
+    app: pep-cgpt-cgf-rstrct-query
+    environment: dev
+  
+app-chart:
+  replicaCount: 2
+
+
+  image:    
+    repository: pepeiapeusnonprodaispacr.azurecr.io/pep/eiap/pep-fpa-cockpit-genai-rstrct-query
+    pullPolicy: Always    
+    tag: ""
+    
+  strategy: 
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 75%
+      maxUnavailable: 25%    
+
+      
+  podAnnotations: {}
+
+  podSecurityContext: 
+   runAsNonRoot: true
+
+  securityContext:
+    allowPrivilegeEscalation: false
+    runAsUser: 1000
+  
+  containerPorts:
+  # port number
+  - port: 8080
+  # port name - this is mandatory as the port name is re-used in probes configuration
+    name: "cockpit-port"
+    
+  initContainers: {}
+
+  volumes: {}
+
+  probes:
+    enabled: true
+    liveness:
+      command:
+        - ls
+        - /tmp
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 10
+    readiness:
+      command:
+        - ls
+        - /tmp
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 10
+
+  # probes:
+  #   enabled: true
+  #   liveness:
+  #     path: /docs
+  #     port: 8080
+  #     initialDelaySeconds: 180
+  #     periodSeconds: 60
+  #     timeoutSeconds: 180
+  #     successThreshold: 1
+  #     failureThreshold: 1
+  #   readiness:
+  #     path: /docs
+  #     port: 8080
+  #     initialDelaySeconds: 180
+  #     periodSeconds: 60
+  #     timeoutSeconds: 180
+  #     successThreshold: 1
+  #     failureThreshold: 1   
+
+  resources: 
+    limits:
+      cpu: "2"
+      memory: "3Gi"
+    requests:
+      cpu: "512m"
+      memory: "1481Mi"
+  
+  env:
+  - name: APP_NAME 
+    value: "pep-cgpt-cgf-rstrct-query"
+  
+  
+  topologySpreadConstraints:
+    enabled: false
+    maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+## scheduling section ends ##
