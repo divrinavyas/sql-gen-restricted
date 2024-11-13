@@ -33,8 +33,7 @@ resources:
   repositories:
     - repository: templates
       type: git
-      name: EIAP_DevOps/pep-fpa-cockpit-pipeline-templates
-      ref: asip-cluster-templates
+      name: EIAP_DevOps/pep-fpa-cockpit-pipeline-asip-templates
    
 variables:
   - template: variables.yaml@templates
