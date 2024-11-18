@@ -1,7 +1,7 @@
 import logging
 
 import uvicorn
-from app.routers.summary import router as summary_router
+from app.routers.router import router 
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,7 +30,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(summary_router, tags=["SQLExec"])
+app.include_router(router, tags=["Query"])
 
 @app.get("/alive_check")
 async def read_root():
