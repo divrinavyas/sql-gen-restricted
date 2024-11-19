@@ -3,3 +3,6 @@ uvicorn
 loguru
 python-dotenv
 httpx
+pytest
+pytest-cov
+pytest-asyncio

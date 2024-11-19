@@ -2,15 +2,11 @@ from pydantic import BaseModel, Field, root_validator
 from typing import List, Any, Optional
 from fastapi import HTTPException
 
-
 # Input payload for /process_query
 class QueryPayload(BaseModel):
-    user_query: str
+    query: str
     chat_title: Optional[str]
-    conversationid: Optional[str]
-    userid: Optional[str]
-    start: Optional[int]
-    limit: Optional[int]
+    conversation_id: Optional[str]
     message_id: Optional[str]
 
 class GatewayResponse(BaseModel):
