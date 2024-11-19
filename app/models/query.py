@@ -9,11 +9,18 @@ class QueryPayload(BaseModel):
     conversation_id: Optional[str]
     message_id: Optional[str]
 
-class GatewayResponse(BaseModel):
-    dashboards_data: dict
-    summary: str
-    sql_queries: list[str]
-
+class BackendQueryResponse(BaseModel):
+    status: str
+    message_id: str
+    question: str
+    framed_question: str
+    intent: Optional[str] = None
+    terms: Optional[List[str]] = []
+    glossary: Optional[List[dict]] = []
+    answer: Optional[str] = None
+    dashboards: Optional[List[dict]] = []
+    total_dashboards: int = 0
+    sql_query: Optional[dict] = {}
 
 class ErrorResponse(BaseModel):
     error: str = "Invalid request"

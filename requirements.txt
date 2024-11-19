@@ -6,3 +6,5 @@ httpx
 pytest
 pytest-cov
 pytest-asyncio
+azure-keyvault-secrets
+azure-identity
