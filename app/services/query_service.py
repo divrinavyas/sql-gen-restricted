@@ -24,6 +24,7 @@ SUMMARY_API_URL = secrets.get(EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME) + '
 
 async def timed_request(method, url, headers=None, payload=None):
     start_time = time.time()
+    print('the paylaod we have is ', payload)
     async with httpx.AsyncClient(verify=False) as client:
         response = await client.request(method, url, headers=headers, json=payload)
     elapsed_time = time.time() - start_time
@@ -36,9 +37,14 @@ async def timed_request(method, url, headers=None, payload=None):
     return response.json(), elapsed_time
 
 
-async def execute_query_logic(payload: QueryPayload, user_email: str):
+async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
     # Call Backend API
-    backend_headers = {"X-User-Email": user_email}
+    headers = {
+        "Authorization": "Bearer " + auth_token
+    }    
+    backend_headers = {"version": "v2", "x-authorization-token": headers.get("Authorization"), "x-user-email": user_email}
+
+    # backend_headers = {"x-user-email": user_email, "x-authorization-token":headers}
     print('the backend urls are', BACKEND_API_URL, SQL_EXEC_API_URL, SUMMARY_API_URL)
     print('the response and headers are', backend_headers, payload)
     backend_response, backend_time = await timed_request(
