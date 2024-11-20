@@ -31,15 +31,55 @@ class NotFoundResponse(BaseModel):
     error: str = "Not Found"
     message: str = "Resource not found"
 
-class SQLQueryRequest(BaseModel):
+
+class QAResponseData(BaseModel):
+    message_id: str
+    question: str
+    framed_question: Optional[str]
+    intent: Optional[str] = None
+    terms: Optional[List[str]] = []
+    glossary: Optional[List[dict]] = []
+    answer: Optional[str]
+    dashboards: Optional[List[dict]]
+    total_dashboards: int = 0
+    sql_queries: Optional[List[dict]] = {}
+
+class QAResponse(BaseModel):
+    status: str
+    data: QAResponseData
+
+class SQLExecData(BaseModel):
+    data: List[List[int]]
+
+class SQLExecResponse(BaseModel):
+    code: str
+    status: str
+    message: str
+    data: SQLExecData
+
+class SummaryUsage(BaseModel):
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+
+class SummaryResponse(BaseModel):
+    response: str
+    deployment_id: str
+    usage: SummaryUsage
+    status: str
+
+class SQLOutput(BaseModel):
+    user_query: str
     sql_query: str
+    response: int
 
+class TimeTaken(BaseModel):
+    backend_api_time: float
+    sql_exec_time: Optional[float]
+    summary_api_time: Optional[float]
 
-class SummaryRequest(BaseModel):
-    prompt: str
-    deployement_id: Optional[str]
-    temperature: int
-    max_tokens: int 
-    top_p: str
-    frequency_penalty: int 
-    presence_penalty: int
+class FinalResponse(BaseModel):
+    backend_response: QAResponse
+    sql_outputs: Optional[List[SQLOutput]]
+    summary_response: Optional[SummaryResponse]
+    time_taken: TimeTaken
