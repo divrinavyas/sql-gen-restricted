@@ -1,13 +1,11 @@
 import json
 import time
-import os
 from fastapi import HTTPException
 import httpx
 from app.models.query import QueryPayload
-
-# Fetch secrets during initialization (or pass them as arguments for modularity)
 from app.utils.keyvault_init import azure_keyvault_connector
 from app.utils.keyvault_secrets import EnvironmentVariables
+from app.utils.logger import get_logger
 
 secrets = azure_keyvault_connector.fetch_secrets([
     EnvironmentVariables.QA_BACKEND_HOSTNAME,
@@ -20,9 +18,12 @@ BACKEND_API_URL = secrets.get(EnvironmentVariables.QA_BACKEND_HOSTNAME) + '/api/
 SQL_EXEC_API_URL = secrets.get(EnvironmentVariables.SQL_EXEC_HOSTNAME) + '/api/v2/query'
 SUMMARY_API_URL = secrets.get(EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME) + '/api/v2/query'
 
+logger = get_logger()
 
 async def timed_request(method, url, headers=None, payload=None):
     start_time = time.time()
+    logger.debug("headers ", headers)
+    logger.debug("payload ", payload)
     async with httpx.AsyncClient(verify=False) as client:
         response = await client.request(method, url, headers=headers, json=payload)
     elapsed_time = time.time() - start_time
@@ -36,11 +37,7 @@ async def timed_request(method, url, headers=None, payload=None):
 
 
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
-    # Call Backend API
-    headers = {
-        "Authorization": "Bearer " + auth_token
-    }    
-    backend_headers = {"x-authorization-token": headers.get("Authorization"), "x-user-email": user_email}
+    backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
     backend_response, backend_time = await timed_request(
         "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict()
     )

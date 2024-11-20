@@ -8,7 +8,6 @@ class QueryPayload(BaseModel):
     chat_title: str
     conversation_id: str
     message_id: str
-    version: str
 
 class BackendQueryResponse(BaseModel):
     status: str
