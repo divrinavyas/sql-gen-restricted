@@ -1,19 +1,22 @@
+import json
+import time
+
+import httpx
+from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Header
+
 from app.models.query import QueryPayload, NotFoundResponse, ErrorResponse
 from app.utils.keyvault_init import azure_keyvault_connector
 from app.utils.keyvault_secrets import EnvironmentVariables
 from app.utils.logger import get_logger
-import os
-import time
-import httpx
-import json
 
+load_dotenv()
+
+
+router = APIRouter()
 
 logger = get_logger()
 
-router = APIRouter(
-    tags=["Query"]
-)
 
 # Fetch API URLs from Key Vault
 secrets = azure_keyvault_connector.fetch_secrets([EnvironmentVariables.QA_BACKEND_HOSTNAME, 
@@ -21,9 +24,9 @@ secrets = azure_keyvault_connector.fetch_secrets([EnvironmentVariables.QA_BACKEN
                                                   EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME])
 
 # Extract secrets into variables
-BACKEND_API_URL = secrets.get(EnvironmentVariables.QA_BACKEND_HOSTNAME) + '/api/v2/process_query' if secrets.get(EnvironmentVariables.QA_BACKEND_HOSTNAME) else os.getenv('BACKEND_API_URL')
-SQL_EXEC_API_URL = secrets.get(EnvironmentVariables.SQL_EXEC_HOSTNAME) + '/api/v2/query' if secrets.get(EnvironmentVariables.SQL_EXEC_HOSTNAME) else os.getenv('SQL_EXEC_API_URL')
-SUMMARY_API_URL = secrets.get(EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME) + '/api/v2/query' if secrets.get(EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME) else os.getenv('SUMMARY_API_URL')
+BACKEND_API_URL = secrets.get(EnvironmentVariables.QA_BACKEND_HOSTNAME) + '/api/v2/process_query'
+SQL_EXEC_API_URL = secrets.get(EnvironmentVariables.SQL_EXEC_HOSTNAME) + '/api/v2/query'
+SUMMARY_API_URL = secrets.get(EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME) + '/api/v2/query'
 
 async def timed_request(method, url, headers=None, payload=None):
     print('the inputs are ',method, url,headers, json.dumps(payload))
@@ -40,7 +43,7 @@ async def timed_request(method, url, headers=None, payload=None):
         )
     return response.json(), elapsed_time
 
-@router.post("/process_query", responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}})
+@router.post("/api/{v}/process_query", responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}})
 async def process_query(payload: QueryPayload, x_user_email: str = Header(...)):
     try:
         # Call Backend API

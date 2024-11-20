@@ -1,27 +1,31 @@
- 
-from app.utils.logger import get_logger
 import httpx
-import os
 from fastapi import HTTPException
 
- 
+from app.utils.keyvault_init import azure_keyvault_connector
+from app.utils.keyvault_secrets import EnvironmentVariables
+from app.utils.logger import get_logger
+
 logger = get_logger()
+
+
+class QueryEndpointService:
  
-class Query_Endpoint_Service:
- 
-    def __init__(self): 
+    def __init__(self, bearer_token):
         logger.info("Project Services initiated")
+        self.bearer_token = bearer_token
+        self.GATEWAY_SERVICE_URL = azure_keyvault_connector.fetch_secrets(EnvironmentVariables.QUERY_GATEWAY_HOSTNAME)
     
     # Function to call Gateway service
-    async def call_gateway_service(query: str, OKTA_APP_TOKEN, GATEWAY_SERVICE_URL):
+    @staticmethod
+    async def call_gateway_service(self, query: str, ):
         headers = {
-            "Authorization": f"Bearer {OKTA_APP_TOKEN}",
+            "Authorization": f"Bearer {self.bearer_token}",
             "Content-Type": "application/json"
         }
         payload = {"query": query}
         
         async with httpx.AsyncClient() as client:
-            response = await client.post(GATEWAY_SERVICE_URL, json=payload, headers=headers)
+            response = await client.post(self.GATEWAY_SERVICE_URL, json=payload, headers=headers)
             
         if response.status_code != 200:
             raise HTTPException(

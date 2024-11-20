@@ -1,7 +1,7 @@
 import logging
 
 import uvicorn
-from app.routers.router import router 
+from app.routers.queries import router
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware

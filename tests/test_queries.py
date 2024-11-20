@@ -1,8 +1,9 @@
+from unittest.mock import patch
+
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import AsyncMock, patch
+
 from run import app
-from app.routers.queries import BACKEND_API_URL, SQL_EXEC_API_URL, SUMMARY_API_URL
 
 # Mock the TestClient from FastAPI
 client = TestClient(app)
