@@ -5,9 +5,10 @@ from fastapi import HTTPException
 # Input payload for /process_query
 class QueryPayload(BaseModel):
     query: str
-    chat_title: Optional[str]
-    conversation_id: Optional[str]
-    message_id: Optional[str]
+    chat_title: str
+    conversation_id: str
+    message_id: str
+    version: str
 
 class BackendQueryResponse(BaseModel):
     status: str
