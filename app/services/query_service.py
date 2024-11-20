@@ -3,7 +3,6 @@ import time
 import os
 from fastapi import HTTPException
 import httpx
-import random
 from app.models.query import QueryPayload
 
 # Fetch secrets during initialization (or pass them as arguments for modularity)
@@ -63,21 +62,15 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             sql = query_object.get("sql")
 
             if query_type == "sql" and sql:
-                # sql_response, sql_time = await timed_request(
-                #     "POST", SQL_EXEC_API_URL, payload={"sql_query": sql}
-                # )
-                # sql_outputs.append({
-                #     "user_query": question,
-                #     "sql_query": sql,
-                #     "response": sql_response.get('data', [[None]])[0][0]
-                # })
-                # sql_time_total += sql_time
-                random_number = random.randint(100000, 999999)
+                sql_response, sql_time = await timed_request(
+                    "POST", SQL_EXEC_API_URL, payload={"sql_query": sql}
+                )
                 sql_outputs.append({
                     "user_query": question,
                     "sql_query": sql,
-                    "response": random_number
+                    "response": sql_response.get('data', [[None]])[0][0]
                 })
+                sql_time_total += sql_time
                 
             elif query_type == "calculation":
                 # Add the calculation query details for the LLM to handle
