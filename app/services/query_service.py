@@ -1,7 +1,9 @@
 import json
 import time
+
+import aiohttp
 from fastapi import HTTPException
-import httpx
+
 from app.models.query import QueryPayload
 from app.utils.keyvault_init import azure_keyvault_connector
 from app.utils.keyvault_secrets import EnvironmentVariables
@@ -20,20 +22,29 @@ SUMMARY_API_URL = secrets.get(EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME) + '
 
 logger = get_logger()
 
+
 async def timed_request(method, url, headers=None, payload=None):
     start_time = time.time()
-    logger.debug("headers ", headers)
-    logger.debug("payload ", payload)
-    async with httpx.AsyncClient(verify=False) as client:
-        response = await client.request(method, url, headers=headers, json=payload)
-    elapsed_time = time.time() - start_time
+    async with aiohttp.ClientSession() as session:
+        try:
+            async with session.request(method, url, headers=headers, json=payload, ssl=False) as response:
+                elapsed_time = time.time() - start_time
 
-    if response.status_code != 200:
-        raise HTTPException(
-            status_code=response.status_code,
-            detail=f"Error calling {url}: {response.text}"
-        )
-    return response.json(), elapsed_time
+                if response.status != 200:
+                    error_text = await response.text()
+                    raise HTTPException(
+                        status_code=response.status,
+                        detail=f"Error calling {url}: {error_text}"
+                    )
+
+                response_json = await response.json()
+                return response_json, elapsed_time
+
+        except aiohttp.ClientError as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Request failed: {str(e)}"
+            )
 
 
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
