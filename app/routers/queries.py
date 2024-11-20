@@ -43,8 +43,8 @@ async def timed_request(method, url, headers=None, payload=None):
         )
     return response.json(), elapsed_time
 
-@router.post("/api/{v}/process_query", responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}})
-async def process_query(payload: QueryPayload, x_user_email: str = Header(...)):
+@router.post("/api/{v}/execute_query", responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}})
+async def execute_query(payload: QueryPayload, x_user_email: str = Header(...)):
     try:
         # Call Backend API
         backend_headers = {"X-User-Email": x_user_email}
