@@ -53,7 +53,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict()
     )
 
-    sql_queries = backend_response.get('data').get("sql_queries", [])
+    sql_queries = backend_response.get('data').get("sql_query", [])
     glossary = backend_response.get('data').get("glossary", [])
     terms = backend_response.get('data').get("terms", [])
     intent = backend_response.get('data').get("intent", "")
