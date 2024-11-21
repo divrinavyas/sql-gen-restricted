@@ -61,7 +61,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     sql_outputs = []
     sql_time_total = 0
     summary_time = 0
-    summary_response = []
+    summary_response = {}
     calculation_queries = []
     if sql_queries:
         for query_object in sql_queries:
