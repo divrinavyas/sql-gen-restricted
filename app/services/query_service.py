@@ -29,21 +29,12 @@ async def timed_request(method, url, headers=None, payload=None):
         try:
             async with session.request(method, url, headers=headers, json=payload, ssl=False) as response:
                 elapsed_time = time.time() - start_time
-
-                if response.status != 200:
-                    error_text = await response.text()
-                    raise HTTPException(
-                        status_code=response.status,
-                        detail=f"Error calling {url}: {error_text}"
-                    )
-
                 response_json = await response.json()
                 return response_json, elapsed_time
-
-        except aiohttp.ClientError as e:
+        except Exception as e:
             raise HTTPException(
-                status_code=500,
-                detail=f"Request failed: {str(e)}"
+                status_code=response.status,
+                detail=f"Error. Reason {str(e)}"
             )
 
 
