@@ -63,15 +63,15 @@ class SummaryUsage(BaseModel):
     total_tokens: int
 
 class SummaryResponse(BaseModel):
-    response: str
-    deployment_id: str
-    usage: SummaryUsage
-    status: str
+    response: Optional[str] = None
+    deployment_id: Optional[str] = None
+    usage: Optional[SummaryUsage] = None
+    status: Optional[str] = None
 
 class SQLOutput(BaseModel):
     user_query: str
     sql_query: str
-    response: int
+    response: float
 
 class TimeTaken(BaseModel):
     backend_api_time: float
@@ -80,6 +80,6 @@ class TimeTaken(BaseModel):
 
 class FinalResponse(BaseModel):
     backend_response: QAResponse
-    sql_outputs: Optional[List[SQLOutput]]
-    summary_response: Optional[SummaryResponse]
+    sql_outputs: Optional[List[SQLOutput]] = []
+    summary_response: Optional[SummaryResponse] = {}
     time_taken: TimeTaken
