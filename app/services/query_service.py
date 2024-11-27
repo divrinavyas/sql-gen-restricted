@@ -3,7 +3,7 @@ import time
 
 import aiohttp
 from fastapi import HTTPException
-
+from aiohttp import ClientResponseError
 from app.models.query import QueryPayload
 from app.utils.keyvault_init import azure_keyvault_connector
 from app.utils.keyvault_secrets import EnvironmentVariables
@@ -33,8 +33,8 @@ async def timed_request(method, url, headers=None, payload=None):
                 return response_json, elapsed_time
         except Exception as e:
             raise HTTPException(
-                status_code=response.status,
-                detail=f"Error. Reason {str(e)}"
+                status_code=500,
+                detail=f"Error: Reason {str(e)}"
             )
 
 
@@ -43,7 +43,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     backend_response, backend_time = await timed_request(
         "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict()
     )
-
+    print('the backend api resposne is ', backend_response)
     sql_queries = backend_response.get('data').get("sql_query", [])
     glossary = backend_response.get('data').get("glossary", [])
     terms = backend_response.get('data').get("terms", [])
@@ -85,30 +85,28 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         prompt = (
             f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
             f"Below is the detailed information provided for generating the best possible answer. Use this information "
-            f"to craft a well-organized, clear, and comprehensive response. Be specific and base your response strictly "
+            f"to craft a well-organized, clear, and comprehensive response in Markdown format. Be specific and base your response strictly "
             f"on the provided details without introducing any additional information.\n\n"
             f"### User Query\n"
             f"{payload.query}\n\n"
             f"### Intent\n"
             f"{intent}\n\n"
-            f"### Terms\n"
-            f"{', '.join(terms)}\n\n"
-            f"### Glossary\n"
-            f"{json.dumps(glossary, indent=4)}\n\n"
-            f"### SQL Outputs (if any)\n"
+            + (f"### Terms\n{', '.join(terms)}\n\n" if terms else '')
+            + (f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else '')
+            + f"### SQL Outputs (if any)\n"
             f"{json.dumps(sql_outputs, indent=4) if sql_outputs else 'No SQL outputs available'}\n\n"
-            f"{calculation_section}"
+            f"{calculation_section if calculation_section else ''}"
             f"### Additional Instructions\n"
-            f"1. For the query, explicitly mention that the following extracted terms and glossary were used to provide the response.\n"
-            f"2. Use only the provided terms, glossary, and intent as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"3. Ensure insights are clear, actionable, and highlight key takeaways effectively.\n\n"
-            f"### Instructions for the Response\n"
-            f"1. Summarize key insights based on the provided SQL outputs and glossary.\n"
-            f"2. Highlight important takeaways.\n"
-            f"3. Include recommendations if applicable.\n"
-            f"4. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-
+            f"1. Generate your response strictly in **Markdown format**.\n"
+            f"2. Explicitly mention that the following extracted terms and glossary (if provided) were used to provide the response and don't mention about the SQL outputs (if provided).\n"
+            f"3. Use only the provided terms, glossary, and intent as the foundation of your response. Do not include any additional, unrelated information.\n"
+            f"4. When presenting large numerical values, round them off to two decimal places and scale them appropriately. For example, display $352.81m instead of $352812894.1822.\n"
+            f"5. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"6. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+            f"7. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
         )
+
+
 
         llm_payload = {
             "prompt": prompt,
@@ -119,7 +117,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             "frequency_penalty": 0,
             "presence_penalty": 0
         }
-
+        print(json.dumps(llm_payload))
         summary_response, summary_time = await timed_request(
             "POST", SUMMARY_API_URL, payload=llm_payload
         )
