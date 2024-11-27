@@ -30,7 +30,12 @@ async def timed_request(method, url, headers=None, payload=None):
             async with session.request(method, url, headers=headers, json=payload, ssl=False) as response:
                 elapsed_time = time.time() - start_time
                 response_json = await response.json()
-                return response_json, elapsed_time
+                if response.status != 200:
+                    raise HTTPException(
+                        status_code=response.status,
+                        detail=f"Reason: {response_json.get('detail', {}).get('message', 'Something wrong')}, url: {url}"
+                    )
+            return response_json, elapsed_time
         except Exception as e:
             raise HTTPException(
                 status_code=500,
@@ -43,11 +48,10 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     backend_response, backend_time = await timed_request(
         "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict()
     )
-    print('the backend api resposne is ', backend_response)
-    sql_queries = backend_response.get('data').get("sql_query", [])
-    glossary = backend_response.get('data').get("glossary", [])
-    terms = backend_response.get('data').get("terms", [])
-    intent = backend_response.get('data').get("intent", "")
+    sql_queries = backend_response.get('response').get('data').get("sql_query", [])
+    glossary = backend_response.get('response').get('data').get("glossary", [])
+    terms = backend_response.get('response').get('data').get("terms", [])
+    intent = backend_response.get('response').get('data').get("intent", "")
 
     sql_outputs = []
     sql_time_total = 0
@@ -75,7 +79,6 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 # Add the calculation query details for the LLM to handle
                 calculation_queries.append(question)
 
-        print('the sql_outputs are', sql_outputs)
         # Create prompt for the LLM
         calculation_section =  (
             f"Additionally, perform the following calculation based on the SQL outputs:\n"
@@ -129,7 +132,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     }
 
     return {
-        "backend_response": backend_response,
+        "backend_response": backend_response.get('response'),
         "sql_outputs": sql_outputs,
         "summary_response": summary_response,
         "time_taken": time_taken
