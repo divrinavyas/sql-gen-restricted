@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, root_validator
-from typing import List, Any, Optional
+from typing import List, Any, Optional, Union
 from fastapi import HTTPException
 
 # Input payload for /process_query
@@ -42,7 +42,7 @@ class QAResponseData(BaseModel):
     answer: Optional[str]
     dashboards: Optional[List[dict]]
     total_dashboards: int = 0
-    sql_query: Optional[dict] = {}
+    sql_query: Optional[Union[dict, list]] = []
 
 class QAResponse(BaseModel):
     status: str
