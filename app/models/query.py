@@ -42,7 +42,7 @@ class QAResponseData(BaseModel):
     answer: Optional[str]
     dashboards: Optional[List[dict]]
     total_dashboards: int = 0
-    sql_queries: Optional[List[dict]] = {}
+    sql_query: Optional[dict] = {}
 
 class QAResponse(BaseModel):
     status: str

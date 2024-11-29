@@ -59,7 +59,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     summary_response = {}
     calculation_queries = []
     if sql_queries:
-        for query_object in sql_queries:
+        for query_object in sql_queries.get('sql_responses'):
             question = query_object.get("subquery")
             query_type = query_object.get("type")
             sql = query_object.get("sql")
