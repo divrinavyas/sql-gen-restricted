@@ -39,7 +39,7 @@ async def timed_request(method, url, headers=None, payload=None):
         except Exception as e:
             raise HTTPException(
                 status_code=500,
-                detail=f"Error: Reason {str(e)}"
+                detail=f"Error: Reason {str(e)}, url:{url}"
             )
 
 
@@ -48,10 +48,11 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     backend_response, backend_time = await timed_request(
         "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict()
     )
-    sql_queries = backend_response.get('response').get('data').get("sql_query", [])
-    glossary = backend_response.get('response').get('data').get("glossary", [])
-    terms = backend_response.get('response').get('data').get("terms", [])
-    intent = backend_response.get('response').get('data').get("intent", "")
+    backend_response = backend_response.get('response')
+    sql_queries = backend_response.get('data').get("sql_query", [])
+    glossary = backend_response.get('data').get("glossary", [])
+    terms = backend_response.get('data').get("terms", [])
+    intent = backend_response.get('data').get("intent", "")
 
     sql_outputs = []
     sql_time_total = 0
@@ -133,11 +134,12 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
             f"   - Mention assumptions provided in the sub_query, and ensure they are explained in detail.\n"
             f"3. Explicitly mention that the following extracted terms and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
-            f"4. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"5. When presenting large numerical values, round them off to two decimal places and scale them appropriately. For example, display $352.81m instead of $352812894.1822.\n"
-            f"6. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-            f"7. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-            f"8. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+            f"4. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+            f"5. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+            f"6. When presenting large numerical values, round them off to two decimal places and scale them appropriately. For example, display $352.81m instead of $352812894.1822.\n"
+            f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+            f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
         )
 
 
@@ -163,7 +165,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     }
 
     return {
-        "backend_response": backend_response.get('response'),
+        "backend_response": backend_response,
         "sql_outputs": sql_outputs,
         "summary_response": summary_response,
         "time_taken": time_taken
