@@ -109,8 +109,6 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             f"7. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
         )
 
-
-
         llm_payload = {
             "prompt": prompt,
             "Deployment ID": "meta-llama-3-1-70b-instruct-3",
@@ -120,20 +118,19 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             "frequency_penalty": 0,
             "presence_penalty": 0
         }
-        print(json.dumps(llm_payload))
+
+        logger.info(f"Summary response in {summary_time}s: . Response {summary_response}")
         summary_response, summary_time = await timed_request(
             "POST", SUMMARY_API_URL, payload=llm_payload
         )
 
-    time_taken = {
-        "backend_api_time": backend_time,
-        "sql_exec_time": sql_time_total,
-        "summary_api_time": summary_time
-    }
+    exec_time = backend_response.get('response').get('data').get("exec_time", {})
+    exec_time['sql_exec_time'] = sql_time_total
+    exec_time['summary_api_time'] = summary_time
 
     return {
         "backend_response": backend_response.get('response'),
         "sql_outputs": sql_outputs,
         "summary_response": summary_response,
-        "time_taken": time_taken
+        "time_taken": exec_time
     }
