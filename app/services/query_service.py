@@ -39,7 +39,7 @@ async def timed_request(method, url, headers=None, payload=None):
         except Exception as e:
             raise HTTPException(
                 status_code=500,
-                detail=f"Error: Reason {str(e)}"
+                detail=f"Error: Reason {str(e)}, url:{url}"
             )
 
 
@@ -48,10 +48,11 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     backend_response, backend_time = await timed_request(
         "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict()
     )
-    sql_queries = backend_response.get('response').get('data').get("sql_query", [])
-    glossary = backend_response.get('response').get('data').get("glossary", [])
-    terms = backend_response.get('response').get('data').get("terms", [])
-    intent = backend_response.get('response').get('data').get("intent", "")
+    backend_response = backend_response.get('response')
+    sql_queries = backend_response.get('data').get("sql_query", [])
+    glossary = backend_response.get('data').get("glossary", [])
+    terms = backend_response.get('data').get("terms", [])
+    intent = backend_response.get('data').get("intent", "")
 
     sql_outputs = []
     sql_time_total = 0
@@ -68,10 +69,30 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 sql_response, sql_time = await timed_request(
                     "POST", SQL_EXEC_API_URL, payload={"sql_query": sql}
                 )
+                
+                response_data = sql_response.get('data', [])
+                processed_output = {}
+
+                if response_data:
+                    first_entry = response_data[0]
+                    
+                    # Case: Each entry has a category and a value
+                    if isinstance(first_entry, list) and len(first_entry) > 1 and isinstance(first_entry[0], str):
+                        processed_output = {entry[0]: entry[1] for entry in response_data if len(entry) > 1}
+                    
+                    # Case: Each entry is a single value
+                    elif isinstance(first_entry, list) and len(first_entry) == 1:
+                        processed_output = {"values": [entry[0] for entry in response_data]}
+                    
+                    # Handle any unexpected structure
+                    else:
+                        processed_output = {"raw_data": response_data}
+
                 sql_outputs.append({
                     "user_query": question,
                     "sql_query": sql,
-                    "response": sql_response.get('data', [[None]])[0][0]
+                    "response": processed_output,
+                    "assumptions": query_object.get("assumptions")
                 })
                 sql_time_total += sql_time
                 
@@ -97,16 +118,33 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             + (f"### Terms\n{', '.join(terms)}\n\n" if terms else '')
             + (f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else '')
             + f"### SQL Outputs (if any)\n"
-            f"{json.dumps(sql_outputs, indent=4) if sql_outputs else 'No SQL outputs available'}\n\n"
-            f"{calculation_section if calculation_section else ''}"
+            + (
+                '\n'.join(
+                    f"Subquery: {item['user_query']}\n"
+                    f"Assumptions: {item['assumptions']}\n"
+                    f"Response: {item['response']}\n"
+                    for item in sql_outputs
+                ) if sql_outputs else 'No SQL outputs available'
+            )
+            + "\n\n"
+            + f"{calculation_section if calculation_section else ''}"
             f"### Additional Instructions\n"
             f"1. Generate your response strictly in **Markdown format**.\n"
-            f"2. Explicitly mention that the following extracted terms and glossary (if provided) were used to provide the response and don't mention about the SQL outputs (if provided).\n"
-            f"3. Use only the provided terms, glossary, and intent as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"4. When presenting large numerical values, round them off to two decimal places and scale them appropriately. For example, display $352.81m instead of $352812894.1822.\n"
-            f"5. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-            f"6. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-            f"7. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+            f"2. Use the following extracted terms, glossary, and assumptions (if any) to provide the response.\n"
+            f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
+            f"   - Mention assumptions provided in the sub_query, and ensure they are explained in detail.\n"
+            f"3. Explicitly mention that the following extracted terms and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+            f"4. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+            f"5. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+            f"6. Ensure that absolute numerical values are **correctly scaled and formatted** as follows:\n"
+            f"   - For values greater than or equal to 1 billion, divide by 1,000,000,000 and round to two decimal places, appending 'B'.\n"
+            f"   - For values between 1 million and 1 billion, divide by 1,000,000 and round to two decimal places, appending 'M'.\n"
+            f"   - Ensure no incorrect scaling, such as $5.58B for $558 million (should be $558M).\n"
+            f"   - For values between 1,000 and 1 million, divide by 1,000 and round to two decimal places, appending 'K'.\n"
+            f"   - For numbers less than 1,000, retain the value as is without scaling.\n"
+            f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+            f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
         )
 
         llm_payload = {
@@ -129,7 +167,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     exec_time['summary_api_time'] = summary_time
 
     return {
-        "backend_response": backend_response.get('response'),
+        "backend_response": backend_response,
         "sql_outputs": sql_outputs,
         "summary_response": summary_response,
         "time_taken": exec_time

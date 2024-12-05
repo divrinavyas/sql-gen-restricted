@@ -71,7 +71,7 @@ class SummaryResponse(BaseModel):
 class SQLOutput(BaseModel):
     user_query: str
     sql_query: str
-    response: Optional[float] = None
+    response: Optional[Any] = None
 
 class TimeTaken(BaseModel):
     backend_api_time: float
