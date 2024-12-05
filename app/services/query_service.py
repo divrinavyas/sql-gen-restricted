@@ -156,13 +156,11 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             "frequency_penalty": 0,
             "presence_penalty": 0
         }
-
-        logger.info(f"Summary response in {summary_time}s: . Response {summary_response}")
         summary_response, summary_time = await timed_request(
             "POST", SUMMARY_API_URL, payload=llm_payload
         )
 
-    exec_time = backend_response.get('response').get('data').get("exec_time", {})
+    exec_time = backend_response.get('data').get("exec_time", {})
     exec_time['sql_exec_time'] = sql_time_total
     exec_time['summary_api_time'] = summary_time
 
