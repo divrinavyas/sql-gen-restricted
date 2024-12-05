@@ -73,13 +73,9 @@ class SQLOutput(BaseModel):
     sql_query: str
     response: Optional[Any] = None
 
-class TimeTaken(BaseModel):
-    backend_api_time: float
-    sql_exec_time: Optional[float]
-    summary_api_time: Optional[float]
 
 class FinalResponse(BaseModel):
     backend_response: QAResponse
     sql_outputs: Optional[List[SQLOutput]] = []
     summary_response: Optional[SummaryResponse] = {}
-    time_taken: TimeTaken
+    time_taken: Optional[dict] = {}
