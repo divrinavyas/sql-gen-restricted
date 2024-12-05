@@ -5,7 +5,7 @@ global:
   pdbEnabled: false
   labels:
     app: pep-cgpt-cgf-rstrct-query
-    environment: dev
+    environment: qa
 
 platform-chart:
   autoscalingEnabled: true
