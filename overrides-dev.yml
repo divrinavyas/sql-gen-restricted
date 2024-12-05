@@ -1,6 +1,6 @@
 global:
   fullnameOverride: "pep-cgpt-cgf-rstrct-query"
-  namespace: pep-eiap-cgf-ckptgpt-dev  
+  namespace: pep-eiap-cgf-ckptgpt-qa 
   autoscalingEnabled: false
   pdbEnabled: false
   labels:
