@@ -17,15 +17,8 @@ router = APIRouter()
     response_model=FinalResponse, responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}}
     )
 async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_bearer_token),userid: str = Depends(get_user_email)):
-    try:
-        response = await execute_query_logic(payload, bearer_token, userid)
-        return response
-    except Exception as e:
-        tb = traceback.format_exc()
-        raise HTTPException(
-            status_code=e.status_code,  # HTTP status code for Request Timeout
-            detail=str(e)
-        )
+    response = await execute_query_logic(payload, bearer_token, userid)
+    return response
 
 
 @router.post("/test_suit")
