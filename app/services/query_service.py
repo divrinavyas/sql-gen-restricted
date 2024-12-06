@@ -2,6 +2,7 @@ import json
 import time
 import traceback
 import aiohttp
+import asyncio
 from fastapi import HTTPException
 from app.models.query import QueryPayload
 from app.utils.keyvault_init import azure_keyvault_connector
@@ -21,6 +22,48 @@ SUMMARY_API_URL = secrets.get(EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME) + '
 
 logger = get_logger()
 
+async def process_sql_query(query_object):
+    """Process individual SQL queries concurrently."""
+    question = query_object.get("subquery")
+    query_type = query_object.get("type")
+    sql = query_object.get("sql")
+    processed_output = {}
+    sql_outputs = []
+    calculation_queries = []
+
+    if query_type == "sql" and sql:
+        print(sql)
+        sql_response = await timed_request(
+            "POST", SQL_EXEC_API_URL, payload={"sql_query": sql}
+        )
+        response_data = sql_response.get('data', [])
+
+        if response_data:
+            first_entry = response_data[0]
+            
+            # Case: Each entry has a category and a value
+            if isinstance(first_entry, list) and len(first_entry) > 1 and isinstance(first_entry[0], str):
+                processed_output = {entry[0]: entry[1] for entry in response_data if len(entry) > 1}
+            
+            # Case: Each entry is a single value
+            elif isinstance(first_entry, list) and len(first_entry) == 1:
+                processed_output = {"values": [entry[0] for entry in response_data]}
+            
+            # Handle any unexpected structure
+            else:
+                processed_output = {"raw_data": response_data}
+
+        sql_outputs.append({
+            "user_query": question,
+            "sql_query": sql,
+            "response": processed_output,
+            "assumptions": query_object.get("assumptions")
+        })
+    elif query_type == "calculation":
+        calculation_queries.append(question)
+
+    # Ensure consistent return of two elements
+    return sql_outputs, calculation_queries
 
 async def timed_request(method, url, headers=None, payload=None):
     async with aiohttp.ClientSession() as session:
@@ -33,7 +76,7 @@ async def timed_request(method, url, headers=None, payload=None):
                 if "detail" in response_json.keys() and isinstance(response_json['detail'], dict):
                     details = response_json.get("detail")
                     message = details.get('message', "")
-                    tb = details('traceback', "")
+                    tb = details.get('traceback', "")
                 elif "message" in response_json.keys():
                     message = response_json.get("message", "")
                 raise Exception(status_code, message, tb)
@@ -49,10 +92,12 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         )
         backend_time = time.time() - start_time
         backend_response = backend_response.get('response')
+        print('the backend response is ', backend_response)
         sql_queries = backend_response.get('data').get("sql_query", [])
         glossary = backend_response.get('data').get("glossary", [])
         terms = backend_response.get('data').get("terms", [])
         intent = backend_response.get('data').get("intent", "")
+        framed_query = backend_response.get('data').get("framed_question", "")
 
         sql_outputs = []
         sql_time_total = 0
@@ -61,45 +106,13 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         calculation_queries = []
         start_time = time.time()
         if sql_queries:
-            for query_object in sql_queries.get('sql_responses'):
-                question = query_object.get("subquery")
-                query_type = query_object.get("type")
-                sql = query_object.get("sql")
-
-                if query_type == "sql" and sql:
-                    sql_response = await timed_request(
-                        "POST", SQL_EXEC_API_URL, payload={"sql_query": sql}
-                    )
-
-                    response_data = sql_response.get('data', [])
-                    processed_output = {}
-
-                    if response_data:
-                        first_entry = response_data[0]
-
-                        # Case: Each entry has a category and a value
-                        if isinstance(first_entry, list) and len(first_entry) > 1 and isinstance(first_entry[0], str):
-                            processed_output = {entry[0]: entry[1] for entry in response_data if len(entry) > 1}
-
-                        # Case: Each entry is a single value
-                        elif isinstance(first_entry, list) and len(first_entry) == 1:
-                            processed_output = {"values": [entry[0] for entry in response_data]}
-
-                        # Handle any unexpected structure
-                        else:
-                            processed_output = {"raw_data": response_data}
-
-                    sql_outputs.append({
-                        "user_query": question,
-                        "sql_query": sql,
-                        "response": processed_output,
-                        "assumptions": query_object.get("assumptions")
-                    })
-                elif query_type == "calculation":
-                    # Add the calculation query details for the LLM to handle
-                    calculation_queries.append(question)
+            results = await asyncio.gather(*[process_sql_query(query_object) for query_object in sql_queries.get('sql_responses', [])])
+            for outputs, calculations in results:
+                sql_outputs.extend(outputs)
+                calculation_queries.extend(calculations)
             sql_time_total = time.time() - start_time
 
+            print('the sql_outputs are ', sql_outputs)
             start_time = time.time()
             # Create prompt for the LLM
             calculation_section =  (
@@ -131,21 +144,28 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 + f"{calculation_section if calculation_section else ''}"
                 f"### Additional Instructions\n"
                 f"1. Generate your response strictly in **Markdown format**.\n"
-                f"2. Use the following extracted terms, glossary, and assumptions (if any) to provide the response.\n"
+                f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
+                f"  -All currencies should always be in US Dollars\n"
+                f"3. Check if the User query {payload.query} is similar to framed_query: {framed_query}, if it's similar then ignore this step completely and if they both differ then only mention that the processing and response are based on the framed query "
+                f"4. Use the following extracted terms, glossary, and assumptions (if any) to provide the response.\n"
                 f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
-                f"   - Mention assumptions provided in the sub_query, and ensure they are explained in detail.\n"
-                f"3. Explicitly mention that the following extracted terms and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
-                f"4. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-                f"5. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-                f"6. Ensure that absolute numerical values are **correctly scaled and formatted** as follows:\n"
-                f"   - For values greater than or equal to 1 billion, divide by 1,000,000,000 and round to two decimal places, appending 'B'.\n"
-                f"   - For values between 1 million and 1 billion, divide by 1,000,000 and round to two decimal places, appending 'M'.\n"
-                f"   - Ensure no incorrect scaling, such as $5.58B for $558 million (should be $558M).\n"
-                f"   - For values between 1,000 and 1 million, divide by 1,000 and round to two decimal places, appending 'K'.\n"
-                f"   - For numbers less than 1,000, retain the value as is without scaling.\n"
-                f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-                f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-                f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+                f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
+                f"5. Explicitly mention that the following extracted terms and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+                f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+                f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+                f"8. **Scale large absolute numbers appropriately and accurately**:\n"
+                f"   - **≥ 1 billion**: Divide by **1,000,000,000**, round to **two decimal places**, and append **'B'**.\n"
+                f"     - Example: $1,234,567,890 → $1.23B\n"
+                f"   - **1 million ≤ value < 1 billion**: Divide by **1,000,000**, round to **two decimal places**, and append **'M'**.\n"
+                f"     - Example: $456,789,123 → $456.79M\n"
+                f"   - **1,000 ≤ value < 1 million**: Divide by **1,000**, round to **two decimal places**, and append **'K'**.\n"
+                f"     - Example: $123,456 → $123.46K\n"
+                f"   - **< 1,000**: Retain the value as is without scaling.\n"
+                f"     - Example: $789 → $789\n"
+                f"   - **Avoid scaling errors**: Double-check values, e.g., $558M ≠ $5.58B.\n"
+                f"9. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+                f"10. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+                f"11. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             )
 
             llm_payload = {
@@ -157,6 +177,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 "frequency_penalty": 0,
                 "presence_penalty": 0
             }
+            print(json.dumps(llm_payload))
             summary_response = await timed_request(
                 "POST", SUMMARY_API_URL, payload=llm_payload
             )
@@ -177,16 +198,16 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         if len(e.args) > 1:
             status_code = e.args[0]
             message = str(e.args[1])
-            tb = e.args[2]
+            tb = e.args[2] if e.args[2] else ""
         else:
             status_code=500
             message = str(e)
         raise HTTPException(
             status_code=status_code,
-            detail={
-                "code": status_code,
-                "response": [],
-                "message": message,
-                "traceback": tb
-            }
+            detail=(
+                f"Code: {status_code}\n"
+                f"Response: {json.dumps([])}\n"  
+                f"Message: {message}\n"
+                f"Traceback: {tb}"
+            )
         )
