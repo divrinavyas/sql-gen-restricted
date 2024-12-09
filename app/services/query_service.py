@@ -96,6 +96,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         sql_queries = backend_response.get('data').get("sql_query", [])
         glossary = backend_response.get('data').get("glossary", [])
         terms = backend_response.get('data').get("terms", [])
+        terms_and_types = backend_response.get('data').get("terms_and_types", [])
         intent = backend_response.get('data').get("intent", "")
         framed_query = backend_response.get('data').get("framed_question", "")
 
@@ -129,7 +130,11 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"{payload.query}\n\n"
                 f"### Intent\n"
                 f"{intent}\n\n"
-                + (f"### Terms\n{', '.join(terms)}\n\n" if terms else '')
+                + (
+                    f"### Terms and Types\n"
+                    f"{json.dumps(terms_and_types, indent=4)}\n\n"
+                    if terms_and_types else ''
+                )
                 + (f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else '')
                 + f"### SQL Outputs (if any)\n"
                 + (
@@ -145,12 +150,13 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"### Additional Instructions\n"
                 f"1. Generate your response strictly in **Markdown format**.\n"
                 f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
-                f"  -All currencies should always be in US Dollars\n"
-                f"3. Check if the User query {payload.query} is similar to framed_query: {framed_query}, if it's similar then ignore this step completely and if they both differ then only mention that the processing and response are based on the framed query "
-                f"4. Use the following extracted terms, glossary, and assumptions (if any) to provide the response.\n"
+                f"   - All currencies should always be in US Dollars.\n"
+                f"3. Check if the User Query ({payload.query}) is similar to framed_query: {framed_query}. If it's similar, then ignore this step completely. If they both differ, then explicitly state: \n"
+                f"   - 'This response is based on the framed query: \"{framed_query}\"' before presenting the answer.\n"
+                f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
                 f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
                 f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-                f"5. Explicitly mention that the following extracted terms and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+                f"5. Explicitly mention that the following extracted terms with their types and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
                 f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
                 f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
                 f"8. **Scale large absolute numbers appropriately and accurately**:\n"
