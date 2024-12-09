@@ -156,7 +156,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
                 f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
                 f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-                f"5. Explicitly mention that the following extracted terms with their types and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+                f"5. Explicitly mention that the following extracted terms with their type and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
                 f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
                 f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
                 f"8. **Scale large absolute numbers appropriately and accurately**:\n"
