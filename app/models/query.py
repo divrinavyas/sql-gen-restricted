@@ -38,7 +38,7 @@ class QAResponseData(BaseModel):
     framed_question: Optional[str]
     intent: Optional[str] = None
     terms: Optional[List[str]] = []
-    glossary: Optional[dict] = []
+    glossary: Optional[List[dict]] = []
     answer: Optional[str]
     dashboards: Optional[List[dict]]
     total_dashboards: int = 0
