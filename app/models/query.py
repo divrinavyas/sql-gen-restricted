@@ -1,6 +1,7 @@
-from pydantic import BaseModel, Field, root_validator
 from typing import List, Any, Optional, Union
-from fastapi import HTTPException
+
+from pydantic import BaseModel
+
 
 # Input payload for /process_query
 class QueryPayload(BaseModel):

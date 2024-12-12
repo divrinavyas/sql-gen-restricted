@@ -5,20 +5,15 @@ import aiohttp
 import asyncio
 from fastapi import HTTPException
 from app.models.query import QueryPayload
-from app.utils.keyvault_init import azure_keyvault_connector
-from app.utils.keyvault_secrets import EnvironmentVariables
+from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger
 
-secrets = azure_keyvault_connector.fetch_secrets([
-    EnvironmentVariables.QA_BACKEND_HOSTNAME,
-    EnvironmentVariables.SQL_EXEC_HOSTNAME,
-    EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME
-])
 
+settings = get_settings()
 # Extract secrets into variables
-BACKEND_API_URL = secrets.get(EnvironmentVariables.QA_BACKEND_HOSTNAME) + '/api/v2/process_query'
-SQL_EXEC_API_URL = secrets.get(EnvironmentVariables.SQL_EXEC_HOSTNAME) + '/api/v2/query'
-SUMMARY_API_URL = secrets.get(EnvironmentVariables.SUMMARY_SERVICE_HOSTNAME) + '/api/v2/query'
+BACKEND_API_URL = settings.qa_backend_hostname + '/api/v2/process_query'
+SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
+SUMMARY_API_URL = settings.summary_service_hostname + '/api/v2/query'
 
 logger = get_logger()
 

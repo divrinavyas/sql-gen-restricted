@@ -1,3 +1,4 @@
-from app.utils.keyvault_connector import KeyvaultConnector
+from app.utils.keyvault_secrets import get_settings
 
-azure_keyvault_connector = KeyvaultConnector()
+# Get the cached settings instance
+settings = get_settings()
