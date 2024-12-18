@@ -149,9 +149,6 @@ async def test_suit(
         if "Queries" not in questions_df.columns:
             raise HTTPException(status_code=400, detail="Excel file must contain a 'Queries' column.")
 
-        # Limit processing to the first two rows for testing purposes
-        questions_df = questions_df.head(2)
-
         # Schedule background job
         background_tasks.add_task(process_queries, questions_df, bearer_token, userid)
         return {"message": "File uploaded successfully. Processing in the background."}
