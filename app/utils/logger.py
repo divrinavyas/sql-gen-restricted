@@ -116,7 +116,7 @@ class LoggerManager:
         my_format = (
             "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
             "<level>{level: <8}</level> | "
-            "Microservice: <cyan>Tab_Rstrct_SQLExec</cyan> | "
+            "Microservice: <cyan>Tab_Rstrct_Query</cyan> | "
             "File: <cyan>{extra[file]}:{extra[line]}</cyan> | "
             "Class: <cyan>{extra[module]}</cyan> | "
             "Function: <cyan>{extra[function]}</cyan> | "
