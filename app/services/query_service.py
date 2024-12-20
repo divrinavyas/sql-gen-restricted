@@ -27,7 +27,6 @@ async def process_sql_query(query_object):
     calculation_queries = []
 
     if query_type == "sql" and sql:
-        print(sql)
         sql_response = await timed_request(
             "POST", SQL_EXEC_API_URL, payload={"sql_query": sql}
         )
@@ -64,7 +63,7 @@ async def timed_request(method, url, headers=None, payload=None):
     async with aiohttp.ClientSession() as session:
         async with session.request(method, url, headers=headers, json=payload, ssl=False) as response:
             response_json = await response.json()
-            logger.info(f"Response from {url}: {response}")
+            logger.info(f"Response received from service: {url}")
             if response.status != 200:
                 status_code = response_json['status_code'] if "status_code" in response_json.keys() else 500
                 tb = ""
@@ -87,10 +86,8 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         )
         backend_time = time.time() - start_time
         backend_response = backend_response.get('response')
-        print('the backend response is ', backend_response)
         sql_queries = backend_response.get('data').get("sql_query", [])
         glossary = backend_response.get('data').get("glossary", [])
-        terms = backend_response.get('data').get("terms", [])
         terms_and_types = backend_response.get('data').get("terms_and_types", [])
         intent = backend_response.get('data').get("intent", "")
         framed_query = backend_response.get('data').get("framed_question", "")
@@ -107,8 +104,6 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 sql_outputs.extend(outputs)
                 calculation_queries.extend(calculations)
             sql_time_total = time.time() - start_time
-
-            print('the sql_outputs are ', sql_outputs)
             start_time = time.time()
             # Create prompt for the LLM
             calculation_section =  (
@@ -179,7 +174,6 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 "frequency_penalty": 0,
                 "presence_penalty": 0
             }
-            print(json.dumps(llm_payload))
             summary_response = await timed_request(
                 "POST", SUMMARY_API_URL, payload=llm_payload
             )
