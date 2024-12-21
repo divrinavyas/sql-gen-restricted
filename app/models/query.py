@@ -17,7 +17,7 @@ class BackendQueryResponse(BaseModel):
     framed_question: str
     intent: Optional[str] = None
     terms: Optional[List[str]] = []
-    glossary: Optional[List[dict]] = []
+    glossary: Optional[Union[dict, list]] = []
     answer: Optional[str] = None
     dashboards: Optional[List[dict]] = []
     total_dashboards: int = 0
@@ -39,7 +39,7 @@ class QAResponseData(BaseModel):
     framed_question: Optional[str]
     intent: Optional[str] = None
     terms: Optional[List[str]] = []
-    glossary: Optional[List[dict]] = []
+    glossary: Optional[Union[dict, list]] = []
     answer: Optional[str]
     dashboards: Optional[List[dict]]
     total_dashboards: int = 0
