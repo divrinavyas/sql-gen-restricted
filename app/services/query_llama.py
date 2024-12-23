@@ -1,15 +1,17 @@
-import traceback
 import os
-from aiohttp import ClientResponseError
+import traceback
 from enum import Enum
-from typing import List, Dict, Any, Union
+from typing import Dict, Any
+
 import aiohttp
+from aiohttp import ClientResponseError
 from tenacity import (
     retry,
     stop_after_attempt,
     wait_exponential,
     retry_if_exception_type,
 )
+
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger
 
@@ -32,7 +34,7 @@ class PepGenAPIVersion(Enum):
 
 
 class Models(Enum):
-    LLAMA_INSTRUCT_3_1 = ""
+    LLAMA_INSTRUCT_3_1 = "llama-3.1-70b-instruct"
 
 def get_headers(bearer_token: str, txn_id: str = None) -> Dict[str, str]:
     """
