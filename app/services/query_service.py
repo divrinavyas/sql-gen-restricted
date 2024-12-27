@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from app.models.query import QueryPayload
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger
-
+from app.services.query_llama import PepXLlama
 
 settings = get_settings()
 # Extract secrets into variables
@@ -150,7 +150,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
                 f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
                 f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-                f"8. **Scale large absolute numbers appropriately and accurately**:\n"
+                f"8. **Scale large absolute numbers accurately without errors**:\n"
                 f"   - **≥ 1 billion**: Divide by **1,000,000,000**, round to **two decimal places**, and append **'B'**.\n"
                 f"     - Example: $1,234,567,890 → $1.23B\n"
                 f"   - **1 million ≤ value < 1 billion**: Divide by **1,000,000**, round to **two decimal places**, and append **'M'**.\n"
@@ -159,24 +159,27 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"     - Example: $123,456 → $123.46K\n"
                 f"   - **< 1,000**: Retain the value as is without scaling.\n"
                 f"     - Example: $789 → $789\n"
-                f"   - **Avoid scaling errors**: Double-check values, e.g., $558M ≠ $5.58B.\n"
+                f"   - **Validation Step**: Double-check scaled values:\n"
+                f"     - Confirm the range matches expectations after scaling:\n"
+                f"       - $65,795,610 → $65.80M (not $65.80B).\n"
+                f"       - $558,000,000 → $558.00M (not $5.58B).\n"
+                f"     - Verify significant figures and decimal placement to ensure correct results:\n"
+                f"       - Example: $91,618,135.60800464 → $91.62M.\n"
+                f"       - Example: $149,994,553.38166454 → $149.99M.\n"
+                f"   - Emphasize correctness over speed in calculations; accuracy is critical.\n"
                 f"9. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
                 f"10. Ensure your response is concise, clear, and strictly follows the provided details.\n"
                 f"11. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             )
 
-            llm_payload = {
-                "prompt": prompt,
-                "Deployment ID": "meta-llama-3-1-70b-instruct-3",
-                "temperature": 0,
-                "max_tokens": 3000,
-                "top_p": 0.95,
-                "frequency_penalty": 0,
-                "presence_penalty": 0
-            }
-            summary_response = await timed_request(
-                "POST", SUMMARY_API_URL, payload=llm_payload
+            llama = PepXLlama(
+                bearer_token=auth_token,
+                model="llama-3.1-70b-instruct",
+                max_token=500,
+                temperature=0.7,
+                top_n=1,
             )
+            summary_response = await llama.invoke(prompt)   
             summary_time = time.time() - start_time
 
         exec_time = backend_response.get('data').get("exec_time", {})
@@ -194,7 +197,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         if len(e.args) > 1:
             status_code = e.args[0]
             message = str(e.args[1])
-            tb = e.args[2] if e.args[2] else ""
+            tb = e.args[2] if len(e.args) > 2 else ""
         else:
             status_code=500
             message = str(e)

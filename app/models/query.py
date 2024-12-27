@@ -17,7 +17,7 @@ class BackendQueryResponse(BaseModel):
     framed_question: str
     intent: Optional[str] = None
     terms: Optional[List[str]] = []
-    glossary: Optional[Union[dict, list]] = []
+    glossary: Optional[List[dict]] = []
     answer: Optional[str] = None
     dashboards: Optional[List[dict]] = []
     total_dashboards: int = 0
@@ -39,7 +39,7 @@ class QAResponseData(BaseModel):
     framed_question: Optional[str]
     intent: Optional[str] = None
     terms: Optional[List[str]] = []
-    glossary: Optional[Union[dict, list]] = []
+    glossary: Optional[List[dict]] = []
     answer: Optional[str]
     dashboards: Optional[List[dict]]
     total_dashboards: int = 0
@@ -65,10 +65,7 @@ class SummaryUsage(BaseModel):
 
 class SummaryResponse(BaseModel):
     response: Optional[str] = None
-    deployment_id: Optional[str] = None
-    usage: Optional[SummaryUsage] = None
-    status: Optional[str] = None
-
+    
 class SQLOutput(BaseModel):
     user_query: str
     sql_query: str

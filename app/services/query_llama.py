@@ -67,7 +67,7 @@ def get_gateway() -> str:
         str: PEPGENX gateway hostname.
     """
     settings = get_settings()
-    gateway = settings.pepgenx_hostname
+    gateway = settings.restricted_pepgenx_hostname
     logger.info("Retrieved API gateway hostname")
     return gateway
 
@@ -123,16 +123,17 @@ class PepXLlama:
             )
         api_gateway_hostname = self.api_gateway_hostname
         headers = self.headers
-        endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/openai/generate-response"
+        endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/metallama/generate-response"
         body = {
-            "prompt": prompt,
-            "max_token": self.max_token,
-            "model_name": self.model,
-            "temperature": self.temperature,
-            "top_p": 0,
-            "n": self.n
-        }
-
+            "generation_model":"llama-3.1-70b-instruct",
+            "max_tokens":3000,
+            "temperature":0,
+            "top_p":0.01,
+            "presence_penalty":0,
+            "frequency_penalty":0,
+            "tools_choice":"auto",
+            "custom_prompt":prompt
+            }
         try:
             logger.info(f"Invoking Llama model")
             async with aiohttp.ClientSession() as session:

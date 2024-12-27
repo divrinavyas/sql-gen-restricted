@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     sql_exec_hostname: Optional[str] = Field(default=None, validation_alias="SQL-EXEC-HOSTNAME")
     summary_service_hostname: Optional[str] = Field(default=None, validation_alias="SUMMARY-SERVICE-HOSTNAME")
     query_gateway_hostname: Optional[str] = Field(default=None, validation_alias="QUERY-GATEWAY-HOSTNAME")
+    team_id: Optional[str] = Field(default=None, validation_alias="PEPGENEX-TEAMID")
+    restricted_pepgenx_hostname: Optional[str] = Field(default=None, validation_alias="RESTRICTED-PEPGENX-HOSTNAME")
+    user_id: Optional[str] = Field(default=None, validation_alias="PEPGENEX-USERID")
+    pepgenx_api_key: Optional[str] = Field(default=None, validation_alias="PEPGENEX-API-KEY")
+    project_id: Optional[str] = Field(default=None, validation_alias="PEPGENEX-PROJECTID")
 
     # Azure Key Vault Configuration
     azure_key_vault_url: Optional[str] = Field(default=None, validation_alias="AZURE_KEY_VAULT_URI")
@@ -54,6 +59,11 @@ class Settings(BaseSettings):
             "qa_backend_hostname": os.getenv("QA-BACKEND-HOSTNAME"),
             "sql_exec_hostname": os.getenv("SQL-EXEC-HOSTNAME"),
             "summary_service_hostname": os.getenv("SUMMARY-SERVICE-HOSTNAME"),
+            "team_id": os.getenv("PEPGENEX-TEAMID"),
+            "restricted_pepgenx_hostname": os.getenv("RESTRICTED-PEPGENX-HOSTNAME"),
+            "user_id": os.getenv("PEPGENEX-USERID"),
+            "pepgenx_api_key": os.getenv("PEPGENEX-API-KEY"),
+            "project_id": os.getenv("PEPGENEX-PROJECTID"),
             "query_gateway_hostname": os.getenv("QUERY-GATEWAY-HOSTNAME"),
             "azure_key_vault_url": os.getenv("AZURE_KEY_VAULT_URI"),
             "azure_tenant_id": os.getenv("TENANT_ID"),
@@ -88,6 +98,11 @@ class Settings(BaseSettings):
                 "SQL-EXEC-HOSTNAME": "sql_exec_hostname",
                 "SUMMARY-SERVICE-HOSTNAME": "summary_service_hostname",
                 "QUERY-GATEWAY-HOSTNAME": "query_gateway_hostname",
+                "PEPGENEX-TEAMID": "team_id",
+                "RESTRICTED-PEPGENX-HOSTNAME": "restricted_pepgenx_hostname",
+                "PEPGENEX-USERID": "user_id",
+                "PEPGENEX-API-KEY": "pepgenx_api_key",
+                "PEPGENEX-PROJECTID": "project_id",
             }
 
             # Fetch and override with Azure Key Vault secrets if they exist
