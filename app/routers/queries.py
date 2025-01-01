@@ -27,6 +27,7 @@ async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid:
         # Initialize results list
         start = time()
         results = []
+        questions_df=questions_df
         # Process each query in the DataFrame
         for _, row in questions_df.iterrows():
             query = row["Queries"]
@@ -48,6 +49,7 @@ async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid:
                 backend_response = result.get("backend_response", {})
                 sql_outputs = result.get("sql_outputs", [])
                 summary_response = result.get("summary_response", {}).get("response", "")
+                calculations = result.get("calculations", "")
                 time_taken = result.get("time_taken", {})
                 model_used = result.get("summary_response", {}).get("deployment_id", "")
                 model_usage = result.get("summary_response", {}).get("usage", "")
@@ -83,17 +85,9 @@ async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid:
                     "intent": backend_response.get("data", {}).get("intent", ""),
                     "scenario": backend_response.get("data", {}).get("scenario", ""),
                     "answer": backend_response.get("data", {}).get("answer", ""),
-                    "terms": terms,
-                    "terms_missing_in_glossary": terms_missing,
-                    "glossary_details": glossary_details,
-                    "total_dashboards": backend_response.get("data", {}).get("total_dashboards", 0),
+                    "sql_query": backend_response.get('data').get("sql_query", []),
+                    "calculations": calculations,
                     "summary_response": summary_response,
-                    "model": model_used,
-                    "model_usage": model_usage,
-                    "time_logs": time_taken,
-                    "status": "Success",
-                    "error": "",
-                    "completed": True
                 }
 
                 # Add SQL result columns to the result entry
@@ -113,6 +107,7 @@ async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid:
                     "total_dashboards": 0,
                     "sql_outputs": [],
                     "summary_response": "",
+                    "calculations":"",
                     "model": "",
                     "model_usage": {},
                     "time_logs": {},

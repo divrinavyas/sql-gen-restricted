@@ -8,13 +8,15 @@ from app.models.query import QueryPayload
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger
 from app.services.query_llama import PepXLlama
+from app.services.universal_data_analyzer import UniversalDataAnalyzer
 
 settings = get_settings()
 # Extract secrets into variables
 BACKEND_API_URL = settings.qa_backend_hostname + '/api/v2/process_query'
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
-SUMMARY_API_URL = settings.summary_service_hostname + '/api/v2/query'
 
+
+analyzer = UniversalDataAnalyzer()
 logger = get_logger()
 
 async def process_sql_query(query_object):
@@ -95,8 +97,10 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         sql_outputs = []
         sql_time_total = 0
         summary_time = 0
+        calculation_time = 0
         summary_response = {}
         calculation_queries = []
+        calculations_results=[]
         start_time = time.time()
         if sql_queries:
             results = await asyncio.gather(*[process_sql_query(query_object) for query_object in sql_queries.get('sql_responses', [])])
@@ -106,9 +110,22 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             sql_time_total = time.time() - start_time
             start_time = time.time()
             # Create prompt for the LLM
+
+            data={}
+            for sql in sql_outputs:
+                data[sql.get('user_query')]=sql.get('response')
+
+            for query in calculation_queries:
+                calculation_result = await analyzer.analyze_data(auth_token, data, query)
+                calculations_results.append(calculation_result)
+            print('calculations_results',calculations_results)
+            calculation_time = time.time() - start_time
+
+            start_time = time.time()
+
             calculation_section =  (
-                f"Additionally, perform the following calculation based on the SQL outputs:\n"
-                f"{', '.join(calculation_queries)}\n\n" if calculation_queries else ""
+                f"Additionally, following calculation is based on the SQL outputs:\n"
+                f"{', '.join(calculation_result)}\n\n" if calculations_results else ""
             ) if calculation_queries else ""
 
             prompt = (
@@ -185,12 +202,14 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         exec_time = backend_response.get('data').get("exec_time", {})
         exec_time["total_backend_time"] = backend_time
         exec_time['sql_exec_time'] = sql_time_total
+        exec_time['calculation_time'] = calculation_time
         exec_time['summary_api_time'] = summary_time
         return {
             "backend_response": backend_response,
             "sql_outputs": sql_outputs,
             "summary_response": summary_response,
-            "time_taken": exec_time
+            "time_taken": exec_time,
+            "calculations":calculations_results 
         }
     except Exception as e:
         tb = traceback.format_exc()
