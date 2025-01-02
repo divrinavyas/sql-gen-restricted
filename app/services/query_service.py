@@ -114,7 +114,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             data={}
             for sql in sql_outputs:
                 data[sql.get('user_query')]=sql.get('response')
-            if data.get('values') and any(item.get('values') for item in data.values() if isinstance(item, dict)):
+            if any(item.get('values') for item in data.values() if isinstance(item, dict)):
                 for query in calculation_queries:
                     calculation_result = await analyzer.analyze_data(auth_token, data, query)
                     calculations_results.append(calculation_result)
