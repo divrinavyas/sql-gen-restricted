@@ -2,6 +2,7 @@ import json
 import time
 import traceback
 import aiohttp
+import string
 import asyncio
 from fastapi import HTTPException
 from app.models.query import QueryPayload
@@ -128,6 +129,13 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"{', '.join(calculation_result)}\n\n" if calculations_results else ""
             ) if calculation_queries else ""
 
+            response_prefix = ""
+            if payload.query.strip().lower().rstrip(string.punctuation) != framed_query.strip().lower().rstrip(string.punctuation):
+                print('inside of differ user queries')
+                response_prefix = (
+                    f"Explicitly mention the below statment in the response:\n"
+                    f"This response is based on the framed query:{framed_query}\n"
+                    )
             prompt = (
                 f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
                 f"Below is the detailed information provided for generating the best possible answer. Use this information "
@@ -158,16 +166,15 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"1. Generate your response strictly in **Markdown format**.\n"
                 f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
                 f"   - All currencies should always be in US Dollars.\n"
-                f"3. Check if the User Query ({payload.query}) is similar to framed_query: {framed_query}. If it's similar, then ignore this step completely. If they both differ, then explicitly state: \n"
-                f"   - 'This response is based on the framed query: \"{framed_query}\"' before presenting the answer.\n"
-                f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
+                + f"{response_prefix if response_prefix else ''}"
+                f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
                 f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
                 f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-                f"5. Explicitly mention that the following extracted terms with their type and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+                f"4. Explicitly mention that the following extracted terms with their type and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
                 f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-                f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-                f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-                f"8. **Scale large absolute numbers accurately without errors**:\n"
+                f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+                f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+                f"7. **Scale large absolute numbers accurately without errors**:\n"
                 f"   - **≥ 1 billion**: Divide by **1,000,000,000**, round to **two decimal places**, and append **'B'**.\n"
                 f"     - Example: $1,234,567,890 → $1.23B\n"
                 f"   - **1 million ≤ value < 1 billion**: Divide by **1,000,000**, round to **two decimal places**, and append **'M'**.\n"
@@ -184,9 +191,9 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"       - Example: $91,618,135.60800464 → $91.62M.\n"
                 f"       - Example: $149,994,553.38166454 → $149.99M.\n"
                 f"   - Emphasize correctness over speed in calculations; accuracy is critical.\n"
-                f"9. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-                f"10. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-                f"11. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+                f"8. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+                f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+                f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             )
 
             llama = PepXLlama(
