@@ -10,14 +10,7 @@ from app.utils.logger import get_logger
 
 load_dotenv()
 
-ENV = os.getenv("KEYVAULT-ENV", "")
-
-# Environment Variables for the second repository
-class EnvironmentVariables:
-    QA_BACKEND_HOSTNAME = "QA-BACKEND-HOSTNAME"
-    SQL_EXEC_HOSTNAME = "SQL-EXEC-HOSTNAME"
-    SUMMARY_SERVICE_HOSTNAME = "SUMMARY-SERVICE-HOSTNAME"
-    QUERY_GATEWAY_HOSTNAME = "QUERY-GATEWAY-HOSTNAME"
+ENV = os.getenv("KEYVAULT_ENV", "")
 
 logger = get_logger()
 
