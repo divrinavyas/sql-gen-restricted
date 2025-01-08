@@ -28,21 +28,15 @@ class Settings(BaseSettings):
     )
 
     # Application-specific variables
-    qa_backend_hostname: Optional[str] = Field(default=None, validation_alias="QA-BACKEND-HOSTNAME")
-    sql_exec_hostname: Optional[str] = Field(default=None, validation_alias="SQL-EXEC-HOSTNAME")
-    summary_service_hostname: Optional[str] = Field(default=None, validation_alias="SUMMARY-SERVICE-HOSTNAME")
-    query_gateway_hostname: Optional[str] = Field(default=None, validation_alias="QUERY-GATEWAY-HOSTNAME")
-    team_id: Optional[str] = Field(default=None, validation_alias="PEPGENEX-TEAMID")
-    restricted_pepgenx_hostname: Optional[str] = Field(default=None, validation_alias="RESTRICTED-PEPGENX-HOSTNAME")
-    user_id: Optional[str] = Field(default=None, validation_alias="PEPGENEX-USERID")
-    pepgenx_api_key: Optional[str] = Field(default=None, validation_alias="PEPGENEX-API-KEY")
-    project_id: Optional[str] = Field(default=None, validation_alias="PEPGENEX-PROJECTID")
-
-    # Azure Key Vault Configuration
-    azure_key_vault_url: Optional[str] = Field(default=None, validation_alias="AZURE_KEY_VAULT_URI")
-    azure_tenant_id: Optional[str] = Field(default=None, validation_alias="TENANT_ID")
-    azure_client_id: Optional[str] = Field(default=None, validation_alias="CLIENT_ID")
-    azure_client_secret: Optional[str] = Field(default=None, validation_alias="CLIENT_SECRET")
+    qa_backend_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QA-BACKEND-HOSTNAME")
+    sql_exec_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SQL-EXEC-HOSTNAME")
+    summary_service_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SUMMARY-SERVICE-HOSTNAME")
+    query_gateway_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QUERY-GATEWAY-HOSTNAME")
+    team_id: Optional[str] = Field(default=None, validation_alias=f"{ENV}PEPGENEX-TEAMID")
+    restricted_pepgenx_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}RESTRICTED-PEPGENX-HOSTNAME")
+    user_id: Optional[str] = Field(default=None, validation_alias=f"{ENV}PEPGENEX-USERID")
+    pepgenx_api_key: Optional[str] = Field(default=None, validation_alias=f"{ENV}PEPGENEX-API-KEY")
+    project_id: Optional[str] = Field(default=None, validation_alias=f"{ENV}PEPGENEX-PROJECTID")
 
     def __init__(self, **kwargs):
         logger.info("Initializing Settings configuration")
@@ -56,19 +50,15 @@ class Settings(BaseSettings):
 
         # First, try to load from environment variables
         env_kwargs = {
-            "qa_backend_hostname": os.getenv("QA-BACKEND-HOSTNAME"),
-            "sql_exec_hostname": os.getenv("SQL-EXEC-HOSTNAME"),
-            "summary_service_hostname": os.getenv("SUMMARY-SERVICE-HOSTNAME"),
-            "team_id": os.getenv("PEPGENEX-TEAMID"),
-            "restricted_pepgenx_hostname": os.getenv("RESTRICTED-PEPGENX-HOSTNAME"),
-            "user_id": os.getenv("PEPGENEX-USERID"),
-            "pepgenx_api_key": os.getenv("PEPGENEX-API-KEY"),
-            "project_id": os.getenv("PEPGENEX-PROJECTID"),
-            "query_gateway_hostname": os.getenv("QUERY-GATEWAY-HOSTNAME"),
-            "azure_key_vault_url": os.getenv("AZURE_KEY_VAULT_URI"),
-            "azure_tenant_id": os.getenv("TENANT_ID"),
-            "azure_client_id": os.getenv("CLIENT_ID"),
-            "azure_client_secret": os.getenv("CLIENT_SECRET"),
+            "qa_backend_hostname": os.getenv(f"{ENV}QA-BACKEND-HOSTNAME"),
+            "sql_exec_hostname": os.getenv(f"{ENV}SQL-EXEC-HOSTNAME"),
+            "summary_service_hostname": os.getenv(f"{ENV}SUMMARY-SERVICE-HOSTNAME"),
+            "team_id": os.getenv(f"{ENV}PEPGENEX-TEAMID"),
+            "restricted_pepgenx_hostname": os.getenv(f"{ENV}RESTRICTED-PEPGENX-HOSTNAME"),
+            "user_id": os.getenv(f"{ENV}PEPGENEX-USERID"),
+            "pepgenx_api_key": os.getenv(f"{ENV}PEPGENEX-API-KEY"),
+            "project_id": os.getenv(f"{ENV}PEPGENEX-PROJECTID"),
+            "query_gateway_hostname": os.getenv(f"{ENV}QUERY-GATEWAY-HOSTNAME")
         }
 
         # Merge configuration sources
@@ -85,10 +75,10 @@ class Settings(BaseSettings):
 
         try:
             keyvault = KeyvaultConnector(
-                self.azure_key_vault_url,
-                self.azure_tenant_id,
-                self.azure_client_id,
-                self.azure_client_secret,
+                os.getenv("AZURE_KEY_VAULT_URI"),
+                os.getenv("TENANT_ID"),
+                os.getenv("CLIENT_ID"),
+                os.getenv("CLIENT_SECRET")
             )
             logger.info("KeyVault connection initialized")
 
@@ -109,7 +99,7 @@ class Settings(BaseSettings):
             for secret_name, attr_name in secrets_to_fetch.items():
                 try:
                     logger.info(f"Fetching {secret_name} from KeyVault")
-                    secret_value = keyvault.get_secret(f"{ENV}secret_name")
+                    secret_value = keyvault.get_secret(f"{ENV}{secret_name}")
                     setattr(self, attr_name, secret_value)
                 except Exception as e:
                     logger.error(f"Failed to get {secret_name} from KeyVault: {str(e)}")
