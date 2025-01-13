@@ -1,8 +1,7 @@
 import httpx
 from fastapi import HTTPException
 
-from app.utils.keyvault_init import azure_keyvault_connector
-from app.utils.keyvault_secrets import EnvironmentVariables
+from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger
 
 logger = get_logger()
@@ -12,8 +11,9 @@ class QueryEndpointService:
  
     def __init__(self, bearer_token):
         logger.info("Project Services initiated")
+        settings = get_settings()
         self.bearer_token = bearer_token
-        self.GATEWAY_SERVICE_URL = azure_keyvault_connector.fetch_secrets(EnvironmentVariables.QUERY_GATEWAY_HOSTNAME)
+        self.GATEWAY_SERVICE_URL = settings.query_gateway_hostname
     
     # Function to call Gateway service
     @staticmethod

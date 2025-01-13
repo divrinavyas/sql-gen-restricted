@@ -1,6 +1,7 @@
-from pydantic import BaseModel, Field, root_validator
 from typing import List, Any, Optional, Union
-from fastapi import HTTPException
+
+from pydantic import BaseModel
+
 
 # Input payload for /process_query
 class QueryPayload(BaseModel):
@@ -64,22 +65,15 @@ class SummaryUsage(BaseModel):
 
 class SummaryResponse(BaseModel):
     response: Optional[str] = None
-    deployment_id: Optional[str] = None
-    usage: Optional[SummaryUsage] = None
-    status: Optional[str] = None
-
+    
 class SQLOutput(BaseModel):
     user_query: str
     sql_query: str
     response: Optional[Any] = None
 
-class TimeTaken(BaseModel):
-    backend_api_time: float
-    sql_exec_time: Optional[float]
-    summary_api_time: Optional[float]
 
 class FinalResponse(BaseModel):
     backend_response: QAResponse
     sql_outputs: Optional[List[SQLOutput]] = []
     summary_response: Optional[SummaryResponse] = {}
-    time_taken: TimeTaken
+    time_taken: Optional[dict] = {}

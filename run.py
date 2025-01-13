@@ -19,7 +19,7 @@ logging.getLogger("azure.storage.blob").setLevel(logging.ERROR)
 
 # APP
 app = FastAPI(
-    title="Cockpit-GenAI-SUMMARY", version="0.1.0", summary="Cockpit Restricted SUMMARY"
+    title="Cockpit-GenAI-Query", version="0.1.0", summary="Cockpit Restricted Query"
 )
 
 app.add_middleware(
