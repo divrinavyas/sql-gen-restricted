@@ -173,6 +173,9 @@ class UniversalDataAnalyzer:
         # Extract numeric values
         numeric_values = self._extract_numeric_values(data)
         print('the numerical values are', numeric_values)
+        if not numeric_values:
+            return {}
+        
         # Combine mathematical query and data interpretation in one API call
         prompt = f"""
         You are an advanced data analysis assistant. 
