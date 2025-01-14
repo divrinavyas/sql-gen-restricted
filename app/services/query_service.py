@@ -157,14 +157,14 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
 
             start_time = time.time()
 
-            calculation_section =  (
+            calculation_section = (
                 f"Additionally, use the Interpretation of the calculation provided based on the SQL outputs:\n"
                 + "\n\n".join(
-                    item.get("interpretation", "") if item.get("interpretation") else item
-                    for item in calculations_results
+                    item.get("interpretation", "") if item and item.get("interpretation") else item
+                    for item in calculations_results if item
                 )
-                + "\n\n"            
-                ) if calculations_results else ""
+                + "\n\n"
+            ) if calculations_results and any(calculations_results) else ""
 
             response_prefix = ""
             if payload.query.strip().lower().rstrip(string.punctuation) != framed_query.strip().lower().rstrip(string.punctuation):
