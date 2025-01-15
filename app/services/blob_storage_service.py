@@ -25,6 +25,7 @@ class Prefix(Enum):
     TDS = "tds"
     HYPER = "hyper"
     GLOSSARY = "glossary"
+    THUMBNAIL = "tableau_thumbnails"
 
 
 class AzureBlobStorage:

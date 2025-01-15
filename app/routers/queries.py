@@ -164,8 +164,8 @@ async def get_snapshot_image(snapshot_blob_url: str):
 
     blob_storage = AzureBlobStorage()
     try:
-        logger.info("Attempting to download blob: %s from folder: %s", blob_name, Prefix.SNAPSHOT.value)
-        file_obj_stream = await blob_storage.download_file(folder_name=Prefix.SNAPSHOT.value, blob_name=blob_name)
+        logger.info("Attempting to download blob: %s from folder: %s", blob_name, Prefix.THUMBNAIL.value)
+        file_obj_stream = await blob_storage.download_file(folder_name=Prefix.THUMBNAIL.value, blob_name=blob_name)
 
         if file_obj_stream:
             logger.info("Blob downloaded successfully. Encoding to base64.")
