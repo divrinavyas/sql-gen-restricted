@@ -10,7 +10,9 @@ from fastapi import File, UploadFile, HTTPException
 from app.models.query import QueryPayload, FinalResponse, NotFoundResponse, ErrorResponse
 from app.routers import get_bearer_token, get_user_email
 from app.services.blob_storage_service import Prefix, AzureBlobStorage
-from app.services.query_service import execute_query_logic, logger
+from app.services.query_service import execute_query_logic
+from app.utils.logger import get_logger
+
 router = APIRouter()
 
 @router.post(
@@ -25,6 +27,7 @@ async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_b
 async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid: str):
     try:
         # Initialize results list
+        logger = get_logger()
         start = time()
         results = []
         questions_df=questions_df
@@ -154,10 +157,25 @@ async def test_suit(
 
 @router.post("/api/v2/get_image")
 async def get_snapshot_image(snapshot_blob_url: str):
+    logger = get_logger()
+    logger.info("Received request to fetch image from URL: %s", snapshot_blob_url)
     blob_name = snapshot_blob_url.split("/")[-1]
+    logger.info("Extracted blob name: %s", blob_name)
+
     blob_storage = AzureBlobStorage()
-    file_obj_stream = await blob_storage.download_file(folder_name=Prefix.SNAPSHOT.value, blob_name=blob_name)
-    encoded_file_stream = ""
-    if file_obj_stream:
-        encoded_file_stream = base64.b64encode(file_obj_stream).decode('utf-8')
+    try:
+        logger.info("Attempting to download blob: %s from folder: %s", blob_name, Prefix.SNAPSHOT.value)
+        file_obj_stream = await blob_storage.download_file(folder_name=Prefix.SNAPSHOT.value, blob_name=blob_name)
+
+        if file_obj_stream:
+            logger.info("Blob downloaded successfully. Encoding to base64.")
+            encoded_file_stream = base64.b64encode(file_obj_stream).decode('utf-8')
+        else:
+            logger.warning("Blob download returned None or empty stream.")
+            encoded_file_stream = ""
+    except Exception as e:
+        logger.error("An error occurred while downloading the blob: %s", str(e))
+        return {"error": "Failed to download or process the blob."}
+
+    logger.info("Returning encoded file stream.")
     return encoded_file_stream
