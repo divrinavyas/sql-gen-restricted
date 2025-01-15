@@ -1,16 +1,16 @@
+import base64
 import traceback
 import uuid
 from time import time
 from io import BytesIO
 import pandas as pd
 from fastapi import APIRouter, Depends, BackgroundTasks
-from fastapi.responses import StreamingResponse
 from fastapi import File, UploadFile, HTTPException
 
 from app.models.query import QueryPayload, FinalResponse, NotFoundResponse, ErrorResponse
 from app.routers import get_bearer_token, get_user_email
+from app.services.blob_storage_service import Prefix, AzureBlobStorage
 from app.services.query_service import execute_query_logic, logger
-
 router = APIRouter()
 
 @router.post(
@@ -151,3 +151,13 @@ async def test_suit(
         error_trace = traceback.format_exc()
         raise HTTPException(status_code=500, detail=f"Error processing file: {str(e)}\n{error_trace}")
 
+
+@router.post("/api/v2/get_image")
+async def get_snapshot_image(snapshot_blob_url: str):
+    blob_name = snapshot_blob_url.split("/")[-1]
+    blob_storage = AzureBlobStorage()
+    file_obj_stream = await blob_storage.download_file(folder_name=Prefix.SNAPSHOT.value, blob_name=blob_name)
+    encoded_file_stream = ""
+    if file_obj_stream:
+        encoded_file_stream = base64.b64encode(file_obj_stream).decode('utf-8')
+    return encoded_file_stream
