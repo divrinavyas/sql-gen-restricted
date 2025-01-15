@@ -3,11 +3,13 @@ import time
 import traceback
 import aiohttp
 import string
+import ssl
+import os
 import asyncio
 from fastapi import HTTPException
 from app.models.query import QueryPayload
 from app.utils.keyvault_secrets import get_settings
-from app.utils.logger import get_logger
+from app.utils.logger import get_logger, transaction_context
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 
@@ -62,9 +64,16 @@ async def process_sql_query(query_object):
     # Ensure consistent return of two elements
     return sql_outputs, calculation_queries
 
-async def timed_request(method, url, headers=None, payload=None):
+async def timed_request(method, url, headers=None, payload=None, ssl_cert=None):
+    if ssl_cert:
+        # Create SSL context with the provided certificate
+        ssl_context = ssl.create_default_context(cafile=ssl_cert)
+    else:
+        # Set ssl to False if no certificate is provided
+        ssl_context = False
+
     async with aiohttp.ClientSession() as session:
-        async with session.request(method, url, headers=headers, json=payload, ssl=False) as response:
+        async with session.request(method, url, headers=headers, json=payload, ssl=ssl_context) as response:
             response_json = await response.json()
             logger.info(f"Response received from service: {url}")
             if response.status != 200:
@@ -79,13 +88,30 @@ async def timed_request(method, url, headers=None, payload=None):
                 raise Exception(status_code, message, tb)
         return response_json
 
+def format_large_number(num):
+    if abs(num) >= 1_000_000_000:
+        return f"{num / 1_000_000_000:.2f}B"
+    elif abs(num) >= 1_000_000:
+        return f"{num / 1_000_000:.2f}M"
+    elif abs(num) >= 1_000:
+        return f"{num / 1_000:.2f}K"
+    else:
+        return str(num)
 
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
+    
+    transaction_context.set(payload.conversation_id)
     try:
         backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
         start_time = time.time()
+        service_cert_dir = os.path.join(os.path.dirname(__file__), "../certs")
+        ssl_cert = os.path.join(service_cert_dir, "qa-backend-hostname/cacerts.crt")
+        # Validate the certificate path
+        if not os.path.exists(ssl_cert):
+            logger.warning(f"SSL certificate not found at {ssl_cert}. Using ssl=False.")
+            ssl_cert = None
         backend_response = await timed_request(
-            "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict()
+            "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict(), ssl_cert=ssl_cert
         )
         backend_time = time.time() - start_time
         backend_response = backend_response.get('response')
@@ -115,19 +141,30 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             data={}
             for sql in sql_outputs:
                 data[sql.get('user_query')]=sql.get('response')
-            if any(item.get('values') for item in data.values() if isinstance(item, dict)):
-                for query in calculation_queries:
-                    calculation_result = await analyzer.analyze_data(auth_token, data, query)
-                    calculations_results.append(calculation_result)
+            for query in calculation_queries:
+                calculation_result = await analyzer.analyze_data(auth_token, data, query)
+                calculations_results.append(calculation_result)
             print('calculations_results',calculations_results)
             calculation_time = time.time() - start_time
+            
+            # Process SQL outputs to scale large numbers directly
+            for sql in sql_outputs:
+                response = sql.get('response', {})
+                print('the sql response is ', response)
+                if 'values' in response and isinstance(response['values'], list):
+                    # Format large numbers in response values
+                    response['values'] = [format_large_number(val) for val in response['values'] if val is not None and isinstance(val, (int, float))]
 
             start_time = time.time()
 
-            calculation_section =  (
-                f"Additionally, following calculation is based on the SQL outputs:\n"
-                f"{', '.join(calculation_result)}\n\n" if calculations_results else ""
-            ) if calculation_queries else ""
+            calculation_section = (
+                f"Additionally, use the Interpretation of the calculation provided based on the SQL outputs:\n"
+                + "\n\n".join(
+                    item.get("interpretation", "") if item and item.get("interpretation") else item
+                    for item in calculations_results if item
+                )
+                + "\n\n"
+            ) if calculations_results and any(calculations_results) else ""
 
             response_prefix = ""
             if payload.query.strip().lower().rstrip(string.punctuation) != framed_query.strip().lower().rstrip(string.punctuation):
@@ -174,28 +211,10 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
                 f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
                 f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-                f"7. **Scale large absolute numbers accurately without errors**:\n"
-                f"   - **≥ 1 billion**: Divide by **1,000,000,000**, round to **two decimal places**, and append **'B'**.\n"
-                f"     - Example: $1,234,567,890 → $1.23B\n"
-                f"   - **1 million ≤ value < 1 billion**: Divide by **1,000,000**, round to **two decimal places**, and append **'M'**.\n"
-                f"     - Example: $456,789,123 → $456.79M\n"
-                f"   - **1,000 ≤ value < 1 million**: Divide by **1,000**, round to **two decimal places**, and append **'K'**.\n"
-                f"     - Example: $123,456 → $123.46K\n"
-                f"   - **< 1,000**: Retain the value as is without scaling.\n"
-                f"     - Example: $789 → $789\n"
-                f"   - **Validation Step**: Double-check scaled values:\n"
-                f"     - Confirm the range matches expectations after scaling:\n"
-                f"       - $65,795,610 → $65.80M (not $65.80B).\n"
-                f"       - $558,000,000 → $558.00M (not $5.58B).\n"
-                f"     - Verify significant figures and decimal placement to ensure correct results:\n"
-                f"       - Example: $91,618,135.60800464 → $91.62M.\n"
-                f"       - Example: $149,994,553.38166454 → $149.99M.\n"
-                f"   - Emphasize correctness over speed in calculations; accuracy is critical.\n"
-                f"8. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-                f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-                f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+                f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+                f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+                f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             )
-
             llama = PepXLlama(
                 bearer_token=auth_token,
                 model="llama-3.1-70b-instruct",
