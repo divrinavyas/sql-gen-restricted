@@ -79,6 +79,7 @@ async def timed_request(method, url, headers=None, payload=None, ssl_cert=None):
             if response.status != 200:
                 status_code = response_json['status_code'] if "status_code" in response_json.keys() else 500
                 tb = ""
+                message = ""
                 if "detail" in response_json.keys() and isinstance(response_json['detail'], dict):
                     details = response_json.get("detail")
                     message = details.get('message', "")

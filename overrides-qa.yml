@@ -1,11 +1,11 @@
 global:
   fullnameOverride: "pep-cgpt-cgf-rstrct-query"
-  namespace: pep-eiap-cgf-ckptgpt-dev  
+  namespace: pep-eiap-cgf-ckptgpt-qa 
   autoscalingEnabled: false
   pdbEnabled: false
   labels:
     app: pep-cgpt-cgf-rstrct-query
-    environment: dev
+    environment: qa
 
 platform-chart:
   autoscalingEnabled: true
@@ -17,7 +17,7 @@ platform-chart:
   virtualService: 
     enabled: true
     hosts: 
-      - pep-cgpt-cgf-rstrct-query.aisp.gw01.aks01.eus.nonprod.azure.intra.pepsico.com
+      - pep-cgpt-cgf-rstrct-query-qa.aisp.gw01.aks01.eus.nonprod.azure.intra.pepsico.com
     routes:
     - prefix: /
       destinationService: pep-cgpt-cgf-rstrct-query
