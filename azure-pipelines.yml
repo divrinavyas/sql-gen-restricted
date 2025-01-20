@@ -56,7 +56,7 @@ stages:
       isUI: false
       JavaVers: '1.17'
       isfortifyScanRequired: false
-      issonarScanRequired: false
+      issonarScanRequired: true
       isSnykScanRequired: true
       cr_number: ${{ parameters.cr_number }}
       Manual_Approval_Prod: ${{ parameters.Manual_Approval_Prod }}
