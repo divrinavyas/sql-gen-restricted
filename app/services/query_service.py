@@ -12,7 +12,7 @@ from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger, transaction_context
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
-
+from app.services import get_ssl_context
 settings = get_settings()
 # Extract secrets into variables
 BACKEND_API_URL = settings.qa_backend_hostname + '/api/v2/process_query'
@@ -65,12 +65,8 @@ async def process_sql_query(query_object):
     return sql_outputs, calculation_queries
 
 async def timed_request(method, url, headers=None, payload=None, ssl_cert=None):
-    if ssl_cert:
-        # Create SSL context with the provided certificate
-        ssl_context = ssl.create_default_context(cafile=ssl_cert)
-    else:
-        # Set ssl to False if no certificate is provided
-        ssl_context = False
+ 
+    ssl_context = get_ssl_context()
 
     async with aiohttp.ClientSession() as session:
         async with session.request(method, url, headers=headers, json=payload, ssl=ssl_context) as response:
@@ -91,28 +87,22 @@ async def timed_request(method, url, headers=None, payload=None, ssl_cert=None):
 
 def format_large_number(num):
     if abs(num) >= 1_000_000_000:
-        return f"{num / 1_000_000_000:.2f}B"
+        return f"{int(num / 1_000_000_000 * 100) / 100:.2f}B"  # Truncate after dividing by a billion
     elif abs(num) >= 1_000_000:
-        return f"{num / 1_000_000:.2f}M"
+        return f"{int(num / 1_000_000 * 100) / 100:.2f}M"  # Truncate after dividing by a million
     elif abs(num) >= 1_000:
-        return f"{num / 1_000:.2f}K"
+        return f"{int(num / 1_000 * 100) / 100:.2f}K"  # Truncate after dividing by a thousand
     else:
         return str(num)
 
-async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
-    
+async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):        
     transaction_context.set(payload.conversation_id)
     try:
         backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
         start_time = time.time()
-        service_cert_dir = os.path.join(os.path.dirname(__file__), "../certs")
-        ssl_cert = os.path.join(service_cert_dir, "qa-backend-hostname/cacerts.crt")
-        # Validate the certificate path
-        if not os.path.exists(ssl_cert):
-            logger.warning(f"SSL certificate not found at {ssl_cert}. Using ssl=False.")
-            ssl_cert = None
+
         backend_response = await timed_request(
-            "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict(), ssl_cert=ssl_cert
+            "POST", BACKEND_API_URL, headers=backend_headers, payload=payload.dict()
         )
         backend_time = time.time() - start_time
         backend_response = backend_response.get('response')
@@ -145,13 +135,11 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             for query in calculation_queries:
                 calculation_result = await analyzer.analyze_data(auth_token, data, query)
                 calculations_results.append(calculation_result)
-            print('calculations_results',calculations_results)
             calculation_time = time.time() - start_time
             
             # Process SQL outputs to scale large numbers directly
             for sql in sql_outputs:
                 response = sql.get('response', {})
-                print('the sql response is ', response)
                 if 'values' in response and isinstance(response['values'], list):
                     # Format large numbers in response values
                     response['values'] = [format_large_number(val) for val in response['values'] if val is not None and isinstance(val, (int, float))]
@@ -159,17 +147,17 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             start_time = time.time()
 
             calculation_section = (
-                f"Additionally, use the Interpretation of the calculation provided based on the SQL outputs:\n"
+                f"Additionally, use this calculation value provided based on the SQL outputs:\n"
                 + "\n\n".join(
-                    item.get("interpretation", "") if item and item.get("interpretation") else item
-                    for item in calculations_results if item
+                    format_large_number(item["mathematical_analysis"]["calculations"]["custom_expression"])
+                    for item in calculations_results
+                    if item and "mathematical_analysis" in item and "calculations" in item["mathematical_analysis"] and "custom_expression" in item["mathematical_analysis"]["calculations"]
                 )
                 + "\n\n"
             ) if calculations_results and any(calculations_results) else ""
 
             response_prefix = ""
             if payload.query.strip().lower().rstrip(string.punctuation) != framed_query.strip().lower().rstrip(string.punctuation):
-                print('inside of differ user queries')
                 response_prefix = (
                     f"Explicitly mention the below statment in the response:\n"
                     f"This response is based on the framed query:{framed_query}\n"
