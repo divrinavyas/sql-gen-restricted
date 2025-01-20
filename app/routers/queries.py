@@ -124,11 +124,11 @@ async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid:
         # Save results DataFrame to a CSV file in the root of the project
         results_df.to_csv("results.csv", index=False)
         logger.info("Total time taken: ", time()-start)
-        print("Done!")
+        logger.info("Done!")
     except Exception as e:
         # Log the error for debugging
         error_trace = traceback.format_exc()
-        print(f"Error in background processing: {str(e)}\n{error_trace}")
+        logger.debug(f"Error in background processing: {str(e)}\n{error_trace}")
 
 
 @router.post("/test_suit")
