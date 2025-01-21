@@ -8,6 +8,7 @@ logger = get_logger()
 
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 
+
 class SDVS:
     def __init__(self):
         """
@@ -44,25 +45,101 @@ class SDVS:
                     ['scenarioref_dim', 'REPORT_TYPE', 'Reporting', 'CD'],
                     ['scenarioref_dim', 'UNIT', 'Unit', 'CD'],
                     ['scenarioref_dim', 'SCENARIO', 'Scenario', 'CD']]
+        # refDomainTypes=[]
+        # for item in refTable:
+        #     refDomainTypes.append(item[2])
+
         refDict={}
         for item in refTable:
-            refDict[item[2]]=item[3]
-      
-        #for each type having C Operation -
-        create_payload=[]
+            refDict[item[1]]=item[3]
+        
+        
+
+        domainValuesList=[]
         for row in response_data:
-            if refDict.get(row[3]) and refDict.get(row[3]) in ['C','CD']:
-                create_payload.append({
-                    "name":row[4],
-                    "type":{
-                        "name":row[3]
-                    }
-                })
+            if refDict.get(row[2]) and refDict.get(row[2]) in ['C','CD']:
+                domainValuesList.append(str(row[4]))
+
+        # print(domainValuesList)
+         
+        INGESTION_HOSTNAME="http://localhost:6163"
+        # INGESTION_HOSTNAME = settings.ingestion_hostname 
+        GET_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
+        terms_response = await timed_request(
+                "POST", GET_TERMS_API_URL, headers={"x-user-email":"nikhil.singh1.contractor@pepsico.com"},payload={"search": domainValuesList,"source_glossary_panel": False}
+            )
+        existing_terms_dict={}
+        for item in terms_response:
+            existing_terms_dict[item.get('term')]=item
+        
+        refTypeDict={}
+        for item in refTable:
+            refTypeDict[item[1]]=item[2]
+        
+
+        update_payload=[]
+        add_payload=[]
+        for row in response_data:
+            if refDict.get(row[2]) and refDict.get(row[2]) in ['C','CD']:
+                if existing_terms_dict.get(row[4]):
+                    if refTypeDict.get(row[2]) not in existing_terms_dict.get(row[4]).get('businessType'):
+                        curr_term=existing_terms_dict.get(row[4])
+                        curr_type =str(refTypeDict.get(row[2]))
+                        # print(type(curr_term["businessType"]),type(curr_type))
+                        new_type=[]
+                        new_type.extend(curr_term["businessType"])
+                        new_type.append(curr_type)
+
+                        print(curr_term["businessType"],curr_type,new_type)
+                        curr_term_obj = {
+                                        "_id": curr_term.get("_id"),
+                                        "term": curr_term.get("term"),
+                                        "documentType": curr_term.get("documentType"),
+                                        "isPepProvided": True,
+                                        "isReviewed": False,
+                                        "description":  curr_term.get("description"),
+                                        "businessType":new_type,
+                                        "synonyms": curr_term.get("synonyms"),
+                                        "hidden": False,
+                                        "status": curr_term.get("status")
+                                        }
+                        obj={
+                                "glossary_id":curr_term.get('_id'),
+                                "glossary_document": curr_term_obj,
+                                "update_description_only": False
+                            }
+                        update_payload.append(obj)
+
+                
+
+      
+      
+
+
+
+
+
+
+
+        # refDict={}
+        # for item in refTable:
+        #     refDict[item[2]]=item[3]
+      
+        # #for each type having C Operation -
+        # create_payload=[]
+        # for row in response_data:
+        #     if refDict.get(row[3]) and refDict.get(row[3]) in ['C','CD']:
+        #         create_payload.append({
+        #             "name":row[4],
+        #             "type":{
+        #                 "name":row[3]
+        #             }
+        #         })
 
             #add terms of that type from sql response to glossary
         #for each type having D Operation -
             #Delete terms of that type from glossary that are not in sql response
 
 
-        return response_data
+        return update_payload
    
