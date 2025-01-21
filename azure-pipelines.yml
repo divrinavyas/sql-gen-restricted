@@ -55,7 +55,7 @@ stages:
       isPython: true
       isUI: false
       JavaVers: '1.17'
-      isfortifyScanRequired: false
+      isfortifyScanRequired: true
       issonarScanRequired: true
       isSnykScanRequired: true
       cr_number: ${{ parameters.cr_number }}
