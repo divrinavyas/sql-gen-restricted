@@ -1,7 +1,7 @@
 import logging
 
 import uvicorn
-from app.routers.queries import router
+from app.routers import queries,sdvs
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,7 +30,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(router, tags=["Query"])
+app.include_router(queries.router, tags=["Query"])
+app.include_router(sdvs.router, tags=["SDVS"])
 
 @app.get("/alive_check")
 async def read_root():
