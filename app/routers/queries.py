@@ -9,7 +9,6 @@ from fastapi import File, UploadFile, HTTPException
 
 from app.models.query import QueryPayload, FinalResponse, NotFoundResponse, ErrorResponse
 from app.routers import get_bearer_token, get_user_email
-# from app.services.blob_storage_service import Prefix, AzureBlobStorage
 from app.services.query_service import execute_query_logic
 from app.utils.logger import get_logger
 
@@ -53,20 +52,6 @@ async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid:
                 sql_outputs = result.get("sql_outputs", [])
                 summary_response = result.get("summary_response", {}).get("response", "")
                 calculations = result.get("calculations", "")
-                time_taken = result.get("time_taken", {})
-                model_used = result.get("summary_response", {}).get("deployment_id", "")
-                model_usage = result.get("summary_response", {}).get("usage", "")
-                # Flatten glossary details
-                glossary = backend_response.get('data').get("glossary", [])
-                glossary_details = "; ".join([
-                    f"Term: {item.get('term', '')}, Business Type: {', '.join(item.get('business_type', []))}, "
-                    f"Definition: {item.get('definition', '')}, Synonyms: {', '.join(item.get('synonyms', []))}"
-                    for item in glossary
-                ])
-
-                # Flatten terms and missing terms
-                terms = ", ".join(backend_response.get('data').get("terms", []))
-                terms_missing = ", ".join(backend_response.get('data').get("terms_missing_in_glossary", []))
 
                 # Initialize a dictionary for SQL result columns
                 sql_result_columns = {}
@@ -154,28 +139,3 @@ async def test_suit(
         error_trace = traceback.format_exc()
         raise HTTPException(status_code=500, detail=f"Error processing file: {str(e)}\n{error_trace}")
 
-
-# @router.post("/api/v2/get_image")
-# async def get_snapshot_image(snapshot_blob_url: str):
-#     logger = get_logger()
-#     logger.info("Received request to fetch image from URL: %s", snapshot_blob_url)
-#     blob_name = snapshot_blob_url.split("/")[-1]
-#     logger.info("Extracted blob name: %s", blob_name)
-
-#     blob_storage = AzureBlobStorage()
-#     try:
-#         logger.info("Attempting to download blob: %s from folder: %s", blob_name, Prefix.THUMBNAIL.value)
-#         file_obj_stream = await blob_storage.download_file(folder_name=Prefix.THUMBNAIL.value, blob_name=blob_name)
-
-#         if file_obj_stream:
-#             logger.info("Blob downloaded successfully. Encoding to base64.")
-#             encoded_file_stream = base64.b64encode(file_obj_stream).decode('utf-8')
-#         else:
-#             logger.warning("Blob download returned None or empty stream.")
-#             encoded_file_stream = ""
-#     except Exception as e:
-#         logger.error("An error occurred while downloading the blob: %s", str(e))
-#         return {"error": "Failed to download or process the blob."}
-
-#     logger.info("Returning encoded file stream.")
-#     return encoded_file_stream

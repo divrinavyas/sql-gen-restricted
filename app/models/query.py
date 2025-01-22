@@ -75,5 +75,5 @@ class SQLOutput(BaseModel):
 class FinalResponse(BaseModel):
     backend_response: QAResponse
     sql_outputs: Optional[List[SQLOutput]] = []
-    summary_response: Optional[SummaryResponse] = {}
+    summary_response: Optional[Union[SummaryResponse, dict]] = {}
     time_taken: Optional[dict] = {}
