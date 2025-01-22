@@ -92,10 +92,12 @@ class Settings(BaseSettings):
             for secret_name, attr_name in secrets_to_fetch.items():
                 try:
                     logger.info(f"Fetching {secret_name} from KeyVault")
-                    secret_value = keyvault.get_secret(f"{ENV}{secret_name}")
+                    secret_value = merged_kwargs.get(attr_name, None)
+                    if secret_value is None:
+                        secret_value = keyvault.get_secret(f"{ENV}{secret_name}")
                     setattr(self, attr_name, secret_value)
                 except Exception as e:
-                    logger.error(f"Failed to get {secret_name} from KeyVault: {str(e)}")
+                    logger.error(f"Failed to fetch {secret_name} from KeyVault: {e}")
 
             logger.info("KeyVault secrets fetched successfully")
 
