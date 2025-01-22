@@ -52,20 +52,6 @@ async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid:
                 sql_outputs = result.get("sql_outputs", [])
                 summary_response = result.get("summary_response", {}).get("response", "")
                 calculations = result.get("calculations", "")
-                time_taken = result.get("time_taken", {})
-                model_used = result.get("summary_response", {}).get("deployment_id", "")
-                model_usage = result.get("summary_response", {}).get("usage", "")
-                # Flatten glossary details
-                glossary = backend_response.get('data').get("glossary", [])
-                glossary_details = "; ".join([
-                    f"Term: {item.get('term', '')}, Business Type: {', '.join(item.get('business_type', []))}, "
-                    f"Definition: {item.get('definition', '')}, Synonyms: {', '.join(item.get('synonyms', []))}"
-                    for item in glossary
-                ])
-
-                # Flatten terms and missing terms
-                terms = ", ".join(backend_response.get('data').get("terms", []))
-                terms_missing = ", ".join(backend_response.get('data').get("terms_missing_in_glossary", []))
 
                 # Initialize a dictionary for SQL result columns
                 sql_result_columns = {}
