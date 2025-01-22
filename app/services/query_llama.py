@@ -2,7 +2,7 @@ import os
 import traceback
 from enum import Enum
 from typing import Dict, Any
-
+import ssl
 import aiohttp
 from aiohttp import ClientResponseError
 from tenacity import (
@@ -11,7 +11,7 @@ from tenacity import (
     wait_exponential,
     retry_if_exception_type,
 )
-
+from app.services import get_ssl_context
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger
 
@@ -121,6 +121,8 @@ class PepXLlama:
             raise ValueError(
                 "Model name is incorrect, you can choose either 'gpt-4'/'gpt-35-turbo'/'gpt-4o'"
             )
+        # Use the shared function to get the SSL context
+        ssl_context = get_ssl_context()
         api_gateway_hostname = self.api_gateway_hostname
         headers = self.headers
         endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/metallama/generate-response"
@@ -138,7 +140,7 @@ class PepXLlama:
             logger.info(f"Invoking Llama model")
             async with aiohttp.ClientSession() as session:
                 async with session.post(
-                    endpoint, headers=headers, json=body, ssl=False
+                    endpoint, headers=headers, json=body, ssl=ssl_context
                 ) as response:
                     if response.status == 200:
                         return await response.json()

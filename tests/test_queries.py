@@ -146,8 +146,6 @@ async def test_execute_query_logic_all_apis_called(mocker):
     if "exec_time" in actual_backend_response["data"]:
         del actual_backend_response["data"]["exec_time"]
 
-    print('the actual backend response is', actual_backend_response)
-    print('the backend response is', backend_response)
 
     # Assertions
     assert actual_backend_response == backend_response   

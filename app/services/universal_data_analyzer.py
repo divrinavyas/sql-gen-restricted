@@ -5,7 +5,9 @@ import numexpr as ne
 import numpy as np
 from app.services.query_llama import PepXLlama
 from typing import Any, Dict, List
+from app.utils.logger import get_logger
 
+logger = get_logger()
 
 class UniversalDataAnalyzer:
     def __init__(self):
@@ -102,7 +104,6 @@ class UniversalDataAnalyzer:
             if code_block_match:
                 suggested_expression = code_block_match.group(1).strip()
 
-            print('suggested_expression', suggested_expression)
 
             results["suggested_expression"] = suggested_expression
 
@@ -120,13 +121,12 @@ class UniversalDataAnalyzer:
             try:
                 result = ne.evaluate(suggested_expression, local_dict=local_dict)
                 results["calculations"]["custom_expression"] = float(result)
-                print('the final results from parse is ', results)
                 return results
             except Exception as e:
                 results["calculations"]["custom_expression_error"] = str(e)
 
         except Exception as e:
-            print('Error:', str(e))
+            logger.debug(f"Error: {str(e)}")
         
         
     
@@ -172,7 +172,6 @@ class UniversalDataAnalyzer:
     async def analyze_data(self, auth_token, data: Any, query: str) -> Dict[str, Any]:
         # Extract numeric values
         numeric_values = self._extract_numeric_values(data)
-        print('the numerical values are', numeric_values)
         if not numeric_values:
             return {}
         
@@ -259,41 +258,5 @@ class UniversalDataAnalyzer:
             }
 
         except Exception as e:
-            print(f"LLM Math service error - Pepgenx API error in analyze_data: {e}")
+            logger.debug(f"LLM Math service error - Pepgenx API error in analyze_data: {e}")
             raise
-
-# Example usage remains the same as in the previous implementation
-# async def main():
-    
-#     # Initialize analyzer
-#     analyzer = UniversalDataAnalyzer()
-    
-#     # Example 1: Financial Data
-#     data = {
-#         'What is the NOPBT for Europe in P10 YTD in 2024?':{'values': [1849017692.8743482]},
-#         'What is the Net Revenue for Europe in P10 YTD in 2024?': {'values': [10093265498.465311]}
-#     }
-#     query = "How do you calculate NOPBT as a percentage of Net Revenue?"
-    
-#     examples = [
-#         (data, query)
-#     ]
-    
-#     ctr = 1
-#     for data, query in examples:
-#         try:
-#             print(f"Example {ctr}:")
-#             print(f"Input Data: {json.dumps(data)}")
-#             print(f"Query: {query}")
-#             result = await analyzer.analyze_data(data, query)
-#             print("\nAnalysis Result:")
-#             print(result["interpretation"])
-#             print("*"*25)
-#             print(json.dumps(result, indent=2))
-#             print("*"*25)
-#             ctr += 1
-#         except Exception as e:
-#             print(f"Error analyzing data: {e}")
-
-# if __name__ == "__main__":
-#     asyncio.run(main())
