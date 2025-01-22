@@ -78,18 +78,26 @@ class SDVS:
         
 
         update_payload=[]
+        update_payload_dict={}
         add_payload=[]
+        add_payload_dict={}
+
         for row in response_data:
             if refDict.get(row[2]) and refDict.get(row[2]) in ['C','CD']:
                 if existing_terms_dict.get(row[4]):
                     if refTypeDict.get(row[2]) not in existing_terms_dict.get(row[4]).get('businessType'):
+
                         curr_term=existing_terms_dict.get(row[4])
                         curr_type =str(refTypeDict.get(row[2]))
                         # print(type(curr_term["businessType"]),type(curr_type))
-                        new_type=[]
+                        
+                        if update_payload_dict.get(curr_term.get("_id")):
+                            curr_term=update_payload_dict.get(curr_term.get("_id"))
+
+                        new_type=[]    
                         new_type.extend(curr_term["businessType"])
                         new_type.append(curr_type)
-
+                        
                         print(curr_term["businessType"],curr_type,new_type)
                         curr_term_obj = {
                                         "_id": curr_term.get("_id"),
@@ -108,12 +116,61 @@ class SDVS:
                                 "glossary_document": curr_term_obj,
                                 "update_description_only": False
                             }
+                        
                         update_payload.append(obj)
 
-                
+                        update_payload_dict[curr_term.get('_id')]=curr_term_obj
+                else:
+
+                    businessType = []
+
+                    if add_payload_dict.get(row[4]):
+                        businessType.extend(add_payload_dict.get(row[4]))
+
+                    
+                    businessType.append(refTypeDict.get(row[2]))
+
+
+                    obj = {
+                                "term": row[4],
+                                "description": "",
+                                "businessType":businessType,
+                                "synonyms": [],
+                                "isReviewed": False,
+                                "isPepProvided": True,
+                                "hidden": False
+                            }
+                    
+                    add_payload.append(obj)
+
+                    add_payload_dict[row[4]] = businessType
 
       
-      
+        unique_update_payload = self.remove_duplicates_by_term(update_payload)
+        unique_add_payload = self.remove_duplicates_by_term(add_payload)
+
+
+        #create dict-{col_name:domain_value} from sql res
+        sql_dict={}
+        for row in response_data:
+            sql_dict[row[2]]=row[4]
+        
+        #create dict-{type:domain_value} from sql_dict and ref_table- will use in later steps
+        sql_dict_type_value={}
+        type_list=[]
+        for row in refTable:
+            sql_dict_type_value[row[2]] = sql_dict.get(row[1],[])
+        
+            #create list of all the domain types in reftable
+            type_list.append(row[2])
+        
+
+        #api call for getting all the termsby types from glosaary (only for types in type_list)
+        GET_TERMS_BY_TYPES_API_URL = INGESTION_HOSTNAME + '/api/v1/terms_for_business_types'
+        terms_for_business_types_response = await timed_request(
+                "POST", GET_TERMS_BY_TYPES_API_URL, headers={"x-user-email":"nikhil.singh1.contractor@pepsico.com"},payload={"business_types": type_list}
+            )
+        
 
 
 
@@ -121,25 +178,24 @@ class SDVS:
 
 
 
-        # refDict={}
-        # for item in refTable:
-        #     refDict[item[2]]=item[3]
-      
-        # #for each type having C Operation -
-        # create_payload=[]
-        # for row in response_data:
-        #     if refDict.get(row[3]) and refDict.get(row[3]) in ['C','CD']:
-        #         create_payload.append({
-        #             "name":row[4],
-        #             "type":{
-        #                 "name":row[3]
-        #             }
-        #         })
-
-            #add terms of that type from sql response to glossary
-        #for each type having D Operation -
-            #Delete terms of that type from glossary that are not in sql response
-
-
-        return update_payload
+        return {"terms_for_business_types_response":terms_for_business_types_response}
    
+
+    def remove_duplicates_by_term(self, input_list):
+        # Create a dictionary to store unique terms and their corresponding object
+        unique_terms = {}
+
+        for obj in input_list:
+            term = obj.get("term")
+            if term:
+                # If the term is already in the dictionary, check the length of the businessType lists
+                if term in unique_terms:
+                    # Compare based on the length of the businessType list
+                    if len(obj["businessType"]) > len(unique_terms[term]["businessType"]):
+                        unique_terms[term] = obj
+                else:
+                    # If the term is not in the dictionary, simply add it
+                    unique_terms[term] = obj
+
+        # The values of the dictionary contain the deduplicated objects
+        return list(unique_terms.values())
