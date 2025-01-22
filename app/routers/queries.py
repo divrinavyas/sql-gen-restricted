@@ -30,7 +30,7 @@ async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid:
         logger = get_logger()
         start = time()
         results = []
-        questions_df=questions_df
+
         # Process each query in the DataFrame
         for _, row in questions_df.iterrows():
             query = row["Queries"]
