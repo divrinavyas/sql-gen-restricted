@@ -1,8 +1,8 @@
-import base64
 import traceback
 import uuid
-from time import time
 from io import BytesIO
+from time import time
+
 import pandas as pd
 from fastapi import APIRouter, Depends, BackgroundTasks
 from fastapi import File, UploadFile, HTTPException

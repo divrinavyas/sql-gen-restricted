@@ -1,9 +1,10 @@
+from unittest.mock import patch
+
 import pytest
-from unittest.mock import AsyncMock, patch
-from app.services.query_service import execute_query_logic, timed_request, BACKEND_API_URL, SQL_EXEC_API_URL, SUMMARY_API_URL
-from app.models.query import QueryPayload
-from fastapi import HTTPException
 from aiohttp import ClientError
+
+from app.models.query import QueryPayload
+from app.services.query_service import execute_query_logic, timed_request
 
 
 @pytest.mark.asyncio
