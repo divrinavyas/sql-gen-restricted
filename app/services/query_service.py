@@ -1,18 +1,19 @@
+import asyncio
 import json
+import string
 import time
 import traceback
+
 import aiohttp
-import string
-import ssl
-import os
-import asyncio
 from fastapi import HTTPException
+
 from app.models.query import QueryPayload
-from app.utils.keyvault_secrets import get_settings
-from app.utils.logger import get_logger, transaction_context
+from app.services import get_ssl_context
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
-from app.services import get_ssl_context
+from app.utils.keyvault_secrets import get_settings
+from app.utils.logger import get_logger, transaction_context
+
 settings = get_settings()
 # Extract secrets into variables
 BACKEND_API_URL = settings.qa_backend_hostname + '/api/v2/process_query'
@@ -164,7 +165,6 @@ async def generate_summary_response(
     calculation_section = generate_calculation_section(calculations_results)
     response_prefix = generate_response_prefix(payload.query, backend_response.get('data').get("framed_question", ""))
     prompt = create_summary_prompt(payload, backend_response, sql_outputs, calculation_section, response_prefix)
-    print(prompt)
     llama = PepXLlama(
         bearer_token=auth_token,
         model="llama-3.1-70b-instruct",
