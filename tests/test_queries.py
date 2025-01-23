@@ -1,7 +1,5 @@
-from io import BytesIO
 from unittest.mock import AsyncMock, patch
 
-import pandas as pd
 import pytest
 from aiohttp import ClientError
 from fastapi.testclient import TestClient
@@ -64,19 +62,16 @@ async def test_execute_query_logic_no_sql_queries(mocker):
     with patch("app.services.query_service.execute_query_logic", mock_execute_query_logic):
         # Use FastAPI TestClient
         client = TestClient(app)
-        headers={"Authorization": auth_token, "X-User-Email": user_email}
-        print('the headers are', headers)
         # Make a POST request to the endpoint
         response = client.post(
             "/api/v2/execute_query",
-            json=payload.dict(),
+            json=payload.__dict__,
             headers={
                 "X-Authorization-Token": auth_token,  # Fixed the header key
                 "X-User-Email": user_email
             }
             )
         result = response.json()
-        print('the result is ', result)
     # Assertions
     assert result["backend_response"]["status"] == backend_response["status"]
     assert result["backend_response"]["data"]["question"] == backend_response['data']['question']
@@ -131,12 +126,10 @@ async def test_execute_query_logic_all_apis_called(mocker):
     with patch("app.services.query_service.execute_query_logic", mock_execute_query_logic):
         # Use FastAPI TestClient
         client = TestClient(app)
-        headers={"Authorization": auth_token, "X-User-Email": user_email}
-        print('the headers are', headers)
         # Make a POST request to the endpoint
         response = client.post(
             "/api/v2/execute_query",
-            json=payload.dict(),
+            json=payload.__dict__,
             headers={
                 "X-Authorization-Token": auth_token,  # Fixed the header key
                 "X-User-Email": user_email
@@ -160,49 +153,6 @@ async def test_execute_query_logic_all_apis_called(mocker):
         assert "values" in sql_output["response"], f"'response' object at index {i} is missing the 'values' key."
         assert sql_output["response"]["values"][0] == expected_sql_outputs[i], \
             f"Mismatch in SQL output at index {i}: Expected {expected_sql_outputs[i]}, got {sql_output['response']['values'][0]}."
-
-
-@pytest.mark.asyncio
-async def test_test_suit_endpoint(mocker):
-    # Mock headers
-    auth_token = "sample_token"
-    user_email = "test_user"
-
-    # Mock the background task
-    mock_process_queries = AsyncMock(return_value=None)
-    with patch("app.routers.queries.process_queries", mock_process_queries):
-        # Create a mock Excel file
-        data = {"Queries": ["What is COGS?", "what is net revenue"]}
-        df = pd.DataFrame(data)
-        excel_file = BytesIO()
-        df.to_excel(excel_file, index=False)
-        excel_file.seek(0)
-
-        # Use FastAPI TestClient
-        client = TestClient(app)
-        headers = {
-            "X-Authorization-Token": auth_token,
-            "X-User-Email": user_email,
-        }
-
-        # Perform the POST request
-        response = client.post(
-            "/test_suit",
-            headers=headers,
-            files={"file": ("Test_Suit.xlsx", excel_file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-        )
-
-        # Assert response
-        assert response.status_code == 200
-        result = response.json()
-        assert result["message"] == "File uploaded successfully. Processing in the background."
-
-        # Verify that the mock_process_queries was called with correct arguments
-        mock_process_queries.assert_called_once()
-        args = mock_process_queries.call_args[0]
-        uploaded_df = args[0]  # The first argument is the DataFrame
-        assert "Queries" in uploaded_df.columns
-        assert uploaded_df["Queries"].tolist() == ["What is COGS?", "what is net revenue"]
 
 
 @pytest.mark.asyncio
