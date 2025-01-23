@@ -88,13 +88,13 @@ async def timed_request(method, url, headers=None, payload=None):
 
 def format_large_number(num):
     if abs(num) >= 1_000_000_000:
-        return f"{int(num / 1_000_000_000 * 100) / 100:.2f}B"  # Truncate after dividing by a billion
+        return f"{round(num / 1_000_000_000, 3):.2f}B"  # Round after dividing by a billion
     elif abs(num) >= 1_000_000:
-        return f"{int(num / 1_000_000 * 100) / 100:.2f}M"  # Truncate after dividing by a million
+        return f"{round(num / 1_000_000, 3):.2f}M"  # Round after dividing by a million
     elif abs(num) >= 1_000:
-        return f"{int(num / 1_000 * 100) / 100:.2f}K"  # Truncate after dividing by a thousand
+        return f"{round(num / 1_000, 3):.2f}K"  # Round after dividing by a thousand
     else:
-        return str(num)
+        return f"{round(num, 3):.2f}"  # Round to 2 decimal points for smaller numbers
 
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):        
     transaction_context.set(payload.conversation_id)
@@ -102,11 +102,33 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     exec_time = {}
     try:
         backend_response, backend_time = await fetch_backend_response(payload, backend_headers)
+        logger.debug(f"execute_query_logic - backend_response is: {backend_response}")
+        
         sql_outputs, calculation_queries, sql_time_total = await process_sql_queries(backend_response)
+        logger.debug(f"execute_query_logic - sql_outputs is: {sql_outputs}")
+        
+        # Process SQL outputs to scale large numbers directly
+        if sql_outputs:
+            for sql in sql_outputs:
+                response = sql.get('response', {})
+                if 'values' in response and isinstance(response['values'], list):
+                    # Format large numbers in response values
+                    response['values'] = [format_large_number(val) for val in response['values'] if val is not None and isinstance(val, (int, float))]
+                
+                # Check if response is a dictionary and format its values
+                elif isinstance(response, dict):
+                    sql['response'] = {
+                        key: format_large_number(value) if isinstance(value, (int, float)) else value
+                        for key, value in response.items()
+                    }
+
         calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs, calculation_queries)
+        logger.debug(f"execute_query_logic - calculations_results is: {calculations_results}")
+        
         summary_response, summary_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
+        logger.debug(f"execute_query_logic - summary_response is: {summary_response}")
         
         exec_time = backend_response.get('data').get("exec_time", {})
         exec_time.update({
@@ -117,6 +139,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         })
         return build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results)
     except Exception as e:
+        logger.error(f"Error in executing query logic {str(e)}")
         raise handle_exception(e)
 
 async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
