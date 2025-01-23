@@ -1,13 +1,14 @@
-import pytest
-from fastapi.testclient import TestClient
-from unittest.mock import AsyncMock, patch
-from run import app  # Import your FastAPI app instance
-from app.services.query_service import timed_request
-from app.models.query import QueryPayload
-from fastapi import HTTPException
-from aiohttp import ClientError
 from io import BytesIO
+from unittest.mock import AsyncMock, patch
+
 import pandas as pd
+import pytest
+from aiohttp import ClientError
+from fastapi.testclient import TestClient
+
+from app.models.query import QueryPayload
+from app.services.query_service import timed_request
+from run import app
 
 
 @pytest.mark.asyncio
@@ -19,8 +20,8 @@ async def test_execute_query_logic_no_sql_queries(mocker):
         conversation_id="123",
         message_id=""
     )
-    auth_token = "eyJraWQiOiJNWGNuTHA3eS1OdXVxMWZ4ZTkyVWJBMWY0VXc2UGY0WExMdkFBZkRaQVo4IiwiYWxnIjoiUlMyNTYifQ.eyJ2ZXIiOjEsImp0aSI6IkFULnJmNEQyZkEzN080Y1JhMnB2WG9kWXhXUmZyT1htWkp3NzFGZ0ZyX253RTAiLCJpc3MiOiJodHRwczovL3NlY3VyZS5pdGUucGVwc2ljby5jb20vb2F1dGgyL2RlZmF1bHQiLCJhdWQiOiJhcGk6Ly9kZWZhdWx0IiwiaWF0IjoxNzM3NTc0Nzk4LCJleHAiOjE3Mzc1NzgzOTgsImNpZCI6IjBvYTJiMDBieXM2S0d0ekZpMGg4IiwidWlkIjoiMDB1MXdtZ2Jqanh4M3RKcDMwaDgiLCJzY3AiOlsib3BlbmlkIiwicHJvZmlsZSIsImVtYWlsIl0sImF1dGhfdGltZSI6MTczNzU1NjkyNSwic3ViIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20iLCJncGlkIjoiMDk0MTY1ODEiLCJHUElEIjoiMDk0MTY1ODEiLCJGaXJzdE5hbWUiOiJTb2hhaWwiLCJwZXBhcHBtaWViYWNocm9sZXMiOltdLCJkaXNwbGF5bmFtZSI6IlNvaGFpbCBNb2hhbW1lZCIsInBlcGFwcG1pZWJhY2h3YXJlaG91c2UiOltdLCJwZXBSZWdpc3RlcmVkIjoidHJ1ZSIsIkxhc3ROYW1lIjoiTW9oYW1tZWQiLCJsb2NhbGUiOiJlbl9VUyIsImVtYWlsIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20ifQ.JgPp7PrV3pYddhmgf0nki8kDQEZxZZVR-JwpMMF16PBOMNWOT7Mg_4MFtVIzWk9SMJMWuMtpttC7NOpKrrxOhNUnfjhfkrIb-QbngCbrYMjfLWS10LeZJoRjW1bEVpUn9BU62m3ePftlI1V5qqNkXJZD0J5Re8oY2lTYTr8gfA_3y__CuYoScYsEtKc4qI_zhVqFgXFXCPaB5wwk8hfN01Cf6Ie0g4UwQVrlkc7_OGP5o-wwGxfrXCtPtQMeUb9_pNO3aUk2tjLLnLCSIPRCWKnbNVIToP9JVTNMPmDt62gU7hXiBFW7JkmAAvO57rznCRiItufeGszsGwA_0zGXbQ"
-    user_email = "sohail.mohammed.contractor@pepsico.com"
+    auth_token = "sample_token"
+    user_email = "test_user"
 
     # Mock Backend API response without SQL queries
     backend_response = {
@@ -63,7 +64,8 @@ async def test_execute_query_logic_no_sql_queries(mocker):
     with patch("app.services.query_service.execute_query_logic", mock_execute_query_logic):
         # Use FastAPI TestClient
         client = TestClient(app)
-
+        headers={"Authorization": auth_token, "X-User-Email": user_email}
+        print('the headers are', headers)
         # Make a POST request to the endpoint
         response = client.post(
             "/api/v2/execute_query",
@@ -71,7 +73,7 @@ async def test_execute_query_logic_no_sql_queries(mocker):
             headers={
                 "X-Authorization-Token": auth_token,  # Fixed the header key
                 "X-User-Email": user_email
-            }        
+            }
             )
         result = response.json()
         print('the result is ', result)
@@ -94,8 +96,8 @@ async def test_execute_query_logic_all_apis_called(mocker):
         conversation_id="123",
         message_id=""
     )
-    auth_token = "eyJraWQiOiJNWGNuTHA3eS1OdXVxMWZ4ZTkyVWJBMWY0VXc2UGY0WExMdkFBZkRaQVo4IiwiYWxnIjoiUlMyNTYifQ.eyJ2ZXIiOjEsImp0aSI6IkFULnJmNEQyZkEzN080Y1JhMnB2WG9kWXhXUmZyT1htWkp3NzFGZ0ZyX253RTAiLCJpc3MiOiJodHRwczovL3NlY3VyZS5pdGUucGVwc2ljby5jb20vb2F1dGgyL2RlZmF1bHQiLCJhdWQiOiJhcGk6Ly9kZWZhdWx0IiwiaWF0IjoxNzM3NTc0Nzk4LCJleHAiOjE3Mzc1NzgzOTgsImNpZCI6IjBvYTJiMDBieXM2S0d0ekZpMGg4IiwidWlkIjoiMDB1MXdtZ2Jqanh4M3RKcDMwaDgiLCJzY3AiOlsib3BlbmlkIiwicHJvZmlsZSIsImVtYWlsIl0sImF1dGhfdGltZSI6MTczNzU1NjkyNSwic3ViIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20iLCJncGlkIjoiMDk0MTY1ODEiLCJHUElEIjoiMDk0MTY1ODEiLCJGaXJzdE5hbWUiOiJTb2hhaWwiLCJwZXBhcHBtaWViYWNocm9sZXMiOltdLCJkaXNwbGF5bmFtZSI6IlNvaGFpbCBNb2hhbW1lZCIsInBlcGFwcG1pZWJhY2h3YXJlaG91c2UiOltdLCJwZXBSZWdpc3RlcmVkIjoidHJ1ZSIsIkxhc3ROYW1lIjoiTW9oYW1tZWQiLCJsb2NhbGUiOiJlbl9VUyIsImVtYWlsIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20ifQ.JgPp7PrV3pYddhmgf0nki8kDQEZxZZVR-JwpMMF16PBOMNWOT7Mg_4MFtVIzWk9SMJMWuMtpttC7NOpKrrxOhNUnfjhfkrIb-QbngCbrYMjfLWS10LeZJoRjW1bEVpUn9BU62m3ePftlI1V5qqNkXJZD0J5Re8oY2lTYTr8gfA_3y__CuYoScYsEtKc4qI_zhVqFgXFXCPaB5wwk8hfN01Cf6Ie0g4UwQVrlkc7_OGP5o-wwGxfrXCtPtQMeUb9_pNO3aUk2tjLLnLCSIPRCWKnbNVIToP9JVTNMPmDt62gU7hXiBFW7JkmAAvO57rznCRiItufeGszsGwA_0zGXbQ"
-    user_email = "sohail.mohammed.contractor@pepsico.com"
+    auth_token = "sample_token"
+    user_email = "test_user"
 
     # Mock Backend API response
     sql_exec_response_sum = {
@@ -138,7 +140,7 @@ async def test_execute_query_logic_all_apis_called(mocker):
             headers={
                 "X-Authorization-Token": auth_token,  # Fixed the header key
                 "X-User-Email": user_email
-            }        
+            }
             )
         result = response.json()
     # Exclude exec_time from both expected and actual responses
@@ -148,7 +150,7 @@ async def test_execute_query_logic_all_apis_called(mocker):
 
 
     # Assertions
-    assert "backend_response" in result   
+    assert "backend_response" in result
     assert len(result["sql_outputs"]) == 2
     assert "response" in result["summary_response"], "summary_response is missing the 'response' key."
     assert result["summary_response"]["response"]
@@ -160,13 +162,11 @@ async def test_execute_query_logic_all_apis_called(mocker):
             f"Mismatch in SQL output at index {i}: Expected {expected_sql_outputs[i]}, got {sql_output['response']['values'][0]}."
 
 
-
-
 @pytest.mark.asyncio
 async def test_test_suit_endpoint(mocker):
     # Mock headers
-    auth_token = "eyJraWQiOiJNWGNuTHA3eS1OdXVxMWZ4ZTkyVWJBMWY0VXc2UGY0WExMdkFBZkRaQVo4IiwiYWxnIjoiUlMyNTYifQ.eyJ2ZXIiOjEsImp0aSI6IkFULno2ajRrS09fT3h5TUVkSGNuVHpLalRmN0VYX0tMWmx2U1JKWGRKczNIOEUiLCJpc3MiOiJodHRwczovL3NlY3VyZS5pdGUucGVwc2ljby5jb20vb2F1dGgyL2RlZmF1bHQiLCJhdWQiOiJhcGk6Ly9kZWZhdWx0IiwiaWF0IjoxNzM3NTY3NjUwLCJleHAiOjE3Mzc1NzEyNTAsImNpZCI6IjBvYTJiMDBieXM2S0d0ekZpMGg4IiwidWlkIjoiMDB1MXdtZ2Jqanh4M3RKcDMwaDgiLCJzY3AiOlsib3BlbmlkIiwicHJvZmlsZSIsImVtYWlsIl0sImF1dGhfdGltZSI6MTczNzU1NjkyNSwic3ViIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20iLCJncGlkIjoiMDk0MTY1ODEiLCJHUElEIjoiMDk0MTY1ODEiLCJGaXJzdE5hbWUiOiJTb2hhaWwiLCJwZXBhcHBtaWViYWNocm9sZXMiOltdLCJkaXNwbGF5bmFtZSI6IlNvaGFpbCBNb2hhbW1lZCIsInBlcGFwcG1pZWJhY2h3YXJlaG91c2UiOltdLCJwZXBSZWdpc3RlcmVkIjoidHJ1ZSIsIkxhc3ROYW1lIjoiTW9oYW1tZWQiLCJsb2NhbGUiOiJlbl9VUyIsImVtYWlsIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20ifQ.K2PXQLIdvaLihtyUai4xwfrIXhqmntdC_ByIFRM6kcvEhiLc20-AX1m05I4gfUPhMUyca_-22pOH8U3kurJrDJbpims2Udgixu2X8giJiRmKD7msaWcvNuIIe2A3xf4gfzqAnYEuJJTdhPIJdZz3V-d4gJE5y8GIj_-UuBq3rrsCo61QlXvbnKkraDnXci3GAgmr-fAlWUeKtrJf6sccViAree9iCKImZOSW8nZLu9dtVjRDVPjYudg0rejwxpTqM46cy8gzMtUIgzpRqpzpdrnQmXu1IXr2HYqjzxqryyDISOq7Uhcd1EcRPrGLDm9NJ9JoOWjVP0klmALk5XfpZ"
-    user_email = "sohail.mohammed.contractor@pepsico.com"
+    auth_token = "sample_token"
+    user_email = "test_user"
 
     # Mock the background task
     mock_process_queries = AsyncMock(return_value=None)
@@ -210,7 +210,8 @@ async def test_timed_request_exception():
     # Mock parameters
     method = "POST"
     url = "https://example.com/api/v1/test"
-    headers = {"x-authorization-token": "Bearer test-token"}
+
+    headers = {"x-authorization-token": "test-token"}
     payload = {"key": "value"}
 
     # Mock aiohttp.ClientSession.request to raise an exception
