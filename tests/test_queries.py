@@ -3,14 +3,14 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from aiohttp import ClientError
 from fastapi.testclient import TestClient
-
+from app.routers.queries import process_queries
 from app.models.query import QueryPayload
 from app.services.query_service import timed_request
 from run import app
-
+import pandas as pd
 
 @pytest.mark.asyncio
-async def test_execute_query_logic_no_sql_queries(mocker):
+async def test_execute_query_logic_no_sql_queries():
     # Mock data
     payload = QueryPayload(
         query="what is COGS?",
@@ -83,7 +83,7 @@ async def test_execute_query_logic_no_sql_queries(mocker):
 
 
 @pytest.mark.asyncio
-async def test_execute_query_logic_all_apis_called(mocker):
+async def test_execute_query_logic_all_apis_called():
     # Mock data
     payload = QueryPayload(
         query="What is the difference in Net Revenue vs Plan in September 2024 for Europe",
@@ -101,7 +101,7 @@ async def test_execute_query_logic_all_apis_called(mocker):
         "message": "Query Executed",
         "data": [
             [
-            1019129198.184874
+            "1.02B"
             ]
         ],
         "error": "null"
@@ -112,7 +112,7 @@ async def test_execute_query_logic_all_apis_called(mocker):
         "message": "Query Executed",
         "data": [
             [
-            1044737551.8863165
+            "1.04B"
             ]
         ],
         "error": "null"
@@ -172,3 +172,27 @@ async def test_timed_request_exception():
 
         # Assert the exception details
         assert str(exc_info.value) == "Mocked connection error"
+
+
+@pytest.mark.asyncio
+@patch("app.routers.queries.execute_query_logic")  # Mocking execute_query_logic
+@patch("app.routers.queries.get_logger")  # Mocking get_logger
+async def test_process_queries(mock_get_logger, mock_execute_query_logic):
+    # Mocking the logger
+    mock_logger = mock_get_logger.return_value
+    mock_logger.info = AsyncMock()
+    mock_logger.debug = AsyncMock()
+
+    # Create a sample questions DataFrame
+    question_data = {"Queries": ["What is the difference in Net Revenue vs Plan?"]}
+    questions_df = pd.DataFrame(question_data)
+
+    # Test inputs
+    auth_token = "sample_token"
+    user_email = "test_user"
+
+    # Call the function
+    await process_queries(questions_df, auth_token, user_email)
+
+    # Assertions
+    assert mock_execute_query_logic.call_count == 1  # Ensure execute_query_logic was called

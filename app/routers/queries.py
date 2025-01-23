@@ -13,12 +13,14 @@ from app.services.query_service import execute_query_logic
 from app.utils.logger import get_logger
 
 router = APIRouter()
+logger = get_logger()
 
 @router.post(
     "/api/v2/execute_query", 
     response_model=FinalResponse, responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}}
     )
 async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_bearer_token),userid: str = Depends(get_user_email)):
+    logger.info(f"Executing query : {payload.query}")
     response = await execute_query_logic(payload, bearer_token, userid)
     return response
 
@@ -26,9 +28,9 @@ async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_b
 async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid: str):
     try:
         # Initialize results list
-        logger = get_logger()
         start = time()
         results = []
+        logger.info("Processing queries for user", userid)
 
         # Process each query in the DataFrame
         for _, row in questions_df.iterrows():

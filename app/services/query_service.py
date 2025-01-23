@@ -87,13 +87,13 @@ async def timed_request(method, url, headers=None, payload=None):
 
 def format_large_number(num):
     if abs(num) >= 1_000_000_000:
-        return f"{int(num / 1_000_000_000 * 100) / 100:.2f}B"  # Truncate after dividing by a billion
+        return f"{round(num / 1_000_000_000, 3):.2f}B"  # Round after dividing by a billion
     elif abs(num) >= 1_000_000:
-        return f"{int(num / 1_000_000 * 100) / 100:.2f}M"  # Truncate after dividing by a million
+        return f"{round(num / 1_000_000, 3):.2f}M"  # Round after dividing by a million
     elif abs(num) >= 1_000:
-        return f"{int(num / 1_000 * 100) / 100:.2f}K"  # Truncate after dividing by a thousand
+        return f"{round(num / 1_000, 3):.2f}K"  # Round after dividing by a thousand
     else:
-        return str(num)
+        return f"{round(num, 3):.2f}"  # Round to 2 decimal points for smaller numbers
 
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
     transaction_context.set(payload.conversation_id)
@@ -101,12 +101,35 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     exec_time = {}
     try:
         backend_response, backend_time = await fetch_backend_response(payload, backend_headers)
+        logger.debug(f"execute_query_logic - backend_response is: {backend_response}")
+        
         sql_outputs, calculation_queries, sql_time_total = await process_sql_queries(backend_response)
+        logger.debug(f"execute_query_logic - sql_outputs is: {sql_outputs}")
+        
+        # Process SQL outputs to scale large numbers directly
+        if sql_outputs:
+            for sql in sql_outputs:
+                response = sql.get('response', {})
+                if 'values' in response and isinstance(response['values'], list):
+                    # Format large numbers in response values
+                    response['values'] = [format_large_number(val) for val in response['values'] if val is not None and isinstance(val, (int, float))]
+                
+                # Check if response is a dictionary and format its values
+                elif isinstance(response, dict):
+                    sql['response'] = {
+                        key: format_large_number(value) if isinstance(value, (int, float)) else value
+                        for key, value in response.items()
+                    }
+
         calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs, calculation_queries)
+        logger.debug(f"execute_query_logic - calculations_results is: {calculations_results}")
+        
         summary_response, summary_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
+        logger.debug(f"execute_query_logic - summary_response is: {summary_response}")
         
+        exec_time = backend_response.get('data').get("exec_time", {})
         exec_time.update({
             "total_backend_time": backend_time,
             "sql_exec_time": sql_time_total,
@@ -115,6 +138,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         })
         return build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results)
     except Exception as e:
+        logger.error(f"Error in executing query logic {str(e)}")
         raise handle_exception(e)
 
 async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
@@ -161,7 +185,7 @@ async def generate_summary_response(
 
     start_time = time.time()
     calculation_section = generate_calculation_section(calculations_results)
-    response_prefix = generate_response_prefix(payload.query, backend_response.get("framed_question", ""))
+    response_prefix = generate_response_prefix(payload.query, backend_response.get('data').get("framed_question", ""))
     prompt = create_summary_prompt(payload, backend_response, sql_outputs, calculation_section, response_prefix)
     
     llama = PepXLlama(
@@ -228,11 +252,44 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
     glossary = backend_response.get('data', {}).get("glossary", [])
     intent = backend_response.get('data', {}).get("intent", "")
     return (
-        f"### User Query\n{payload.query}\n\n"
-        f"### Intent\n{intent}\n\n"
-        + (f"### Terms and Types\n{json.dumps(terms_and_types, indent=4)}\n\n" if terms_and_types else '')
-        + (f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else '')
-        + "### SQL Outputs\n"
-        + ('\n'.join(f"{item}" for item in sql_outputs) if sql_outputs else 'No SQL outputs available')
-        + "\n\n" + calculation_section + response_prefix
-    )
+            f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
+            f"Below is the detailed information provided for generating the best possible answer. Use this information "
+            f"to craft a well-organized, clear, and comprehensive response in Markdown format. Be specific and base your response strictly "
+            f"on the provided details without introducing any additional information.\n\n"
+            f"### User Query\n"
+            f"{payload.query}\n\n"
+            f"### Intent\n"
+            f"{intent}\n\n"
+            + (
+                f"### Terms and Types\n"
+                f"{json.dumps(terms_and_types, indent=4)}\n\n"
+                if terms_and_types else ''
+            )
+            + (f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else '')
+            + "### SQL Outputs (if any)\n"
+            + (
+                '\n'.join(
+                    f"Subquery: {item['user_query']}\n"
+                    f"Assumptions: {item['assumptions']}\n"
+                    f"Response: {item['response']}\n"
+                    for item in sql_outputs
+                ) if sql_outputs else 'No SQL outputs available'
+            )
+            + "\n\n"
+            + f"{calculation_section if calculation_section else ''}"
+            f"### Additional Instructions\n"
+            f"1. Generate your response strictly in **Markdown format**.\n"
+            f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
+            f"   - All currencies should always be in US Dollars.\n"
+            + f"{response_prefix if response_prefix else ''}"
+            f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
+            f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
+            f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
+            f"4. Explicitly mention that the following extracted terms with their type and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+            f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
+            f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+            f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+            f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+            f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+        )
