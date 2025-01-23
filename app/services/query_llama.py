@@ -137,7 +137,7 @@ class PepXLlama:
             "custom_prompt":prompt
             }
         try:
-            logger.info(f"Invoking Llama model")
+            logger.info("Invoking Llama model")
             async with aiohttp.ClientSession() as session:
                 async with session.post(
                     endpoint, headers=headers, json=body, ssl=ssl_context

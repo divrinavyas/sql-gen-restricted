@@ -112,7 +112,6 @@ class LoggerManager:
             LoggerManager._initialized = True
 
     def _setup_logger(self, initial_level="INFO"):
-        log_level = os.getenv("LOG_LEVEL", "INFO")
         my_format = (
             "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
             "<level>{level: <8}</level> | "
