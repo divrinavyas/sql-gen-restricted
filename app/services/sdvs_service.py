@@ -60,7 +60,7 @@ class SDVS:
             if refDict.get(row[2]) and refDict.get(row[2]) in ['C','CD']:
                 domainValuesList.append(str(row[4]))
 
-        # print(domainValuesList)
+        # print("domainValuesList",domainValuesList)
          
         INGESTION_HOSTNAME="http://localhost:6163"
         # INGESTION_HOSTNAME = settings.ingestion_hostname 
@@ -68,9 +68,12 @@ class SDVS:
         terms_response = await timed_request(
                 "POST", GET_TERMS_API_URL, headers={"x-user-email":"nikhil.singh1.contractor@pepsico.com"},payload={"search": domainValuesList,"source_glossary_panel": False}
             )
+        # print(terms_response)
         existing_terms_dict={}
         for item in terms_response:
             existing_terms_dict[item.get('term')]=item
+        
+        # print(existing_terms_dict)
         
         refTypeDict={}
         for item in refTable:
@@ -81,14 +84,19 @@ class SDVS:
         update_payload_dict={}
         add_payload=[]
         add_payload_dict={}
-
+        # print( existing_terms_dict.get('Flex RoE',[]))
+        
         for row in response_data:
             if refDict.get(row[2]) and refDict.get(row[2]) in ['C','CD']:
-                if existing_terms_dict.get(row[4]):
-                    if refTypeDict.get(row[2]) not in existing_terms_dict.get(row[4]).get('businessType'):
+                # print( existing_terms_dict.get(row[4]),row[4])
+                if existing_terms_dict.get(str(row[4])):
+                    # print('existing_terms_dict.get(str(row[4]))',existing_terms_dict.get(str(row[4])),refTypeDict.get(row[2]))
+                    if refTypeDict.get(row[2]) not in existing_terms_dict.get(str(row[4])).get('businessType'):
+                        # print(refTypeDict.get(row[2]),existing_terms_dict.get(str(row[4])).get('businessType'))
 
-                        curr_term=existing_terms_dict.get(row[4])
+                        curr_term=existing_terms_dict.get(str(row[4]))
                         curr_type =str(refTypeDict.get(row[2]))
+                        curr_id=curr_term.get("_id")
                         # print(type(curr_term["businessType"]),type(curr_type))
                         
                         if update_payload_dict.get(curr_term.get("_id")):
@@ -96,11 +104,15 @@ class SDVS:
 
                         new_type=[]    
                         new_type.extend(curr_term["businessType"])
+                        # print(new_type)
                         new_type.append(curr_type)
+                        # print(new_type,curr_type)
+                        new_type=list(set(new_type))
+
                         
-                        print(curr_term["businessType"],curr_type,new_type)
+                        # print(curr_term["businessType"],curr_type,new_type)
                         curr_term_obj = {
-                                        "_id": curr_term.get("_id"),
+                                        
                                         "term": curr_term.get("term"),
                                         "documentType": curr_term.get("documentType"),
                                         "isPepProvided": True,
@@ -112,27 +124,29 @@ class SDVS:
                                         "status": curr_term.get("status")
                                         }
                         obj={
-                                "glossary_id":curr_term.get('_id'),
+                                "glossary_id":curr_id,
                                 "glossary_document": curr_term_obj,
                                 "update_description_only": False
                             }
-                        
+                        # print(obj)
                         update_payload.append(obj)
+                        # print('update_payload',update_payload)
+                        update_payload_dict[curr_id]=curr_term_obj
 
-                        update_payload_dict[curr_term.get('_id')]=curr_term_obj
                 else:
 
                     businessType = []
 
-                    if add_payload_dict.get(row[4]):
-                        businessType.extend(add_payload_dict.get(row[4]))
+                    if add_payload_dict.get(str(row[4])):
+                        businessType.extend(add_payload_dict.get(str(row[4])))
 
                     
                     businessType.append(refTypeDict.get(row[2]))
 
+                    businessType = list(set(businessType))
 
                     obj = {
-                                "term": row[4],
+                                "term": str(row[4]),
                                 "description": "",
                                 "businessType":businessType,
                                 "synonyms": [],
@@ -143,17 +157,43 @@ class SDVS:
                     
                     add_payload.append(obj)
 
-                    add_payload_dict[row[4]] = businessType
+                    add_payload_dict[str(row[4])] = businessType
 
-      
-        unique_update_payload = self.remove_duplicates_by_term(update_payload)
+        # print('unique_update_payload',update_payload)
+        
+        unique_update_payload = self.remove_duplicates_by_term(update_payload,'U')
+        print('unique_update_payload',unique_update_payload)
         unique_add_payload = self.remove_duplicates_by_term(add_payload)
+        # print("unique_add_payload",len(unique_add_payload))
+        print("unique_add_payload",unique_add_payload)
+        
+        batch_size=50
 
+        batches = [unique_add_payload[i:i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
+        POST_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/insert_glossary_term'
+        post_terms_response = []
+        for batch in batches:
+            post_terms_response = await timed_request(
+                    "POST", POST_TERMS_API_URL, headers={"x-user-email":"nikhil.singh1.contractor@pepsico.com"},payload={"terms": batch}
+                )
+            
+
+        batches = [unique_update_payload[i:i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]  
+        UPDATE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/term/update'
+        update_terms_response=[]
+        for batch in batches:
+            update_terms_response = await timed_request(
+                    "POST", UPDATE_TERMS_API_URL, headers={"x-user-email":"nikhil.singh1.contractor@pepsico.com"},payload=batch
+                )
 
         #create dict-{col_name:domain_value} from sql res
         sql_dict={}
         for row in response_data:
-            sql_dict[row[2]]=row[4]
+            new_value=[]
+            if sql_dict.get(row[2]):
+                new_value.extend(sql_dict[row[2]])
+            new_value.append(row[4])
+            sql_dict[row[2]]=new_value
         
         #create dict-{type:domain_value} from sql_dict and ref_table- will use in later steps
         sql_dict_type_value={}
@@ -170,7 +210,78 @@ class SDVS:
         terms_for_business_types_response = await timed_request(
                 "POST", GET_TERMS_BY_TYPES_API_URL, headers={"x-user-email":"nikhil.singh1.contractor@pepsico.com"},payload={"business_types": type_list}
             )
+        # print('type_list',type_list)
+        update_playlod_for_delete=[]
+        update_payload_dict_for_delete = {}
+        delete_payload=[]
+        for type in type_list:
+            
+            terms_in_glossary=terms_for_business_types_response.get(type,[])
+            # terms_in_sql=sql_dict_type_value.get(type,[])
+            terms_in_sql=[str(type) for type in sql_dict_type_value.get(type,[])]
+            print(type,'terms_in_glossary',len([term.get('term') for term in terms_in_glossary]))
+            print(type,'terms_in_sql',len(set(terms_in_sql)))
+            for curr_term in terms_in_glossary:
+                if curr_term.get('term') not in terms_in_sql:
+                    
+                    curr_id = curr_term.get("_id")
+                    if update_payload_dict_for_delete.get(curr_term.get("_id")):
+                        curr_term=update_payload_dict_for_delete.get(curr_term.get("_id"))
+
+                    
+                    businessType = curr_term.get('businessType')
+                    if type in businessType:
+                        businessType.remove(type)
+                    if len(businessType):
+                        #cretae update payload
+                        curr_term_obj = {
+                                        
+                                        "term": curr_term.get("term"),
+                                        "documentType": curr_term.get("documentType"),
+                                        "isPepProvided": True,
+                                        "isReviewed": False,
+                                        "description":  curr_term.get("description"),
+                                        "businessType":businessType,
+                                        "synonyms": curr_term.get("synonyms"),
+                                        "hidden": False,
+                                        "status": curr_term.get("status")
+                                        }
+                        obj={
+                                "glossary_id":curr_id,
+                                "glossary_document": curr_term_obj,
+                                "update_description_only": False
+                            }
+                        
+                        update_playlod_for_delete.append(obj)
+                        update_payload_dict_for_delete[curr_id]=curr_term_obj
+
+
+                    else:
+                        if curr_term in update_playlod_for_delete:
+                            update_playlod_for_delete.remove(curr_term)
+                        delete_payload.append(curr_term.get('_id'))
+                        #create delete payload
+
+        unique_update_playlod_for_delete = self.remove_duplicates_by_term(update_playlod_for_delete,'D')
+        print('update_playlod_for_delete',unique_update_playlod_for_delete)       
+        print('delete_payload',delete_payload)       
+       
+        batches = [unique_update_playlod_for_delete[i:i + batch_size] for i in range(0, len(unique_update_playlod_for_delete), batch_size)]  
+        UPDATE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/term/update'
+       
+        update_terms_response_for_delete=[]
+        for batch in batches:
+            update_terms_response_for_delete = await timed_request(
+                    "POST", UPDATE_TERMS_API_URL, headers={"x-user-email":"nikhil.singh1.contractor@pepsico.com"},payload=batch
+                )
+            
         
+        delete_terms_response=[]
+        for glossary_id in delete_payload:
+            DELETE_TERMS_API_URL = INGESTION_HOSTNAME + f'/api/v1/terms/{glossary_id}'
+            delete_terms_response.append(await timed_request(
+                    "DELETE", DELETE_TERMS_API_URL, headers={"x-user-email":"nikhil.singh1.contractor@pepsico.com"}
+                ))
 
 
 
@@ -178,24 +289,39 @@ class SDVS:
 
 
 
-        return {"terms_for_business_types_response":terms_for_business_types_response}
+
+
+
+        return {"post_terms_response":post_terms_response,'update_terms_response':update_terms_response,'update_terms_response_for_delete':update_terms_response_for_delete,'delete_terms_response':delete_terms_response}
    
 
-    def remove_duplicates_by_term(self, input_list):
+    def remove_duplicates_by_term(self, input_list, action_type='A'):
         # Create a dictionary to store unique terms and their corresponding object
         unique_terms = {}
 
         for obj in input_list:
+
             term = obj.get("term")
+            if action_type=='U' or action_type=='D':
+                term = obj.get("glossary_document").get("term")
+
             if term:
                 # If the term is already in the dictionary, check the length of the businessType lists
                 if term in unique_terms:
                     # Compare based on the length of the businessType list
-                    if len(obj["businessType"]) > len(unique_terms[term]["businessType"]):
-                        unique_terms[term] = obj
+                    if action_type=='U':
+                        if len(obj.get("glossary_document")["businessType"]) > len(unique_terms[term].get("glossary_document")["businessType"]):
+                            unique_terms[term] = obj
+                    elif action_type=='D':
+                        if len(obj.get("glossary_document")["businessType"]) < len(unique_terms[term].get("glossary_document")["businessType"]):
+                            unique_terms[term] = obj
+                    else:
+                        if len(obj["businessType"]) > len(unique_terms[term]["businessType"]):
+                            unique_terms[term] = obj
                 else:
                     # If the term is not in the dictionary, simply add it
                     unique_terms[term] = obj
 
         # The values of the dictionary contain the deduplicated objects
         return list(unique_terms.values())
+      
