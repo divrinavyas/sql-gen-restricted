@@ -10,7 +10,7 @@ from fastapi import File, UploadFile, HTTPException
 from app.models.query import QueryPayload, FinalResponse, NotFoundResponse, ErrorResponse
 from app.routers import get_bearer_token, get_user_email
 from app.services.query_service import execute_query_logic
-from app.utils.logger import get_logger
+from app.utils.logger import get_logger, transaction_context,user_context
 
 router = APIRouter()
 logger = get_logger()
@@ -20,9 +20,21 @@ logger = get_logger()
     response_model=FinalResponse, responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}}
     )
 async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_bearer_token),userid: str = Depends(get_user_email)):
+    transaction_context.set(payload.conversation_id)
+    user_context.set(userid)
     logger.info(f"Executing query : {payload.query}")
-    response = await execute_query_logic(payload, bearer_token, userid)
-    return response
+    try:
+        response = await execute_query_logic(payload, bearer_token, userid)
+        return response
+    except Exception as e:
+        logger.error(f"Error executing query: {str(e)}", exc_info=True)
+        if len(e.args) > 1:
+            message = str(e.args[1])
+        raise HTTPException(
+            status_code=500,
+            detail={"error": message.split(": ", 1)[-1] , "message": "The server has encountered an issue. Please try again after some time or rephrase the query."}
+        )
+       
 
 
 async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid: str):

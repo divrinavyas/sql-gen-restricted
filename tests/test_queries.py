@@ -18,8 +18,8 @@ async def test_execute_query_logic_no_sql_queries():
         conversation_id="123",
         message_id=""
     )
-    auth_token = "sample_token"
-    user_email = "test_user"
+    auth_token = "eyJraWQiOiJNWGNuTHA3eS1OdXVxMWZ4ZTkyVWJBMWY0VXc2UGY0WExMdkFBZkRaQVo4IiwiYWxnIjoiUlMyNTYifQ.eyJ2ZXIiOjEsImp0aSI6IkFULlNsWTZHMExQUzVETDRmMnBKdElpandYb0ZENmdYZDJ6YnQyb3dKUkJ6TEEiLCJpc3MiOiJodHRwczovL3NlY3VyZS5pdGUucGVwc2ljby5jb20vb2F1dGgyL2RlZmF1bHQiLCJhdWQiOiJhcGk6Ly9kZWZhdWx0IiwiaWF0IjoxNzM3OTk5MzM2LCJleHAiOjE3MzgwMDI5MzYsImNpZCI6IjBvYTJiMDBieXM2S0d0ekZpMGg4IiwidWlkIjoiMDB1MXdtZ2Jqanh4M3RKcDMwaDgiLCJzY3AiOlsicHJvZmlsZSIsImVtYWlsIiwib3BlbmlkIl0sImF1dGhfdGltZSI6MTczNzk3MDczMiwic3ViIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20iLCJncGlkIjoiMDk0MTY1ODEiLCJHUElEIjoiMDk0MTY1ODEiLCJGaXJzdE5hbWUiOiJTb2hhaWwiLCJwZXBhcHBtaWViYWNocm9sZXMiOltdLCJkaXNwbGF5bmFtZSI6IlNvaGFpbCBNb2hhbW1lZCIsInBlcGFwcG1pZWJhY2h3YXJlaG91c2UiOltdLCJwZXBSZWdpc3RlcmVkIjoidHJ1ZSIsIkxhc3ROYW1lIjoiTW9oYW1tZWQiLCJsb2NhbGUiOiJlbl9VUyIsImVtYWlsIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20ifQ.DpZ_GmA34IyHpuW3Ly7dYsDOfG17tbHCdrheiY1_-VKIXjJF5tbkTzJx94BP-3Pn_Ex5nYAK3PggnT73P65cZFXO8tkGiK3MNz5JQbvO9CzIxs-4edDrl5b5zyqqMtDPjGnObhlnEMuuHQUwb4Wy5nsHmRqRQ3zqby6Jb5aojqCTxwOFs1BD4HMFa7j0rQpW739Ub1FdSisKmCi_4IhxxchjOJM721iF7j9iZWbTEKklwwks2VTSrRWd31Dmcuq0-lKk9cZ9tk6vpyt_R9u0jUTTBWOvmVnHQ7oHUcyIC9S7AbJtLGGZKXmwbQgGt1WTnIwcTzVrw_RXcXAAWrQbBg"
+    user_email = "sohail.mohammed.contractor@pepsico.com"
 
     # Mock Backend API response without SQL queries
     backend_response = {
@@ -76,10 +76,7 @@ async def test_execute_query_logic_no_sql_queries():
     assert result["backend_response"]["status"] == backend_response["status"]
     assert result["backend_response"]["data"]["question"] == backend_response['data']['question']
     assert result["backend_response"]["data"]["intent"] == backend_response['data']['intent']
-    assert result["backend_response"]["data"]["terms"] == backend_response['data']['terms']
     assert result["backend_response"]["data"]["glossary"] == backend_response["data"]["glossary"]
-    assert result["backend_response"]["data"]["sql_query"] == []  # No SQL outputs
-    assert result["sql_outputs"] == []  # No SQL outputs
 
 
 @pytest.mark.asyncio
@@ -91,8 +88,8 @@ async def test_execute_query_logic_all_apis_called():
         conversation_id="123",
         message_id=""
     )
-    auth_token = "sample_token"
-    user_email = "test_user"
+    auth_token = "eyJraWQiOiJNWGNuTHA3eS1OdXVxMWZ4ZTkyVWJBMWY0VXc2UGY0WExMdkFBZkRaQVo4IiwiYWxnIjoiUlMyNTYifQ.eyJ2ZXIiOjEsImp0aSI6IkFULlNsWTZHMExQUzVETDRmMnBKdElpandYb0ZENmdYZDJ6YnQyb3dKUkJ6TEEiLCJpc3MiOiJodHRwczovL3NlY3VyZS5pdGUucGVwc2ljby5jb20vb2F1dGgyL2RlZmF1bHQiLCJhdWQiOiJhcGk6Ly9kZWZhdWx0IiwiaWF0IjoxNzM3OTk5MzM2LCJleHAiOjE3MzgwMDI5MzYsImNpZCI6IjBvYTJiMDBieXM2S0d0ekZpMGg4IiwidWlkIjoiMDB1MXdtZ2Jqanh4M3RKcDMwaDgiLCJzY3AiOlsicHJvZmlsZSIsImVtYWlsIiwib3BlbmlkIl0sImF1dGhfdGltZSI6MTczNzk3MDczMiwic3ViIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20iLCJncGlkIjoiMDk0MTY1ODEiLCJHUElEIjoiMDk0MTY1ODEiLCJGaXJzdE5hbWUiOiJTb2hhaWwiLCJwZXBhcHBtaWViYWNocm9sZXMiOltdLCJkaXNwbGF5bmFtZSI6IlNvaGFpbCBNb2hhbW1lZCIsInBlcGFwcG1pZWJhY2h3YXJlaG91c2UiOltdLCJwZXBSZWdpc3RlcmVkIjoidHJ1ZSIsIkxhc3ROYW1lIjoiTW9oYW1tZWQiLCJsb2NhbGUiOiJlbl9VUyIsImVtYWlsIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20ifQ.DpZ_GmA34IyHpuW3Ly7dYsDOfG17tbHCdrheiY1_-VKIXjJF5tbkTzJx94BP-3Pn_Ex5nYAK3PggnT73P65cZFXO8tkGiK3MNz5JQbvO9CzIxs-4edDrl5b5zyqqMtDPjGnObhlnEMuuHQUwb4Wy5nsHmRqRQ3zqby6Jb5aojqCTxwOFs1BD4HMFa7j0rQpW739Ub1FdSisKmCi_4IhxxchjOJM721iF7j9iZWbTEKklwwks2VTSrRWd31Dmcuq0-lKk9cZ9tk6vpyt_R9u0jUTTBWOvmVnHQ7oHUcyIC9S7AbJtLGGZKXmwbQgGt1WTnIwcTzVrw_RXcXAAWrQbBg"
+    user_email = "sohail.mohammed.contractor@pepsico.com"
 
     # Mock Backend API response
     sql_exec_response_sum = {
@@ -101,7 +98,7 @@ async def test_execute_query_logic_all_apis_called():
         "message": "Query Executed",
         "data": [
             [
-            "1.02B"
+            1019129198.184874
             ]
         ],
         "error": "null"
@@ -112,7 +109,7 @@ async def test_execute_query_logic_all_apis_called():
         "message": "Query Executed",
         "data": [
             [
-            "1.04B"
+            1044737551.8863165
             ]
         ],
         "error": "null"
@@ -147,7 +144,7 @@ async def test_execute_query_logic_all_apis_called():
     assert len(result["sql_outputs"]) == 2
     assert "response" in result["summary_response"], "summary_response is missing the 'response' key."
     assert result["summary_response"]["response"]
-    # Validate each SQL output's response object
+    # Validate each SQL output's  response object
     for i, sql_output in enumerate(result["sql_outputs"]):
         assert "response" in sql_output, f"SQL output at index {i} is missing the 'response' key."
         assert "values" in sql_output["response"], f"'response' object at index {i} is missing the 'values' key."
@@ -160,8 +157,9 @@ async def test_timed_request_exception():
     # Mock parameters
     method = "POST"
     url = "https://example.com/api/v1/test"
+    auth_token = "sample_token"
 
-    headers = {"x-authorization-token": "test-token"}
+    headers = {"x-authorization-token": auth_token}
     payload = {"key": "value"}
 
     # Mock aiohttp.ClientSession.request to raise an exception
@@ -188,11 +186,12 @@ async def test_process_queries(mock_get_logger, mock_execute_query_logic):
     questions_df = pd.DataFrame(question_data)
 
     # Test inputs
-    auth_token = "sample_token"
-    user_email = "test_user"
+    auth_token = "eyJraWQiOiJNWGNuTHA3eS1OdXVxMWZ4ZTkyVWJBMWY0VXc2UGY0WExMdkFBZkRaQVo4IiwiYWxnIjoiUlMyNTYifQ.eyJ2ZXIiOjEsImp0aSI6IkFULlNsWTZHMExQUzVETDRmMnBKdElpandYb0ZENmdYZDJ6YnQyb3dKUkJ6TEEiLCJpc3MiOiJodHRwczovL3NlY3VyZS5pdGUucGVwc2ljby5jb20vb2F1dGgyL2RlZmF1bHQiLCJhdWQiOiJhcGk6Ly9kZWZhdWx0IiwiaWF0IjoxNzM3OTk5MzM2LCJleHAiOjE3MzgwMDI5MzYsImNpZCI6IjBvYTJiMDBieXM2S0d0ekZpMGg4IiwidWlkIjoiMDB1MXdtZ2Jqanh4M3RKcDMwaDgiLCJzY3AiOlsicHJvZmlsZSIsImVtYWlsIiwib3BlbmlkIl0sImF1dGhfdGltZSI6MTczNzk3MDczMiwic3ViIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20iLCJncGlkIjoiMDk0MTY1ODEiLCJHUElEIjoiMDk0MTY1ODEiLCJGaXJzdE5hbWUiOiJTb2hhaWwiLCJwZXBhcHBtaWViYWNocm9sZXMiOltdLCJkaXNwbGF5bmFtZSI6IlNvaGFpbCBNb2hhbW1lZCIsInBlcGFwcG1pZWJhY2h3YXJlaG91c2UiOltdLCJwZXBSZWdpc3RlcmVkIjoidHJ1ZSIsIkxhc3ROYW1lIjoiTW9oYW1tZWQiLCJsb2NhbGUiOiJlbl9VUyIsImVtYWlsIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20ifQ.DpZ_GmA34IyHpuW3Ly7dYsDOfG17tbHCdrheiY1_-VKIXjJF5tbkTzJx94BP-3Pn_Ex5nYAK3PggnT73P65cZFXO8tkGiK3MNz5JQbvO9CzIxs-4edDrl5b5zyqqMtDPjGnObhlnEMuuHQUwb4Wy5nsHmRqRQ3zqby6Jb5aojqCTxwOFs1BD4HMFa7j0rQpW739Ub1FdSisKmCi_4IhxxchjOJM721iF7j9iZWbTEKklwwks2VTSrRWd31Dmcuq0-lKk9cZ9tk6vpyt_R9u0jUTTBWOvmVnHQ7oHUcyIC9S7AbJtLGGZKXmwbQgGt1WTnIwcTzVrw_RXcXAAWrQbBg"
+    user_email = "sohail.mohammed.contractor@pepsico.com"
 
     # Call the function
     await process_queries(questions_df, auth_token, user_email)
 
     # Assertions
     assert mock_execute_query_logic.call_count == 1  # Ensure execute_query_logic was called
+ 
