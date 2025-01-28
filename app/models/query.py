@@ -1,7 +1,5 @@
 from typing import List, Any, Optional, Union
-
 from pydantic import BaseModel
-
 
 # Input payload for /process_query
 class QueryPayload(BaseModel):
@@ -54,3 +52,4 @@ class FinalResponse(BaseModel):
     sql_outputs: Optional[List[SQLOutput]] = []
     summary_response: Optional[Union[SummaryResponse, dict]] = {}
     time_taken: Optional[dict] = {}
+
