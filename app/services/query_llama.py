@@ -2,7 +2,6 @@ import os
 import traceback
 from enum import Enum
 from typing import Dict, Any
-import ssl
 import aiohttp
 from aiohttp import ClientResponseError
 from tenacity import (

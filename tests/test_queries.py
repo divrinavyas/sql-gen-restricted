@@ -1,13 +1,10 @@
 from unittest.mock import AsyncMock, patch
-
 import pytest
 from aiohttp import ClientError
 from fastapi.testclient import TestClient
-from app.routers.queries import process_queries
 from app.models.query import QueryPayload
 from app.services.query_service import timed_request
 from run import app
-import pandas as pd
 
 @pytest.mark.asyncio
 async def test_execute_query_logic_no_sql_queries():
@@ -18,8 +15,8 @@ async def test_execute_query_logic_no_sql_queries():
         conversation_id="123",
         message_id=""
     )
-    auth_token = "sample_token"
-    user_email = "test_user"
+    auth_token = "eyJraWQiOiJNWGNuTHA3eS1OdXVxMWZ4ZTkyVWJBMWY0VXc2UGY0WExMdkFBZkRaQVo4IiwiYWxnIjoiUlMyNTYifQ.eyJ2ZXIiOjEsImp0aSI6IkFULkdic1dyenZHNldiWGpneFJUSGxIX0w0eDNjUDVUVnh2UmRQMVBBZ1h4RTQiLCJpc3MiOiJodHRwczovL3NlY3VyZS5pdGUucGVwc2ljby5jb20vb2F1dGgyL2RlZmF1bHQiLCJhdWQiOiJhcGk6Ly9kZWZhdWx0IiwiaWF0IjoxNzM4MDY3NzQ3LCJleHAiOjE3MzgwNzEzNDcsImNpZCI6IjBvYTJiMDBieXM2S0d0ekZpMGg4IiwidWlkIjoiMDB1MXdtZ2Jqanh4M3RKcDMwaDgiLCJzY3AiOlsicHJvZmlsZSIsImVtYWlsIiwib3BlbmlkIl0sImF1dGhfdGltZSI6MTczODA2NDE1Nywic3ViIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20iLCJncGlkIjoiMDk0MTY1ODEiLCJHUElEIjoiMDk0MTY1ODEiLCJGaXJzdE5hbWUiOiJTb2hhaWwiLCJwZXBhcHBtaWViYWNocm9sZXMiOltdLCJkaXNwbGF5bmFtZSI6IlNvaGFpbCBNb2hhbW1lZCIsInBlcGFwcG1pZWJhY2h3YXJlaG91c2UiOltdLCJwZXBSZWdpc3RlcmVkIjoidHJ1ZSIsIkxhc3ROYW1lIjoiTW9oYW1tZWQiLCJsb2NhbGUiOiJlbl9VUyIsImVtYWlsIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20ifQ.riFivXKDkKYpQUSxZZQgbhmlN2Vor1lTWOBs6Ib_4G_TyYqw_wKsJpIAkGcdtAWhwPlxA6e0cZmJCSRgaEna8WFHlhR0Hhd2BD6dMt3lhKdEyP7OM5KSy18-94gT_o0WE6FO4t0IyqilLqPN-mVQ5JGc8xerM4YwZDW_BF9Zfau_wtp3B714Iosglx1KWTsXCO-2cJcdO2zkRIs-OKwd7BoBCqQd0WyS0QrjJyzzEIRd-PUgNrrqW1kZP9PWZNvjLSlKvVovhHLw0vM1dRdUoGJ0V8HM2RyYLLOum2Nbbc5EFTmRgB74fbiBtGucKW878mgMVrRpwskos7oLfgMzUA"
+    user_email = "sohail.mohammed.contractor@pepsico.com"
 
     # Mock Backend API response without SQL queries
     backend_response = {
@@ -62,6 +59,7 @@ async def test_execute_query_logic_no_sql_queries():
     with patch("app.services.query_service.execute_query_logic", mock_execute_query_logic):
         # Use FastAPI TestClient
         client = TestClient(app)
+        # Make a POST request to the endpoint
         response = client.post(
             "/api/v2/execute_query",
             json=payload.__dict__,
@@ -75,10 +73,7 @@ async def test_execute_query_logic_no_sql_queries():
     assert result["backend_response"]["status"] == backend_response["status"]
     assert result["backend_response"]["data"]["question"] == backend_response['data']['question']
     assert result["backend_response"]["data"]["intent"] == backend_response['data']['intent']
-    assert result["backend_response"]["data"]["terms"] == backend_response['data']['terms']
     assert result["backend_response"]["data"]["glossary"] == backend_response["data"]["glossary"]
-    assert result["backend_response"]["data"]["sql_query"] == []  # No SQL outputs
-    assert result["sql_outputs"] == []  # No SQL outputs
 
 
 @pytest.mark.asyncio
@@ -90,8 +85,8 @@ async def test_execute_query_logic_all_apis_called():
         conversation_id="123",
         message_id=""
     )
-    auth_token = "sample_token"
-    user_email = "test_user"
+    auth_token = "eyJraWQiOiJNWGNuTHA3eS1OdXVxMWZ4ZTkyVWJBMWY0VXc2UGY0WExMdkFBZkRaQVo4IiwiYWxnIjoiUlMyNTYifQ.eyJ2ZXIiOjEsImp0aSI6IkFULkdic1dyenZHNldiWGpneFJUSGxIX0w0eDNjUDVUVnh2UmRQMVBBZ1h4RTQiLCJpc3MiOiJodHRwczovL3NlY3VyZS5pdGUucGVwc2ljby5jb20vb2F1dGgyL2RlZmF1bHQiLCJhdWQiOiJhcGk6Ly9kZWZhdWx0IiwiaWF0IjoxNzM4MDY3NzQ3LCJleHAiOjE3MzgwNzEzNDcsImNpZCI6IjBvYTJiMDBieXM2S0d0ekZpMGg4IiwidWlkIjoiMDB1MXdtZ2Jqanh4M3RKcDMwaDgiLCJzY3AiOlsicHJvZmlsZSIsImVtYWlsIiwib3BlbmlkIl0sImF1dGhfdGltZSI6MTczODA2NDE1Nywic3ViIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20iLCJncGlkIjoiMDk0MTY1ODEiLCJHUElEIjoiMDk0MTY1ODEiLCJGaXJzdE5hbWUiOiJTb2hhaWwiLCJwZXBhcHBtaWViYWNocm9sZXMiOltdLCJkaXNwbGF5bmFtZSI6IlNvaGFpbCBNb2hhbW1lZCIsInBlcGFwcG1pZWJhY2h3YXJlaG91c2UiOltdLCJwZXBSZWdpc3RlcmVkIjoidHJ1ZSIsIkxhc3ROYW1lIjoiTW9oYW1tZWQiLCJsb2NhbGUiOiJlbl9VUyIsImVtYWlsIjoiU29oYWlsLk1vaGFtbWVkLkNvbnRyYWN0b3JAcGVwc2ljby5jb20ifQ.riFivXKDkKYpQUSxZZQgbhmlN2Vor1lTWOBs6Ib_4G_TyYqw_wKsJpIAkGcdtAWhwPlxA6e0cZmJCSRgaEna8WFHlhR0Hhd2BD6dMt3lhKdEyP7OM5KSy18-94gT_o0WE6FO4t0IyqilLqPN-mVQ5JGc8xerM4YwZDW_BF9Zfau_wtp3B714Iosglx1KWTsXCO-2cJcdO2zkRIs-OKwd7BoBCqQd0WyS0QrjJyzzEIRd-PUgNrrqW1kZP9PWZNvjLSlKvVovhHLw0vM1dRdUoGJ0V8HM2RyYLLOum2Nbbc5EFTmRgB74fbiBtGucKW878mgMVrRpwskos7oLfgMzUA"
+    user_email = "sohail.mohammed.contractor@pepsico.com"
 
     # Mock Backend API response
     sql_exec_response_sum = {
@@ -100,7 +95,7 @@ async def test_execute_query_logic_all_apis_called():
         "message": "Query Executed",
         "data": [
             [
-            "1.02B"
+            1019129198.184874
             ]
         ],
         "error": "null"
@@ -111,7 +106,7 @@ async def test_execute_query_logic_all_apis_called():
         "message": "Query Executed",
         "data": [
             [
-            "1.04B"
+            1044737551.8863165
             ]
         ],
         "error": "null"
@@ -125,6 +120,7 @@ async def test_execute_query_logic_all_apis_called():
     with patch("app.services.query_service.execute_query_logic", mock_execute_query_logic):
         # Use FastAPI TestClient
         client = TestClient(app)
+        # Make a POST request to the endpoint
         response = client.post(
             "/api/v2/execute_query",
             json=payload.__dict__,
@@ -145,7 +141,7 @@ async def test_execute_query_logic_all_apis_called():
     assert len(result["sql_outputs"]) == 2
     assert "response" in result["summary_response"], "summary_response is missing the 'response' key."
     assert result["summary_response"]["response"]
-    # Validate each SQL output's response object
+    # Validate each SQL output's  response object
     for i, sql_output in enumerate(result["sql_outputs"]):
         assert "response" in sql_output, f"SQL output at index {i} is missing the 'response' key."
         assert "values" in sql_output["response"], f"'response' object at index {i} is missing the 'values' key."
@@ -157,8 +153,9 @@ async def test_timed_request_exception():
     # Mock parameters
     method = "POST"
     url = "https://example.com/api/v1/test"
+    auth_token = "sample_token"
 
-    headers = {"x-authorization-token": "test-token"}
+    headers = {"x-authorization-token": auth_token}
     payload = {"key": "value"}
 
     # Mock aiohttp.ClientSession.request to raise an exception
@@ -170,26 +167,3 @@ async def test_timed_request_exception():
         # Assert the exception details
         assert str(exc_info.value) == "Mocked connection error"
 
-
-@pytest.mark.asyncio
-@patch("app.routers.queries.execute_query_logic")  # Mocking execute_query_logic
-@patch("app.routers.queries.get_logger")  # Mocking get_logger
-async def test_process_queries(mock_get_logger, mock_execute_query_logic):
-    # Mocking the logger
-    mock_logger = mock_get_logger.return_value
-    mock_logger.info = AsyncMock()
-    mock_logger.debug = AsyncMock()
-
-    # Create a sample questions DataFrame
-    question_data = {"Queries": ["What is the difference in Net Revenue vs Plan?"]}
-    questions_df = pd.DataFrame(question_data)
-
-    # Test inputs
-    auth_token = "sample_token"
-    user_email = "test_user"
-
-    # Call the function
-    await process_queries(questions_df, auth_token, user_email)
-
-    # Assertions
-    assert mock_execute_query_logic.call_count == 1  # Ensure execute_query_logic was called

@@ -1,19 +1,14 @@
-import asyncio
 import json
-import string
 import time
-import traceback
-
 import aiohttp
-from fastapi import HTTPException
-
+import string
+import asyncio
 from app.models.query import QueryPayload
-from app.services import get_ssl_context
+from app.utils.keyvault_secrets import get_settings
+from app.utils.logger import get_logger
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
-from app.utils.keyvault_secrets import get_settings
-from app.utils.logger import get_logger, transaction_context
-
+from app.services import get_ssl_context
 settings = get_settings()
 # Extract secrets into variables
 BACKEND_API_URL = settings.qa_backend_hostname + '/api/v2/process_query'
@@ -23,7 +18,7 @@ SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 analyzer = UniversalDataAnalyzer()
 logger = get_logger()
 
-async def process_sql_query(query_object):
+async def process_sql_query(query_object, user_id, conversation_id):
     """Process individual SQL queries concurrently."""
     question = query_object.get("subquery")
     query_type = query_object.get("type")
@@ -34,7 +29,7 @@ async def process_sql_query(query_object):
 
     if query_type == "sql" and sql:
         sql_response = await timed_request(
-            "POST", SQL_EXEC_API_URL, payload={"sql_query": sql}
+            "POST", SQL_EXEC_API_URL, payload={"sql_query": sql, "conversation_id": conversation_id, "user_id": user_id}
         )
         response_data = sql_response.get('data', [])
 
@@ -96,39 +91,24 @@ def format_large_number(num):
     else:
         return f"{round(num, 3):.2f}"  # Round to 2 decimal points for smaller numbers
 
-async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):        
-    transaction_context.set(payload.conversation_id)
+async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
     backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
-    exec_time = {}
+
     try:
         backend_response, backend_time = await fetch_backend_response(payload, backend_headers)
         logger.debug(f"execute_query_logic - backend_response is: {backend_response}")
         
-        sql_outputs, calculation_queries, sql_time_total = await process_sql_queries(backend_response)
-        logger.debug(f"execute_query_logic - sql_outputs is: {sql_outputs}")
-        
-        # Process SQL outputs to scale large numbers directly
-        if sql_outputs:
-            for sql in sql_outputs:
-                response = sql.get('response', {})
-                if 'values' in response and isinstance(response['values'], list):
-                    # Format large numbers in response values
-                    response['values'] = [format_large_number(val) for val in response['values'] if val is not None and isinstance(val, (int, float))]
-                
-                # Check if response is a dictionary and format its values
-                elif isinstance(response, dict):
-                    sql['response'] = {
-                        key: format_large_number(value) if isinstance(value, (int, float)) else value
-                        for key, value in response.items()
-                    }
+        sql_outputs, calculation_queries, sql_time_total = await process_sql_queries(backend_response=backend_response,
+                                                                                     user_id=user_email,
+                                                                                     conversation_id=payload.conversation_id)
 
         calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs, calculation_queries)
-        logger.debug(f"execute_query_logic - calculations_results is: {calculations_results}")
-        
+        logger.debug("executed sql queries")
+
         summary_response, summary_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
-        logger.debug(f"execute_query_logic - summary_response is: {summary_response}")
+        logger.debug("generated summary response")
         
         exec_time = backend_response.get('data').get("exec_time", {})
         exec_time.update({
@@ -138,10 +118,9 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             "summary_api_time": summary_time,
         })
         return build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results)
-    except Exception as e:
-        logger.error(f"Error in executing query logic {str(e)}")
-        raise handle_exception(e)
-
+    except Exception:
+        raise 
+    
 async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
     start_time = time.time()
     backend_response = await timed_request(
@@ -150,7 +129,7 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
     backend_time = time.time() - start_time
     return backend_response.get('response'), backend_time
 
-async def process_sql_queries(backend_response):
+async def process_sql_queries(backend_response, user_id, conversation_id):
     sql_queries = backend_response.get('data', {}).get("sql_query", [])
     sql_outputs = []
     calculation_queries = []
@@ -158,7 +137,7 @@ async def process_sql_queries(backend_response):
         return sql_outputs, calculation_queries, 0
 
     start_time = time.time()
-    results = await asyncio.gather(*[process_sql_query(query_object) for query_object in sql_queries.get('sql_responses', [])])
+    results = await asyncio.gather(*[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for query_object in sql_queries.get('sql_responses', [])])
     for outputs, calculations in results:
         sql_outputs.extend(outputs)
         calculation_queries.extend(calculations)
@@ -187,7 +166,29 @@ async def generate_summary_response(
     start_time = time.time()
     calculation_section = generate_calculation_section(calculations_results)
     response_prefix = generate_response_prefix(payload.query, backend_response.get('data').get("framed_question", ""))
-    prompt = create_summary_prompt(payload, backend_response, sql_outputs, calculation_section, response_prefix)
+    # Create a formatted version of sql_outputs for the prompt
+    formatted_sql_outputs = []
+    for sql in sql_outputs:
+        formatted_response = sql.get('response', {}).copy()
+        if 'values' in formatted_response and isinstance(formatted_response['values'], list):
+            # Format large numbers in response values
+            formatted_response['values'] = [
+                format_large_number(value) if isinstance(value, (int, float)) else value 
+                for value in formatted_response['values']
+            ]
+        elif isinstance(formatted_response, dict):
+            # Format large numbers in dictionary values
+            formatted_response = {
+                key: format_large_number(value) if isinstance(value, (int, float)) else value
+                for key, value in formatted_response.items()
+            }
+        
+        formatted_sql_outputs.append({
+            **sql,
+            "response": formatted_response
+        })
+    prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section, response_prefix)
+    
     llama = PepXLlama(
         bearer_token=auth_token,
         model="llama-3.1-70b-instruct",
@@ -200,6 +201,12 @@ async def generate_summary_response(
     return summary_response, summary_time
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results):
+    # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
+    if "data" in backend_response:
+        backend_response_data = backend_response["data"]
+        backend_response_data.pop("terms", None)
+        backend_response_data.pop("sql_query", None)
+
     return {
         "backend_response": backend_response,
         "sql_outputs": sql_outputs,
@@ -207,23 +214,6 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time, c
         "time_taken": exec_time,
         "calculations": calculations_results,
     }
-
-def handle_exception(e):
-    tb = traceback.format_exc()
-    status_code, message = (500, str(e))
-    if len(e.args) > 1:
-        status_code = e.args[0]
-        message = str(e.args[1])
-        tb = e.args[2] if len(e.args) > 2 else tb
-    return HTTPException(
-        status_code=status_code,
-        detail=(
-            f"Code: {status_code}\n"
-            f"Response: {json.dumps([])}\n"
-            f"Message: {message}\n"
-            f"Traceback: {tb}"
-        )
-    )
 
 def generate_calculation_section(calculations_results):
     if not calculations_results:

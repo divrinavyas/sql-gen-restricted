@@ -1,7 +1,5 @@
 from typing import List, Any, Optional, Union
-
 from pydantic import BaseModel
-
 
 # Input payload for /process_query
 class QueryPayload(BaseModel):
@@ -10,18 +8,6 @@ class QueryPayload(BaseModel):
     conversation_id: str
     message_id: str
 
-class BackendQueryResponse(BaseModel):
-    status: str
-    message_id: str
-    question: str
-    framed_question: str
-    intent: Optional[str] = None
-    terms: Optional[List[str]] = []
-    glossary: Optional[List[dict]] = []
-    answer: Optional[str] = None
-    dashboards: Optional[List[dict]] = []
-    total_dashboards: int = 0
-    sql_query: Optional[dict] = {}
 
 class ErrorResponse(BaseModel):
     error: str = "Invalid request"
@@ -38,12 +24,10 @@ class QAResponseData(BaseModel):
     question: str
     framed_question: Optional[str]
     intent: Optional[str] = None
-    terms: Optional[List[str]] = []
     glossary: Optional[List[dict]] = []
     answer: Optional[str]
     dashboards: Optional[List[dict]]
     total_dashboards: int = 0
-    sql_query: Optional[Union[dict, list]] = []
 
 class QAResponse(BaseModel):
     status: str
@@ -52,20 +36,11 @@ class QAResponse(BaseModel):
 class SQLExecData(BaseModel):
     data: List[List[int]]
 
-class SQLExecResponse(BaseModel):
-    code: str
-    status: str
-    message: str
-    data: SQLExecData
-
-class SummaryUsage(BaseModel):
-    prompt_tokens: int
-    completion_tokens: int
-    total_tokens: int
 
 class SummaryResponse(BaseModel):
     response: Optional[str] = None
-    
+
+
 class SQLOutput(BaseModel):
     user_query: str
     sql_query: str
@@ -77,3 +52,4 @@ class FinalResponse(BaseModel):
     sql_outputs: Optional[List[SQLOutput]] = []
     summary_response: Optional[Union[SummaryResponse, dict]] = {}
     time_taken: Optional[dict] = {}
+
