@@ -103,7 +103,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                                                                                      conversation_id=payload.conversation_id)
 
         calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs, calculation_queries)
-        logger.debug(f"execute sql queries")
+        logger.debug(f"executed sql queries")
 
         summary_response, summary_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results

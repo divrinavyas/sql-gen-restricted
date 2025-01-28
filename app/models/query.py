@@ -10,18 +10,6 @@ class QueryPayload(BaseModel):
     conversation_id: str
     message_id: str
 
-class BackendQueryResponse(BaseModel):
-    status: str
-    message_id: str
-    question: str
-    framed_question: str
-    intent: Optional[str] = None
-    terms: Optional[List[str]] = []
-    glossary: Optional[List[dict]] = []
-    answer: Optional[str] = None
-    dashboards: Optional[List[dict]] = []
-    total_dashboards: int = 0
-    sql_query: Optional[dict] = {}
 
 class ErrorResponse(BaseModel):
     error: str = "Invalid request"
@@ -50,20 +38,11 @@ class QAResponse(BaseModel):
 class SQLExecData(BaseModel):
     data: List[List[int]]
 
-class SQLExecResponse(BaseModel):
-    code: str
-    status: str
-    message: str
-    data: SQLExecData
-
-class SummaryUsage(BaseModel):
-    prompt_tokens: int
-    completion_tokens: int
-    total_tokens: int
 
 class SummaryResponse(BaseModel):
     response: Optional[str] = None
-    
+
+
 class SQLOutput(BaseModel):
     user_query: str
     sql_query: str
