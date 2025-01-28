@@ -87,7 +87,7 @@ app-chart:
   - name: APP_NAME 
     value: "pep-cgpt-cgf-rstrct-query"
   
-    envFromSecrets:
+  envFromSecrets:
   - name: CLIENT_ID
     secret: 
       name: kv-secret-cockpitgpt-qa
