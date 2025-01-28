@@ -18,3 +18,4 @@ openpyxl==3.1.5
 tenacity==8.3.0
 numexpr
 numpy
+python-multipart==0.0.20
