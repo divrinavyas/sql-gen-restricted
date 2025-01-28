@@ -18,7 +18,7 @@ SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 analyzer = UniversalDataAnalyzer()
 logger = get_logger()
 
-async def process_sql_query(query_object):
+async def process_sql_query(query_object, user_id, conversation_id):
     """Process individual SQL queries concurrently."""
     question = query_object.get("subquery")
     query_type = query_object.get("type")
@@ -29,7 +29,7 @@ async def process_sql_query(query_object):
 
     if query_type == "sql" and sql:
         sql_response = await timed_request(
-            "POST", SQL_EXEC_API_URL, payload={"sql_query": sql}
+            "POST", SQL_EXEC_API_URL, payload={"sql_query": sql, "conversation_id": conversation_id, "user_id": user_id}
         )
         response_data = sql_response.get('data', [])
 
@@ -93,21 +93,22 @@ def format_large_number(num):
 
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
     backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
-    exec_time = {}
+
     try:
         backend_response, backend_time = await fetch_backend_response(payload, backend_headers)
         logger.debug(f"execute_query_logic - backend_response is: {backend_response}")
         
-        sql_outputs, calculation_queries, sql_time_total = await process_sql_queries(backend_response)
-        logger.debug(f"execute_query_logic - sql_outputs is: {sql_outputs}")
+        sql_outputs, calculation_queries, sql_time_total = await process_sql_queries(backend_response=backend_response,
+                                                                                     user_id=user_email,
+                                                                                     conversation_id=payload.conversation_id)
 
         calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs, calculation_queries)
-        logger.debug(f"execute_query_logic - calculations_results is: {calculations_results}")
-        
+        logger.debug(f"execute sql queries")
+
         summary_response, summary_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
-        logger.debug(f"execute_query_logic - summary_response is: {summary_response}")
+        logger.debug(f"generated summary response")
         
         exec_time = backend_response.get('data').get("exec_time", {})
         exec_time.update({
@@ -128,7 +129,7 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
     backend_time = time.time() - start_time
     return backend_response.get('response'), backend_time
 
-async def process_sql_queries(backend_response):
+async def process_sql_queries(backend_response, user_id, conversation_id):
     sql_queries = backend_response.get('data', {}).get("sql_query", [])
     sql_outputs = []
     calculation_queries = []
@@ -136,7 +137,7 @@ async def process_sql_queries(backend_response):
         return sql_outputs, calculation_queries, 0
 
     start_time = time.time()
-    results = await asyncio.gather(*[process_sql_query(query_object) for query_object in sql_queries.get('sql_responses', [])])
+    results = await asyncio.gather(*[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for query_object in sql_queries.get('sql_responses', [])])
     for outputs, calculations in results:
         sql_outputs.extend(outputs)
         calculation_queries.extend(calculations)

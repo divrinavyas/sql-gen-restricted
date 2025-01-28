@@ -10,10 +10,11 @@ from fastapi import File, UploadFile, HTTPException
 from app.models.query import QueryPayload, FinalResponse, NotFoundResponse, ErrorResponse
 from app.routers import get_bearer_token, get_user_email
 from app.services.query_service import execute_query_logic
-from app.utils.logger import get_logger, transaction_context,user_context
+from app.utils.logger import get_logger, transaction_context, user_context
 
 router = APIRouter()
 logger = get_logger()
+
 
 @router.post(
     "/api/v2/execute_query", 
@@ -35,7 +36,6 @@ async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_b
             detail={"error": message.split(": ", 1)[-1] , "message": "The server has encountered an issue. Please try again after some time or rephrase the query."}
         )
        
-
 
 async def process_queries(questions_df: pd.DataFrame, bearer_token: str, userid: str):
     try:
