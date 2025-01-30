@@ -22,7 +22,7 @@ class Settings(BaseSettings):
 
     # Application-specific variables
     qa_backend_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QA-BACKEND-HOSTNAME")
-    ingestion_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}INGESTION-SERVICE-HOSTNAME")
+    ingestion_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}TLM")
     sql_exec_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SQL-EXEC-HOSTNAME")
     summary_service_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SUMMARY-SERVICE-HOSTNAME")
     query_gateway_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QUERY-GATEWAY-HOSTNAME")
@@ -45,7 +45,7 @@ class Settings(BaseSettings):
         # First, try to load from environment variables
         env_kwargs = {
             "qa_backend_hostname": os.getenv(f"{ENV}QA-BACKEND-HOSTNAME"),
-            "ingestion_hostname": os.getenv(f"{ENV}INGESTION-SERVICE-HOSTNAME"),
+            "ingestion_hostname": os.getenv(f"{ENV}TLM"),
             "sql_exec_hostname": os.getenv(f"{ENV}SQL-EXEC-HOSTNAME"),
             "summary_service_hostname": os.getenv(f"{ENV}SUMMARY-SERVICE-HOSTNAME"),
             "team_id": os.getenv(f"{ENV}PEPGENEX-TEAMID"),
@@ -80,7 +80,7 @@ class Settings(BaseSettings):
             # List of secrets to fetch from Azure Key Vault
             secrets_to_fetch = {
                 "QA-BACKEND-HOSTNAME": "qa_backend_hostname",
-                "INGESTION-SERVICE-HOSTNAME": "ingestion_hostname",
+                "TLM": "ingestion_hostname",
                 "SQL-EXEC-HOSTNAME": "sql_exec_hostname",
                 "SUMMARY-SERVICE-HOSTNAME": "summary_service_hostname",
                 "QUERY-GATEWAY-HOSTNAME": "query_gateway_hostname",
