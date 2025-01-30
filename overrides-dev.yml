@@ -75,25 +75,6 @@ app-chart:
       periodSeconds: 10
       timeoutSeconds: 10
 
-  # probes:
-  #   enabled: true
-  #   liveness:
-  #     path: /docs
-  #     port: 8080
-  #     initialDelaySeconds: 180
-  #     periodSeconds: 60
-  #     timeoutSeconds: 180
-  #     successThreshold: 1
-  #     failureThreshold: 1
-  #   readiness:
-  #     path: /docs
-  #     port: 8080
-  #     initialDelaySeconds: 180
-  #     periodSeconds: 60
-  #     timeoutSeconds: 180
-  #     successThreshold: 1
-  #     failureThreshold: 1   
-
   resources: 
     limits:
       cpu: "2"
@@ -106,6 +87,23 @@ app-chart:
   - name: APP_NAME 
     value: "pep-cgpt-cgf-rstrct-query"
   
+  envFromSecrets:
+  - name: CLIENT_ID
+    secret: 
+      name: kv-secret-cockpitgpt-dev
+      key: CLIENT_ID
+  - name: AZURE_KEY_VAULT_URI
+    secret: 
+      name: kv-secret-cockpitgpt-dev
+      key: AZURE_KEY_VAULT_URI
+  - name: CLIENT_SECRET
+    secret: 
+      name: kv-secret-cockpitgpt-dev
+      key: CLIENT_SECRET
+  - name: TENANT_ID
+    secret: 
+      name: kv-secret-cockpitgpt-dev
+      key: TENANT_ID  
   
   topologySpreadConstraints:
     enabled: false

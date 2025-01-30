@@ -9,19 +9,19 @@ logger = get_logger()
 
 MAX_RETRIES = 5  # Max number of retries
 RETRY_DELAY = 10  # Initial delay in seconds before retrying
-# INGESTION_HOSTNAME = settings.ingestion_hostname 
-INGESTION_HOSTNAME="http://localhost:6163"
+INGESTION_HOSTNAME = settings.ingestion_hostname 
+# INGESTION_HOSTNAME="http://localhost:6163"
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 GET_TERMS_BY_TYPES_API_URL = INGESTION_HOSTNAME + '/api/v1/terms_for_business_types'
 GET_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
 POST_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/insert_glossary_term'
 UPDATE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/term/update'
+UPDATE_TERMS_NAME_API_URL = INGESTION_HOSTNAME + '/api/v1/term_name/update'
 DELETE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
-USER_EMAIL = "nikhil.singh1.contractor@pepsico.com"
 
 class SDVS:
 
-    async def fetch_sql_data(self, sql_query: str, logger) -> List[Dict]:
+    async def fetch_sql_data(self, sql_query: str, logger, USER_EMAIL) -> List[Dict]:
         """Fetch data from the SQL database."""
         max_retries = 3
         attempt = 0
@@ -108,7 +108,7 @@ class SDVS:
     #     logger.error(f"Max retries reached. Could not fetch SQL data after {MAX_RETRIES} attempts.")
     #     raise Exception("Failed to fetch SQL data after maximum retries.")
 
-    async def fetch_existing_terms(self, domain_values_list: List[str], logger) -> Dict:
+    async def fetch_existing_terms(self, domain_values_list: List[str], logger,USER_EMAIL) -> Dict:
         """Fetch existing terms from the glossary."""
         try:
             logger.debug({
@@ -135,11 +135,11 @@ class SDVS:
                     "response": {str(item.get('term')).lower(): item for item in terms_response}
                 }            
             })
-            return {str(item.get('term')).lower(): item for item in terms_response}
+            return {str(item.get('term')).lower(): item for item in terms_response},[str(item.get('term')) for item in terms_response]
         except Exception as e:
             raise e
 
-    async def post_terms(self, batch: List[Dict], logger) -> Dict:
+    async def post_terms(self, batch: List[Dict], logger,USER_EMAIL) -> Dict:
         """Post new terms to the glossary."""
         try:
             logger.debug({
@@ -170,7 +170,7 @@ class SDVS:
             logger.error(f"Error posting terms: {e}")
             raise e
 
-    async def update_terms(self, batch: List[Dict], logger) -> Dict:
+    async def update_terms(self, batch: List[Dict], logger,USER_EMAIL) -> Dict:
         """Update existing terms in the glossary."""
         try:
             logger.debug({
@@ -200,8 +200,40 @@ class SDVS:
         except Exception as e:
             logger.error(f"Error updating terms: {e}")
             raise e
+        
 
-    async def delete_terms(self, glossary_id: str, logger) -> Dict:
+    async def update_terms_name(self, payload, logger,USER_EMAIL) -> Dict:
+        """Update existing terms in the glossary."""
+        try:
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "update_terms_name initiated",
+                    "received_input": payload
+                },
+                "after_data":{
+                }            
+            })
+            response = await timed_request(
+                "POST", UPDATE_TERMS_NAME_API_URL, headers={"x-user-email": USER_EMAIL},
+                payload=payload
+            )
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "update_terms_name response",
+                    "received_input": payload
+                },
+                "after_data":{
+                    "response": response
+                }            
+            })
+            return response
+        except Exception as e:
+            logger.error(f"Error updating terms: {e}")
+            raise e
+
+    async def delete_terms(self, glossary_id: str, logger,USER_EMAIL) -> Dict:
         """Delete terms from the glossary."""
         try:
             logger.debug({
@@ -294,7 +326,7 @@ class SDVS:
             })
             sql_query = """select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
                            from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt.attributedomains;"""
-            response_data = await self.fetch_sql_data(sql_query, logger)
+            response_data = await self.fetch_sql_data(sql_query, logger,email)
 
             ref_table =  [['country_dim', 'CNTRY_NAME', 'Country', 'CD'],
                     ['hfm_pl_glbl_fct', 'UNIT_TYPE', 'Unit Type', 'CD'],
@@ -319,11 +351,11 @@ class SDVS:
             refDict = {item[1]: item[3] for item in ref_table}
             domain_values_list = [str(row[4]) for row in response_data if refDict.get(row[2]) in ['C', 'CD']]
 
-            existing_terms_dict = await self.fetch_existing_terms(domain_values_list, logger)
+            existing_terms_dict ,existing_terms_original_case = await self.fetch_existing_terms(domain_values_list, logger,email)
      
             refTypeDict = {item[1]: item[2] for item in ref_table}
 
-            update_payload, add_payload = [], []
+            name_update_payload, update_payload, add_payload = [], [],[]
             update_payload_dict, add_payload_dict = {}, {}
 
             # Processing logic for update and add payloads
@@ -332,7 +364,7 @@ class SDVS:
                     # print( existing_terms_dict.get(row[4]),row[4])
                     if existing_terms_dict.get(str(row[4]).lower()):
                         # print('existing_terms_dict.get(str(row[4]))',existing_terms_dict.get(str(row[4])),refTypeDict.get(row[2]))
-                        if refTypeDict.get(row[2]) not in existing_terms_dict.get(str(row[4]).lower()).get('businessType'):
+                        if (refTypeDict.get(row[2]) not in existing_terms_dict.get(str(row[4]).lower()).get('businessType') ) :
                             # print(refTypeDict.get(row[2]),existing_terms_dict.get(str(row[4])).get('businessType'))
 
                             curr_term=existing_terms_dict.get(str(row[4]).lower())
@@ -375,7 +407,27 @@ class SDVS:
                             # print('update_payload',update_payload)
                             update_payload_dict[curr_id]=curr_term_obj
                         
+                        if str(row[4]) not in existing_terms_original_case:
+                            # print(refTypeDict.get(row[2]),existing_terms_dict.get(str(row[4])).get('businessType'))
 
+                            curr_term=existing_terms_dict.get(str(row[4]).lower())
+                            curr_id=curr_term.get("_id")
+                           
+                           
+                            curr_term_obj = {
+                                            
+                                            "term": str(row[4])
+                                            }
+                            obj={
+                                    "glossary_id":curr_id,
+                                    "glossary_document": curr_term_obj,
+                                    "update_description_only": False
+                                }
+                            # print(obj)
+                            if obj not in name_update_payload:
+                                name_update_payload.append(obj)
+                           
+                            
                     else:
 
                         businessType = []
@@ -411,12 +463,15 @@ class SDVS:
             # Process post terms
             add_batches = [unique_add_payload[i:i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
             for batch in add_batches:
-                await self.post_terms(batch, logger)
+                await self.post_terms(batch, logger,email)
 
             # Process update terms
             update_batches = [unique_update_payload[i:i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
             for batch in update_batches:
-                await self.update_terms(batch, logger)
+                await self.update_terms(batch, logger,email)
+            
+            for payload in name_update_payload:
+                await self.update_terms_name(payload, logger,email)
 
             # Logic to find terms to delete or update for deletion
             delete_payload = []
@@ -438,7 +493,7 @@ class SDVS:
 
             # Fetch terms by business type
             terms_for_business_types_response = await timed_request(
-                "POST", GET_TERMS_BY_TYPES_API_URL, headers={"x-user-email": USER_EMAIL},
+                "POST", GET_TERMS_BY_TYPES_API_URL, headers={"x-user-email": email},
                 payload={"business_types": list(type_list)}
             )
 
@@ -511,12 +566,12 @@ class SDVS:
             # Perform update operations for deletions
             update_batches_for_delete = [unique_update_payload_for_delete[i:i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
             for batch in update_batches_for_delete:
-                await self.update_terms(batch, logger)
+                await self.update_terms(batch, logger,email)
 
 
             # Perform delete operations
             for glossary_id in delete_payload:
-                await self.delete_terms(glossary_id, logger)
+                await self.delete_terms(glossary_id, logger,email)
             
             logger.debug({
                 "before_data": {
