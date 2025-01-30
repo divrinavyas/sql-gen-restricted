@@ -23,7 +23,7 @@ class SDVS:
         """Fetch data from the SQL database."""
         try:
             sql_response = await timed_request(
-                "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query}
+                "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query,"user_id": "nikhil.singh1.contractor@pepsico.com","conversation_id":"svds_job"}
             )
             return sql_response.get('data', [])
         except Exception as e:
@@ -199,7 +199,7 @@ class SDVS:
                             # print(curr_term["businessType"],curr_type,new_type)
                             curr_term_obj = {
                                             
-                                            "term": curr_term.get("term"),
+                                            "term": str(row[4]),
                                             "documentType": curr_term.get("documentType"),
                                             "isPepProvided": True,
                                             "isReviewed": False,
@@ -218,6 +218,7 @@ class SDVS:
                             update_payload.append(obj)
                             # print('update_payload',update_payload)
                             update_payload_dict[curr_id]=curr_term_obj
+                        
 
                     else:
 
@@ -246,8 +247,10 @@ class SDVS:
                         add_payload_dict[str(row[4])] = businessType
             unique_update_payload = self.remove_duplicates_by_term(update_payload, 'U')
             unique_add_payload = self.remove_duplicates_by_term(add_payload)
+            print('unique_update_payload',unique_update_payload)
+            print('unique_add_payload',unique_add_payload)
 
-            batch_size = 50
+            batch_size = 5
 
             # Process post terms
             add_batches = [unique_add_payload[i:i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
@@ -295,8 +298,8 @@ class SDVS:
                     terms_in_glossary=terms_for_business_types_response.get(type,[])
                     # terms_in_sql=sql_dict_type_value.get(type,[])
                     terms_in_sql=[str(term).lower() for term in sql_dict_type_value.get(type,[])]
-                    print(type,'terms_in_glossary',len([term.get('term') for term in terms_in_glossary]))
-                    print(type,'terms_in_sql',len(set(terms_in_sql)))
+                    # print(type,'terms_in_glossary',len([term.get('term') for term in terms_in_glossary]))
+                    # print(type,'terms_in_sql',len(set(terms_in_sql)))
                     for curr_term in terms_in_glossary:
                     
                         if curr_term.get('term').lower() not in terms_in_sql:
