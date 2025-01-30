@@ -10,7 +10,6 @@ logger = get_logger()
 MAX_RETRIES = 5  # Max number of retries
 RETRY_DELAY = 10  # Initial delay in seconds before retrying
 INGESTION_HOSTNAME = settings.ingestion_hostname 
-# INGESTION_HOSTNAME="http://localhost:6163"
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 GET_TERMS_BY_TYPES_API_URL = INGESTION_HOSTNAME + '/api/v1/terms_for_business_types'
 GET_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
@@ -76,37 +75,6 @@ class SDVS:
                         }            
                     })
                     await asyncio.sleep(2)
-
-    # async def fetch_sql_data(self, sql_query: str) -> List[Dict]:
-    #     """Fetch data from the SQL database with retry mechanism."""
-    #     attempt = 0
-    #     while attempt < MAX_RETRIES:
-    #         try:
-    #             sql_response = await timed_request(
-    #                 "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query}
-    #             )
-    #             # Check for successful response
-    #             print(sql_response)
-    
-    #             if sql_response.get('error') not in [200,201]:
-    #                 raise ValueError(f"Received status code {sql_response.get('status_code')} - Retrying...")
-                
-    #             return sql_response.get('data', [])
-            
-    #         except ValueError as e:
-               
-    #             attempt += 1
-    #             logger.warning(f"Retrying fetch_sql_data due to error: {e} (Attempt {attempt}/{MAX_RETRIES})")
-    #             await asyncio.sleep(RETRY_DELAY * (2 ** attempt))  # Exponential backoff
-
-            
-    #         except Exception as e:
-    #             logger.error(f"Error fetching SQL data: {e}")
-    #             raise  # Raise unexpected errors
-
-    #     # If max retries are exhausted
-    #     logger.error(f"Max retries reached. Could not fetch SQL data after {MAX_RETRIES} attempts.")
-    #     raise Exception("Failed to fetch SQL data after maximum retries.")
 
     async def fetch_existing_terms(self, domain_values_list: List[str], logger,USER_EMAIL) -> Dict:
         """Fetch existing terms from the glossary."""
@@ -361,30 +329,23 @@ class SDVS:
             # Processing logic for update and add payloads
             for row in response_data:
                 if refDict.get(row[2]) and refDict.get(row[2]) in ['C','CD']:
-                    # print( existing_terms_dict.get(row[4]),row[4])
                     if existing_terms_dict.get(str(row[4]).lower()):
-                        # print('existing_terms_dict.get(str(row[4]))',existing_terms_dict.get(str(row[4])),refTypeDict.get(row[2]))
                         if (refTypeDict.get(row[2]) not in existing_terms_dict.get(str(row[4]).lower()).get('businessType') ) :
-                            # print(refTypeDict.get(row[2]),existing_terms_dict.get(str(row[4])).get('businessType'))
 
                             curr_term=existing_terms_dict.get(str(row[4]).lower())
                             curr_type =str(refTypeDict.get(row[2]))
                             curr_id=curr_term.get("_id")
-                            # print(type(curr_term["businessType"]),type(curr_type))
                             
                             if update_payload_dict.get(curr_term.get("_id")):
                                 curr_term=update_payload_dict.get(curr_term.get("_id"))
 
                             new_type=[]    
                             new_type.extend(curr_term["businessType"])
-                            # print(new_type)
                             if curr_type.lower() not in [str(tp).lower() for tp in curr_type]:
                                 new_type.append(curr_type)
-                            # print(new_type,curr_type)
                             new_type=list(set(new_type))
 
                             
-                            # print(curr_term["businessType"],curr_type,new_type)
                             curr_term_obj = {
                                             
                                             "term": str(row[4]),
@@ -402,13 +363,10 @@ class SDVS:
                                     "glossary_document": curr_term_obj,
                                     "update_description_only": False
                                 }
-                            # print(obj)
                             update_payload.append(obj)
-                            # print('update_payload',update_payload)
                             update_payload_dict[curr_id]=curr_term_obj
                         
                         if str(row[4]) not in existing_terms_original_case:
-                            # print(refTypeDict.get(row[2]),existing_terms_dict.get(str(row[4])).get('businessType'))
 
                             curr_term=existing_terms_dict.get(str(row[4]).lower())
                             curr_id=curr_term.get("_id")
@@ -423,7 +381,6 @@ class SDVS:
                                     "glossary_document": curr_term_obj,
                                     "update_description_only": False
                                 }
-                            # print(obj)
                             if obj not in name_update_payload:
                                 name_update_payload.append(obj)
                            
@@ -507,14 +464,10 @@ class SDVS:
             for type in type_list:
                 if refDict1.get(type) in ['CD']:
                     terms_in_glossary=terms_for_business_types_response.get(type,[])
-                    # terms_in_sql=sql_dict_type_value.get(type,[])
                     terms_in_sql=[str(term).lower() for term in sql_dict_type_value.get(type,[])]
-                    # print(type,'terms_in_glossary',len([term.get('term') for term in terms_in_glossary]))
-                    # print(type,'terms_in_sql',len(set(terms_in_sql)))
                     for curr_term in terms_in_glossary:
                     
                         if curr_term.get('term').lower() not in terms_in_sql:
-                            # print(type, 'term for action-',curr_term.get('term'))
                             curr_id = curr_term.get("_id")
                             if update_payload_dict_for_delete.get(curr_term.get("_id")):
                                 curr_term=update_payload_dict_for_delete.get(curr_term.get("_id"))
@@ -551,11 +504,7 @@ class SDVS:
                             else:
                                 if curr_term in update_payload_for_delete:
                                     update_payload_for_delete.remove(curr_term)
-                                # print(curr_term.get('_id'))
-                                # if curr_term.get('_id') is None:
-                                #     print(curr_term)
                                 delete_payload.append(curr_id)
-                                #create delete payload
 
             # Removing duplicates for deletion updates
             unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, 'D')

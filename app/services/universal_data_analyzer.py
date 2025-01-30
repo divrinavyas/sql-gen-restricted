@@ -100,7 +100,7 @@ class UniversalDataAnalyzer:
 
             response = await llama.invoke(prompt)
             llm_math_pepgenx_call_time = time.time() - start_time
-
+            logger.info(f"the response from llm math call is {llm_math_pepgenx_call_time}")
             # Extract the suggested expression from the response
             suggested_expression = response.get('response', '')
             code_block_match = re.search(r'```text(.*?)```', suggested_expression, re.DOTALL)
@@ -116,12 +116,30 @@ class UniversalDataAnalyzer:
                 'max': np.max(numeric_values),
                 'min': np.min(numeric_values)
             })
+            # Handle tuple case by converting to a string
+            if isinstance(suggested_expression, tuple):
+                suggested_expression = ",".join(suggested_expression)
+
+            # Ensure it's a valid string
+            suggested_expression = str(suggested_expression).strip()
+
+            # Remove the first and last character only if they are parentheses
+            if suggested_expression.startswith("(") and suggested_expression.endswith(")"):
+                suggested_expression = suggested_expression[1:-1]  # Remove outer parentheses
+
+            # Split expressions while handling spaces
+            expressions = [expr.strip() for expr in suggested_expression.split(",")]
 
             # Safely evaluate the suggested expression
             calculations = {}
             try:
-                result = ne.evaluate(suggested_expression, local_dict=local_dict)
-                calculations["custom_expression"] = float(result)
+                results = []
+                for expr in expressions:
+                    expr = expr.strip()  # Remove whitespace
+                    result = ne.evaluate(expr, local_dict=local_dict)  # Safely evaluate
+                    results.append(float(result))  # Convert result to float
+
+                calculations["custom_expression"] = results  # Store list of results
             except Exception as e:
                 calculations["custom_expression_error"] = str(e)
 
