@@ -168,3 +168,27 @@ async def test_timed_request_exception():
         # Assert the exception details
         assert str(exc_info.value) == "Mocked connection error"
 
+@pytest.mark.asyncio
+async def test_execute_query_logic_no_sql_queries():
+   
+    auth_token = "sample_token"
+    user_email = "test_user"
+
+    
+    mock_execute_query_logic = AsyncMock(return_value=backend_response)
+    with patch("app.services.query_service.execute_query_logic", mock_execute_query_logic):
+        # Use FastAPI TestClient
+        client = TestClient(app)
+
+        response = client.get(
+            "/api/v2/sdvs",
+            
+            headers={
+                "X-Authorization-Token": auth_token,  # Fixed the header key
+                "X-User-Email": user_email
+            }
+            )
+        result = response.json()
+    # Assertions
+    assert result["backend_response"]["status"] == backend_response["status"]
+    

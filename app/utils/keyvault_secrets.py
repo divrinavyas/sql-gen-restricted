@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     # Application-specific variables
     qa_backend_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QA-BACKEND-HOSTNAME")
+    ingestion_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}-INGESTION-SERVICE-HOSTNAME")
     sql_exec_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SQL-EXEC-HOSTNAME")
     summary_service_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SUMMARY-SERVICE-HOSTNAME")
     query_gateway_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QUERY-GATEWAY-HOSTNAME")
