@@ -17,18 +17,65 @@ GET_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
 POST_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/insert_glossary_term'
 UPDATE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/term/update'
 DELETE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
+USER_EMAIL = "nikhil.singh1.contractor@pepsico.com"
+
 class SDVS:
 
-    async def fetch_sql_data(self, sql_query: str) -> List[Dict]:
+    async def fetch_sql_data(self, sql_query: str, logger) -> List[Dict]:
         """Fetch data from the SQL database."""
-        try:
-            sql_response = await timed_request(
-                "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query,"user_id": "nikhil.singh1.contractor@pepsico.com","conversation_id":"svds_job"}
-            )
-            return sql_response.get('data', [])
-        except Exception as e:
-            logger.error(f"Error fetching SQL data: {e}")
-            raise
+        max_retries = 3
+        attempt = 0
+        while attempt < max_retries:
+            try:
+                logger.debug({
+                    "before_data": {
+                        "service_name": "GET v2/sdvs",
+                        "action_type": "fetch_sql_data initiated",
+                        "received_input": sql_query
+                    },
+                    "after_data":{
+                    }            
+                })
+                sql_response = await timed_request(
+                    "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query, "user_id": USER_EMAIL, "conversation_id": "svds_job"}
+                )
+                logger.debug({
+                    "before_data": {
+                        "service_name": "GET v2/sdvs",
+                        "action_type": "fetch_sql_data response",
+                        "received_input": sql_query
+                    },
+                    "after_data":{
+                        "response": sql_response.get('data', [])
+                    }            
+                })
+                return sql_response.get('data', [])
+            except Exception as e:
+                attempt += 1
+                if attempt >= max_retries:
+                    logger.error(str({
+                        "before_data": {
+                            "service_name": "GET v2/sdvs",
+                            "action_type": "fetch_sql_data response",
+                            "received_input": sql_query
+                        },
+                        "after_data":{
+                            "error": e
+                        }            
+                    }))
+                    raise e
+                else:
+                    logger.info({
+                        "before_data": {
+                            "service_name": "GET v2/sdvs",
+                            "action_type": "fetch_sql_data response",
+                            "received_input": sql_query
+                        },
+                        "after_data":{
+                            "attempt": attempt
+                        }            
+                    })
+                    await asyncio.sleep(2)
 
     # async def fetch_sql_data(self, sql_query: str) -> List[Dict]:
     #     """Fetch data from the SQL database with retry mechanism."""
@@ -61,84 +108,193 @@ class SDVS:
     #     logger.error(f"Max retries reached. Could not fetch SQL data after {MAX_RETRIES} attempts.")
     #     raise Exception("Failed to fetch SQL data after maximum retries.")
 
-    async def fetch_existing_terms(self, domain_values_list: List[str]) -> Dict:
+    async def fetch_existing_terms(self, domain_values_list: List[str], logger) -> Dict:
         """Fetch existing terms from the glossary."""
         try:
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "fetch_existing_terms initiated",
+                    "received_input": domain_values_list
+                },
+                "after_data":{
+                }            
+            })
             terms_response = await timed_request(
-                "POST", GET_TERMS_API_URL, headers={"x-user-email": "nikhil.singh1.contractor@pepsico.com"},
+                "POST", GET_TERMS_API_URL, headers={"x-user-email": USER_EMAIL},
                 payload={"search": domain_values_list, "source_glossary_panel": False}
             )
+            
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "fetch_existing_terms response",
+                    "received_input": domain_values_list
+                },
+                "after_data":{
+                    "response": {str(item.get('term')).lower(): item for item in terms_response}
+                }            
+            })
             return {str(item.get('term')).lower(): item for item in terms_response}
         except Exception as e:
-            logger.error(f"Error fetching existing terms: {e}")
-            raise
+            raise e
 
-    async def post_terms(self, batch: List[Dict]) -> Dict:
+    async def post_terms(self, batch: List[Dict], logger) -> Dict:
         """Post new terms to the glossary."""
         try:
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "post_terms initiated",
+                    "received_input": batch
+                },
+                "after_data":{
+                }            
+            })
             response = await timed_request(
-                "POST", POST_TERMS_API_URL, headers={"x-user-email": "nikhil.singh1.contractor@pepsico.com"},
+                "POST", POST_TERMS_API_URL, headers={"x-user-email": USER_EMAIL},
                 payload={"terms": batch}
             )
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "post_terms response",
+                    "received_input": batch
+                },
+                "after_data":{
+                    "response": response
+                }            
+            })
             return response
         except Exception as e:
             logger.error(f"Error posting terms: {e}")
-            raise
+            raise e
 
-    async def update_terms(self, batch: List[Dict]) -> Dict:
+    async def update_terms(self, batch: List[Dict], logger) -> Dict:
         """Update existing terms in the glossary."""
         try:
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "update_terms initiated",
+                    "received_input": batch
+                },
+                "after_data":{
+                }            
+            })
             response = await timed_request(
-                "POST", UPDATE_TERMS_API_URL, headers={"x-user-email": "nikhil.singh1.contractor@pepsico.com"},
+                "POST", UPDATE_TERMS_API_URL, headers={"x-user-email": USER_EMAIL},
                 payload=batch
             )
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "update_terms response",
+                    "received_input": batch
+                },
+                "after_data":{
+                    "response": response
+                }            
+            })
             return response
         except Exception as e:
             logger.error(f"Error updating terms: {e}")
-            raise
+            raise e
 
-    async def delete_terms(self, glossary_id: str) -> Dict:
+    async def delete_terms(self, glossary_id: str, logger) -> Dict:
         """Delete terms from the glossary."""
         try:
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "delete_terms initiated",
+                    "received_input": glossary_id
+                },
+                "after_data":{
+                }            
+            })
             response = await timed_request(
                 "DELETE", f"{DELETE_TERMS_API_URL}/{glossary_id}",
-                headers={"x-user-email": "nikhil.singh1.contractor@pepsico.com"}
+                headers={"x-user-email": USER_EMAIL}
             )
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "delete_terms response",
+                    "received_input": glossary_id
+                },
+                "after_data":{
+                    "response": response
+                }            
+            })
             return response
         except Exception as e:
             logger.error(f"Error deleting term {glossary_id}: {e}")
             raise
 
-    def remove_duplicates_by_term(self, input_list: List[Dict], action_type: str = 'A') -> List[Dict]:
-        """Remove duplicate terms based on action type (Add, Update, Delete)."""
-        unique_terms = {}
-        for obj in input_list:
-            term = obj.get("term")
-            if action_type in ['U', 'D']:
-                term = obj.get("glossary_document", {}).get("term")
-            if term:
-                if term in unique_terms:
-                    if action_type == 'U':
-                        if len(obj.get("glossary_document", {}).get("businessType", [])) > \
-                                len(unique_terms[term].get("glossary_document", {}).get("businessType", [])):
-                            unique_terms[term] = obj
-                    elif action_type == 'D':
-                        if len(obj.get("glossary_document", {}).get("businessType", [])) < \
-                                len(unique_terms[term].get("glossary_document", {}).get("businessType", [])):
-                            unique_terms[term] = obj
-                    else:
-                        if len(obj.get("businessType", [])) > len(unique_terms[term].get("businessType", [])):
-                            unique_terms[term] = obj
-                else:
-                    unique_terms[term] = obj
-        return list(unique_terms.values())
-
-    async def sdvs_logic(self, token: str, email: str) -> Dict:
-        """Main service logic to handle the SDVS workflow."""
+    def remove_duplicates_by_term(self, input_list: List[Dict], logger, action_type: str = 'A') -> List[Dict]:
         try:
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "remove_duplicates_by_term initiated",
+                    "received_input": f"input_list: {input_list}, action_type: {action_type}"
+                },
+                "after_data":{
+                }            
+            })
+            """Remove duplicate terms based on action type (Add, Update, Delete)."""
+            unique_terms = {}
+            for obj in input_list:
+                term = obj.get("term")
+                if action_type in ['U', 'D']:
+                    term = obj.get("glossary_document", {}).get("term")
+                if term:
+                    if term in unique_terms:
+                        if action_type == 'U':
+                            if len(obj.get("glossary_document", {}).get("businessType", [])) > \
+                                    len(unique_terms[term].get("glossary_document", {}).get("businessType", [])):
+                                unique_terms[term] = obj
+                        elif action_type == 'D':
+                            if len(obj.get("glossary_document", {}).get("businessType", [])) < \
+                                    len(unique_terms[term].get("glossary_document", {}).get("businessType", [])):
+                                unique_terms[term] = obj
+                        else:
+                            if len(obj.get("businessType", [])) > len(unique_terms[term].get("businessType", [])):
+                                unique_terms[term] = obj
+                    else:
+                        unique_terms[term] = obj
+            
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "remove_duplicates_by_term response",
+                    "received_input": f"input_list: {input_list}, action_type: {action_type}"
+                },
+                "after_data":{
+                    "response": list(unique_terms.values())
+                }            
+            })
+            return list(unique_terms.values())
+        
+        except Exception as e:
+            raise e
+
+    async def sdvs_logic(self, token: str, email: str, logger) -> Dict:
+        """Main service logic to handle the SDVS workflow."""
+        try:            
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "sdvs_logic initiated",
+                    "received_input": email
+                },
+                "after_data":{
+                }            
+            })
             sql_query = """select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
                            from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt.attributedomains;"""
-            response_data = await self.fetch_sql_data(sql_query)
+            response_data = await self.fetch_sql_data(sql_query, logger)
 
             ref_table =  [['country_dim', 'CNTRY_NAME', 'Country', 'CD'],
                     ['hfm_pl_glbl_fct', 'UNIT_TYPE', 'Unit Type', 'CD'],
@@ -163,7 +319,7 @@ class SDVS:
             refDict = {item[1]: item[3] for item in ref_table}
             domain_values_list = [str(row[4]) for row in response_data if refDict.get(row[2]) in ['C', 'CD']]
 
-            existing_terms_dict = await self.fetch_existing_terms(domain_values_list)
+            existing_terms_dict = await self.fetch_existing_terms(domain_values_list, logger)
      
             refTypeDict = {item[1]: item[2] for item in ref_table}
 
@@ -245,8 +401,8 @@ class SDVS:
                         add_payload.append(obj)
 
                         add_payload_dict[str(row[4])] = businessType
-            unique_update_payload = self.remove_duplicates_by_term(update_payload, 'U')
-            unique_add_payload = self.remove_duplicates_by_term(add_payload)
+            unique_update_payload = self.remove_duplicates_by_term(update_payload, logger, 'U')
+            unique_add_payload = self.remove_duplicates_by_term(add_payload, logger)
             print('unique_update_payload',unique_update_payload)
             print('unique_add_payload',unique_add_payload)
 
@@ -255,12 +411,12 @@ class SDVS:
             # Process post terms
             add_batches = [unique_add_payload[i:i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
             for batch in add_batches:
-                await self.post_terms(batch)
+                await self.post_terms(batch, logger)
 
             # Process update terms
             update_batches = [unique_update_payload[i:i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
             for batch in update_batches:
-                await self.update_terms(batch)
+                await self.update_terms(batch, logger)
 
             # Logic to find terms to delete or update for deletion
             delete_payload = []
@@ -282,7 +438,7 @@ class SDVS:
 
             # Fetch terms by business type
             terms_for_business_types_response = await timed_request(
-                "POST", GET_TERMS_BY_TYPES_API_URL, headers={"x-user-email": "nikhil.singh1.contractor@pepsico.com"},
+                "POST", GET_TERMS_BY_TYPES_API_URL, headers={"x-user-email": USER_EMAIL},
                 payload={"business_types": list(type_list)}
             )
 
@@ -347,7 +503,7 @@ class SDVS:
                                 #create delete payload
 
             # Removing duplicates for deletion updates
-            unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, 'D')
+            unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, 'D')
             print('unique_update_payload_for_delete',unique_update_payload_for_delete)
             print('delete_payload',delete_payload)
            
@@ -355,12 +511,28 @@ class SDVS:
             # Perform update operations for deletions
             update_batches_for_delete = [unique_update_payload_for_delete[i:i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
             for batch in update_batches_for_delete:
-                await self.update_terms(batch)
+                await self.update_terms(batch, logger)
 
 
             # Perform delete operations
             for glossary_id in delete_payload:
-                await self.delete_terms(glossary_id)
+                await self.delete_terms(glossary_id, logger)
+            
+            logger.debug({
+                "before_data": {
+                    "service_name": "GET v2/sdvs",
+                    "action_type": "sdvs_logic initiated",
+                    "received_input": email
+                },
+                "after_data":{
+                    "response": """
+                        'post_terms_response': 'success',
+                        'update_terms_response': 'success',
+                        'update_terms_response_for_delete': 'success',
+                        'delete_terms_response': 'success'
+                    """
+                }            
+            })
 
             return {
                 "post_terms_response": "success",
