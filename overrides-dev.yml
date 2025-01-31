@@ -64,16 +64,16 @@ app-chart:
       command:
         - ls
         - /tmp
-      initialDelaySeconds: 10
-      periodSeconds: 10
-      timeoutSeconds: 10
+      initialDelaySeconds: 180
+      periodSeconds: 300
+      timeoutSeconds: 180
     readiness:
       command:
         - ls
         - /tmp
-      initialDelaySeconds: 10
-      periodSeconds: 10
-      timeoutSeconds: 10
+      initialDelaySeconds: 180
+      periodSeconds: 300
+      timeoutSeconds: 180
 
   resources: 
     limits:
