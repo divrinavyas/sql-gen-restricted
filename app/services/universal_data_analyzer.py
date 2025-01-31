@@ -59,21 +59,22 @@ class UniversalDataAnalyzer:
         
         # Combine mathematical query and data interpretation in one API call
         prompt = f"""
-        You are an advanced data analysis assistant. 
-        Perform the following tasks:
-        1. Convert the given natural language query into a precise mathematical expression.
-        2. Provide a detailed interpretation of numeric data, mathematical operations, and user queries.
-        3. Explain the calculations, their significance, and any insights derived.
+        You are an advanced data analysis assistant. Your task is to analyze the given numeric data based on the user query and generate an accurate mathematical expression that can be directly used for computation.
 
-        Data: {json.dumps(data)}
-        Query: {query}
-        Numeric Values: {numeric_values}
+        **Instructions:**
+        1. **Convert the given natural language query into a precise mathematical expression**:
+        - Ensure the expression is complete and follows NumExpr-compatible syntax.
+        - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values extracted from the data.
+        - For percentage-related operations, include the multiplication by `100` explicitly.
+        - If the query involves multiple comparisons, generate expressions for each valid combination.
+        - Wrap the final expression(s) in:
+            ```text(.*?)```
+        - If there are multiple expressions, separate them using a comma `,`.
 
-        Guidelines for Expression Conversion:
-        - Use the variable names val_0, val_1, etc., to represent the numeric values.
-        - Use NumExpr-compatible syntax for mathematical expressions.
-        - If the query involves multiple operations, break it down step by step.
-        - Wrap the final expression in ```text(.*?)```.
+        2. **Provide a detailed interpretation of numeric data and calculations**:
+        - Explain the derived mathematical operations.
+        - Highlight the significance of the calculation.
+        - Provide insights based on the computed values.
 
         Example Queries:
         - "What is the sum of these values?"
@@ -84,6 +85,9 @@ class UniversalDataAnalyzer:
         - Suggested Expression: ```text(.*?)```
         - Calculations: (Include the results of the expression and any other operations)
         - Interpretation: (Explain the significance of the calculations)
+        Data: {json.dumps(data)}
+        Query: {query}
+        Numeric Values: {numeric_values}
         """
         start_time = time.time()
 
@@ -116,15 +120,35 @@ class UniversalDataAnalyzer:
                 'max': np.max(numeric_values),
                 'min': np.min(numeric_values)
             })
+            # Handle tuple case by converting to a string
+            if isinstance(suggested_expression, tuple):
+                suggested_expression = ",".join(suggested_expression)
+
+            # Ensure it's a valid string
+            suggested_expression = str(suggested_expression).strip()
+
+            # Remove only the first '(' and the last ')' if they exist
+            if suggested_expression.startswith("(") and suggested_expression.endswith(")"):
+                suggested_expression = suggested_expression[1:-1]
+
+
+            # Split expressions while handling spaces
+            expressions = [expr.strip() for expr in suggested_expression.split(",")]
 
             # Safely evaluate the suggested expression
             calculations = {}
             try:
-                result = ne.evaluate(suggested_expression, local_dict=local_dict)
-                calculations["custom_expression"] = float(result)
+                results = []
+                for expr in expressions:
+                    expr = expr.strip()  # Remove whitespace
+                    result = ne.evaluate(expr, local_dict=local_dict)  # Safely evaluate
+                    results.append(float(result))  # Convert result to float
+
+                calculations["custom_expression"] = results  # Store list of results
             except Exception as e:
                 calculations["custom_expression_error"] = str(e)
 
+            logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
             # Combine the response with the evaluated calculations
             return {
                 "original_data": data,

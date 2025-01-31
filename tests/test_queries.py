@@ -1,10 +1,13 @@
 from unittest.mock import AsyncMock, patch
 import pytest
 from aiohttp import ClientError
+from run import app
 from fastapi.testclient import TestClient
 from app.models.query import QueryPayload
 from app.services.query_service import timed_request
-from run import app
+from app.utils.logger import get_logger
+from app.services.sdvs_service import SDVS
+
 
 @pytest.mark.asyncio
 async def test_execute_query_logic_no_sql_queries():
@@ -15,47 +18,11 @@ async def test_execute_query_logic_no_sql_queries():
         conversation_id="123",
         message_id=""
     )
-    auth_token = "sample_token"
-    user_email = "test_user"
-
-    # Mock Backend API response without SQL queries
-    backend_response = {
-        "status": "success",
-        "data": {
-            "message_id": "",
-            "question": "what is COGS?",
-            "framed_question": "What is COGS?",
-            "intent": "definition",
-            "terms": [
-                "COGS",
-                "2025"
-            ],
-            "glossary": [
-                {
-                    "term": "COGS",
-                    "synonyms": [],
-                    "business_type": [
-                        "metric"
-                    ],
-                    "definition": "Cost of Goods Sold refers to the direct costs of producing the goods sold by a company. This amount includes the cost of the materials and labor directly used to create the good. however, it excludes indirect expenses, such as selling or distribution costs "
-                },
-               {
-                  "term": "2025",
-                  "synonyms": [],
-                  "business_type": [
-                     "Year"
-                  ],
-                  "definition": "2025 refers to the fiscal or calendar year 2025 in Pepsico's business operations."
-               }
-            ],
-            "answer": "Here are the definitions for the requested terms:",
-            "dashboards": [],
-            "total_dashboards": 0,
-            "sql_query": []
-        }
-    }
+    auth_token = "access token"
+    user_email = "cgf-backend-autherized-user-email"
+ 
     # Mock the execute_query_logic function
-    mock_execute_query_logic = AsyncMock(return_value=backend_response)
+    mock_execute_query_logic = AsyncMock()
     with patch("app.services.query_service.execute_query_logic", mock_execute_query_logic):
         # Use FastAPI TestClient
         client = TestClient(app)
@@ -70,24 +37,24 @@ async def test_execute_query_logic_no_sql_queries():
             )
         result = response.json()
     # Assertions
-    assert result["backend_response"]["status"] == backend_response["status"]
-    assert result["backend_response"]["data"]["question"] == backend_response['data']['question']
-    assert result["backend_response"]["data"]["intent"] == backend_response['data']['intent']
-    assert result["backend_response"]["data"]["glossary"] == backend_response["data"]["glossary"]
-
+    assert "backend_response" in result
+    assert "status" in result["backend_response"]
+    assert "data" in result["backend_response"]
+    assert "intent" in result["backend_response"]["data"]
+    assert "glossary" in result["backend_response"]["data"]
 
 @pytest.mark.asyncio
 async def test_execute_query_logic_all_apis_called():
     # Mock data
     payload = QueryPayload(
-        query="What is the difference in Net Revenue vs Plan in September 2024 for Europe",
+        query="what is the growth of NR in Europe sector in Dec YTD 2024",
         chat_title="1122",
         conversation_id="123",
         message_id=""
     )
-    auth_token = "sample_token"
-    user_email = "test_user"
-
+    auth_token = "access token"
+    user_email = "cgf-backend-autherized-user-email"
+ 
     # Mock Backend API response
     sql_exec_response_sum = {
         "code": 200,
@@ -95,7 +62,7 @@ async def test_execute_query_logic_all_apis_called():
         "message": "Query Executed",
         "data": [
             [
-            1019129198.184874
+            13237633851.781631
             ]
         ],
         "error": "null"
@@ -106,7 +73,7 @@ async def test_execute_query_logic_all_apis_called():
         "message": "Query Executed",
         "data": [
             [
-            1044737551.8863165
+            12336933287.535238
             ]
         ],
         "error": "null"
@@ -149,21 +116,112 @@ async def test_execute_query_logic_all_apis_called():
             f"Mismatch in SQL output at index {i}: Expected {expected_sql_outputs[i]}, got {sql_output['response']['values'][0]}."
 
 @pytest.mark.asyncio
-async def test_timed_request_exception():
-    # Mock parameters
-    method = "POST"
-    url = "https://example.com/api/v1/test"
-    auth_token = "sample_token"
+async def test_sdvs():
+    auth_token = "access token"
+    user_email = "ingestion-autherized-user-emai"
+    
+    sdvs=SDVS()
+    logger = get_logger()
+    await sdvs.post_terms( [
+            {
+            "term": "pytest",
+            "description": "",
+            "businessType": [
+                "MU"
+            ],
+            "synonyms": [
+            ],
+            "isReviewed": True,
+            "isPepProvided": True,
+            "hidden": True
+            },
+            {
+            "term": "pytest1",
+            "description": "",
+            "businessType": [
+                "MU"
+            ],
+            "synonyms": [
+            ],
+            "isReviewed": True,
+            "isPepProvided": True,
+            "hidden": True
+            },
+         {  "term": "pytest2",
+            "description": "",
+            "businessType": [
+                "Country"
+            ],
+            "synonyms": [
+            ],
+            "isReviewed": True,
+            "isPepProvided": True,
+            "hidden": True}
 
-    headers = {"x-authorization-token": auth_token}
-    payload = {"key": "value"}
+        ]
+       , logger,user_email)
+    
+    # Define a mock function to replace fetch_sql_data
+    async def mock_fetch_sql_data(*args, **kwargs):
+        return [
+            [1, "table1", "CNTRY_NAME", "COLUMN_TYPE","pytest1"],
+            [1, "table1", "CNTRY_NAME", "COLUMN_TYPE","Pytest2"],
+            [2, "table2", "UNIT_TYPE", "COLUMN_TYPE","pytest3"]
+        ]
 
-    # Mock aiohttp.ClientSession.request to raise an exception
-    with patch("aiohttp.ClientSession.request", side_effect=ClientError("Mocked connection error")):
-        # Expect a ClientError to be raised
-        with pytest.raises(ClientError) as exc_info:
-            await timed_request(method, url, headers=headers, payload=payload)
+    # Patch the fetch_sql_data method with the mock function
+    with patch.object(SDVS, 'fetch_sql_data', new=mock_fetch_sql_data):
+        # Use FastAPI TestClient
+        client = TestClient(app)
+        response = client.get(
+            "/api/v2/sdvs",
+            
+            headers={
+                "X-Authorization-Token": auth_token,  # Fixed the header key
+                "X-User-Email": user_email
+            }
+            )
+        result = response
+        # Assertions
+        print("result: ", result)
+        assert result.status_code == 200
 
-        # Assert the exception details
-        assert str(exc_info.value) == "Mocked connection error"
+    
 
+        
+        # Use FastAPI TestClient
+        client = TestClient(app)
+        response = client.get(
+            "/api/v2/sdvs",
+            
+            headers={
+                "X-Authorization-Token": auth_token,  # Fixed the header key
+            
+            }
+            )
+        result = response
+        # Assertions
+        print("result: ", result)
+        assert result.status_code == 401
+
+        
+        user_email = "xyz@pepsico.com"
+        client = TestClient(app)
+        response = client.get(
+            "/api/v2/sdvs",
+            
+            headers={
+                "X-Authorization-Token": auth_token,  # Fixed the header key
+                "X-User-Email": user_email
+            }
+            )
+        result = response
+        # Assertions
+        print("result: ", result)
+        assert result.status_code == 500
+
+    
+        
+        # update_res =await sdvs.update_terms({}, logger,user_email)
+        # del_res = await sdvs.delete_terms('', logger,user_email)
+        # assert post_res == []

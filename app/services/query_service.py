@@ -218,16 +218,30 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time, c
 def generate_calculation_section(calculations_results):
     if not calculations_results:
         return ""
-    return (
-        "Additionally, use this calculation value provided based on the SQL outputs:\n"
-        + "\n\n".join(
-            format_large_number(item["mathematical_analysis"]["calculations"]["custom_expression"])
-            for item in calculations_results
-            if item and "mathematical_analysis" in item and "calculations" in item["mathematical_analysis"]
+
+    formatted_results = []
+    for item in calculations_results:
+        if (
+            item
+            and "mathematical_analysis" in item
+            and "calculations" in item["mathematical_analysis"]
             and "custom_expression" in item["mathematical_analysis"]["calculations"]
-        )
-        + "\n\n"
-    )
+        ):
+            logger.info(f"The Suggested expressions for the query: {item['query']}: {item['mathematical_analysis']['suggested_expression']}")
+            expr_values = item["mathematical_analysis"]["calculations"]["custom_expression"]
+            # Handle both single value and list of values
+            if isinstance(expr_values, list):
+                formatted_values = ", ".join(format_large_number(val) for val in expr_values)
+            else:
+                formatted_values = format_large_number(expr_values)
+
+            formatted_results.append(formatted_values)
+    if not formatted_results:
+        return ""
+
+    return "Additionally, use this calculation value provided based on the SQL outputs:\n\n" + "\n\n".join(formatted_results) + "\n\n"
+
+
 
 def generate_response_prefix(user_query, framed_query):
     if user_query.strip().lower().rstrip(string.punctuation) != framed_query.strip().lower().rstrip(string.punctuation):
