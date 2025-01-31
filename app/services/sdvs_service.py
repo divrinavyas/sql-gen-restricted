@@ -10,6 +10,7 @@ logger = get_logger()
 MAX_RETRIES = 5  # Max number of retries
 RETRY_DELAY = 10  # Initial delay in seconds before retrying
 INGESTION_HOSTNAME = settings.ingestion_hostname 
+# INGESTION_HOSTNAME = "http://localhost:6163" 
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 GET_TERMS_BY_TYPES_API_URL = INGESTION_HOSTNAME + '/api/v1/terms_for_business_types'
 GET_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
@@ -21,6 +22,62 @@ DELETE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
 class SDVS:
 
     async def fetch_sql_data(self, sql_query: str, logger, USER_EMAIL) -> List[Dict]:
+        """Fetch data from the SQL database."""
+        max_retries = 3
+        attempt = 0
+        while attempt < max_retries:
+            try:
+                logger.debug({
+                    "before_data": {
+                        "service_name": "GET v2/sdvs",
+                        "action_type": "fetch_sql_data initiated",
+                        "received_input": sql_query
+                    },
+                    "after_data":{
+                    }            
+                })
+                sql_response = await timed_request(
+                    "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query, "user_id": USER_EMAIL, "conversation_id": "svds_job"}
+                )
+                logger.debug({
+                    "before_data": {
+                        "service_name": "GET v2/sdvs",
+                        "action_type": "fetch_sql_data response",
+                        "received_input": sql_query
+                    },
+                    "after_data":{
+                        "response": sql_response.get('data', [])
+                    }            
+                })
+                return sql_response.get('data', [])
+            except Exception as e:
+                attempt += 1
+                if attempt >= max_retries:
+                    logger.error(str({
+                        "before_data": {
+                            "service_name": "GET v2/sdvs",
+                            "action_type": "fetch_sql_data response",
+                            "received_input": sql_query
+                        },
+                        "after_data":{
+                            "error": e
+                        }            
+                    }))
+                    raise e
+                else:
+                    logger.info({
+                        "before_data": {
+                            "service_name": "GET v2/sdvs",
+                            "action_type": "fetch_sql_data response",
+                            "received_input": sql_query
+                        },
+                        "after_data":{
+                            "attempt": attempt
+                        }            
+                    })
+                    await asyncio.sleep(2)
+
+    async def fetch_sql_data_ref(self, sql_query: str, logger, USER_EMAIL) -> List[Dict]:
         """Fetch data from the SQL database."""
         max_retries = 3
         attempt = 0
@@ -296,25 +353,10 @@ class SDVS:
                            from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt.attributedomains;"""
             response_data = await self.fetch_sql_data(sql_query, logger,email)
 
-            ref_table =  [['country_dim', 'CNTRY_NAME', 'Country', 'CD'],
-                    ['hfm_pl_glbl_fct', 'UNIT_TYPE', 'Unit Type', 'CD'],
-                    ['hfm_pl_glbl_fct', 'BUSINESS_MODEL', 'Business Model', 'CD'],
-                    ['market_dim', 'MU', 'MU', 'CD'],
-                    ['market_dim', 'BU', 'BU', 'CD'],
-                    ['market_dim', 'RGN', 'Region', 'CD'],
-                    ['market_dim', 'CLSTR', 'Cluster', 'CD'],
-                    ['market_dim', 'SECTOR', 'Sector', 'CD'],
-                    ['period_dim', 'YEAR_SCENRO_VRSN', 'Year', 'CD'],
-                    ['period_dim', 'PERIOD', 'Period', 'CD'],
-                    ['plmetric_dim', 'METRIC_NM', 'metric', 'C'],
-                    ['prodctgygrp_dim', 'PROD_CTGY', 'Product Category', 'CD'],
-                    ['prodctgygrp_dim', 'PROD_CTGY_GRP_1', 'Prod Cat Group 1', 'CD'],
-                    ['prodctgygrp_dim', 'PROD_CTGY_GRP_2', 'Prod Cat Group 2', 'CD'],
-                    ['prodctgygrp_dim', 'PROD_CTGY_GRP_3', 'Prod Cat Group 3', 'CD'],
-                    ['scenario_dim', 'SCENARIO_VERSION', 'Scenario Version', 'CD'],
-                    ['scenarioref_dim', 'REPORT_TYPE', 'Reporting', 'CD'],
-                    ['scenarioref_dim', 'UNIT', 'Unit', 'CD'],
-                    ['scenarioref_dim', 'SCENARIO', 'Scenario', 'CD']]
+            ref_table_query = """select TABLE_NM, COLUMN_NM, TYPE_NM as Type, TYPE_ACTION as Action
+                            from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg.attributedomaintypes;"""
+            ref_table= await self.fetch_sql_data_ref(ref_table_query, logger,email)
+
 
             refDict = {item[1]: item[3] for item in ref_table}
             domain_values_list = [str(row[4]) for row in response_data if refDict.get(row[2]) in ['C', 'CD']]
