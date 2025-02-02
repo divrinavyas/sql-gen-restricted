@@ -43,11 +43,7 @@ async def test_execute_query_logic_no_sql_queries():
     assert "data" in result["backend_response"]
     assert "intent" in result["backend_response"]["data"]
     assert "glossary" in result["backend_response"]["data"]
-    # assert result["backend_response"]["status"] == backend_response["status"]
-    # assert result["backend_response"]["data"]["question"] == backend_response['data']['question']
-    # assert result["backend_response"]["data"]["intent"] == backend_response['data']['intent']
-    # assert result["backend_response"]["data"]["glossary"] == backend_response["data"]["glossary"]
- 
+
  
 @pytest.mark.asyncio
 async def test_execute_query_logic_all_apis_called():
@@ -226,9 +222,3 @@ async def test_sdvs():
         # Assertions
         print("result: ", result)
         assert result.status_code == 500
-
-    
-        
-        # update_res =await sdvs.update_terms({}, logger,user_email)
-        # del_res = await sdvs.delete_terms('', logger,user_email)
-        # assert post_res == []
