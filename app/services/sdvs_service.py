@@ -3,6 +3,7 @@ from app.utils.logger import get_logger
 from app.services.query_service import timed_request
 from app.utils.keyvault_secrets import get_settings
 from app.utils import constants
+import os
 from typing import List, Dict
 settings = get_settings()
 
@@ -10,7 +11,7 @@ logger = get_logger()
 
 MAX_RETRIES = 5  # Max number of retries
 RETRY_DELAY = 10  # Initial delay in seconds before retrying
-INGESTION_HOSTNAME = settings.ingestion_hostname 
+INGESTION_HOSTNAME = os.getenv('INGESTION_HOSTNAME') if os.getenv('INGESTION_HOSTNAME') else settings.ingestion_hostname 
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 GET_TERMS_BY_TYPES_API_URL = INGESTION_HOSTNAME + '/api/v1/terms_for_business_types'
 GET_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
@@ -20,6 +21,9 @@ UPDATE_TERMS_NAME_API_URL = INGESTION_HOSTNAME + '/api/v1/term_name/update'
 DELETE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
 class SDVS:
 
+    async def fetch_sql_data_domain(self, sql_query: str, logger, user_email) -> List[Dict]:
+        return await self.fetch_sql_data(sql_query,logger,user_email)
+    
     async def fetch_sql_data(self, sql_query: str, logger, user_email) -> List[Dict]:
         """Fetch data from the SQL database."""
         max_retries = 3
@@ -280,7 +284,7 @@ class SDVS:
         except Exception as e:
             raise e
 
-    async def sdvs_logic(self, email: str, logger) -> Dict:
+    async def sdvs_logic(self,bearer_token, email: str, logger) -> Dict:
         """Main service logic to handle the SDVS workflow."""
         try:            
             logger.debug({
@@ -294,7 +298,7 @@ class SDVS:
             })
             sql_query = """select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
                            from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt.attributedomains;"""
-            response_data = await self.fetch_sql_data(sql_query, logger,email)
+            response_data = await self.fetch_sql_data_domain(sql_query, logger,email)
 
             ref_table_query = """select TABLE_NM, COLUMN_NM, TYPE_NM as Type, TYPE_ACTION as Action
                             from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg.attributedomaintypes;"""
