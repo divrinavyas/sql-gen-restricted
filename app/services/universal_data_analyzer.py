@@ -104,7 +104,6 @@ class UniversalDataAnalyzer:
 
             response = await llama.invoke(prompt)
             llm_math_pepgenx_call_time = time.time() - start_time
-
             # Extract the suggested expression from the response
             suggested_expression = response.get('response', '')
             code_block_match = re.search(r'```text(.*?)```', suggested_expression, re.DOTALL)

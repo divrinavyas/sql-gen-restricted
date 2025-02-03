@@ -120,9 +120,15 @@ class PepXLlama:
             raise ValueError(
                 "Model name is incorrect, you can choose either 'gpt-4'/'gpt-35-turbo'/'gpt-4o'"
             )
-        # Use the shared function to get the SSL context
         api_gateway_hostname = self.api_gateway_hostname
-        ssl_context = get_ssl_context() if "https://pepgenx" in api_gateway_hostname else True if "https://apim" in api_gateway_hostname else None
+        
+        if "https://pepgenx" in api_gateway_hostname:
+            ssl_context = get_ssl_context()
+        elif "https://apim" in api_gateway_hostname:
+            ssl_context = True
+        else:
+            ssl_context = None
+        
         headers = self.headers
         endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/metallama/generate-response"
         body = {
