@@ -1,11 +1,11 @@
 global:
   fullnameOverride: "pep-cgpt-cgf-rstrct-query"
-  namespace: pep-eiap-cgf-ckptgpt-qa 
+  namespace: pep-aisp-cgf-ckptgpt-prod 
   autoscalingEnabled: false
   pdbEnabled: false
   labels:
     app: pep-cgpt-cgf-rstrct-query
-    environment: qa
+    environment: prod
 
 platform-chart:
   autoscalingEnabled: true
@@ -64,16 +64,16 @@ app-chart:
       command:
         - ls
         - /tmp
-      initialDelaySeconds: 10
-      periodSeconds: 10
-      timeoutSeconds: 10
+      initialDelaySeconds: 180
+      periodSeconds: 300
+      timeoutSeconds: 180
     readiness:
       command:
         - ls
         - /tmp
-      initialDelaySeconds: 10
-      periodSeconds: 10
-      timeoutSeconds: 10
+      initialDelaySeconds: 180
+      periodSeconds: 300
+      timeoutSeconds: 180
 
   resources: 
     limits:
