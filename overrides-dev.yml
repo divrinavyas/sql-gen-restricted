@@ -8,11 +8,11 @@ global:
     environment: dev
 
 platform-chart:
-  autoscalingEnabled: true
-  hpaConfigMinReplicas: 3
-  hpaConfigMaxReplicas: 6
-  targetCPUUtilizationPercentage: 70
-  targetMemoryUtilizationPercentage: 70
+  # autoscalingEnabled: true
+  # hpaConfigMinReplicas: 3
+  # hpaConfigMaxReplicas: 6
+  # targetCPUUtilizationPercentage: 70
+  # targetMemoryUtilizationPercentage: 70
 
   virtualService: 
     enabled: true
