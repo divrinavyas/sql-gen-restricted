@@ -28,7 +28,8 @@ async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_b
         response = await execute_query_logic(payload, bearer_token, userid)
         return response
     except Exception as e:
-        logger.error(f"Error executing query: {str(e)}", exc_info=True)
+        message = ""
+        logger.error(f"Error executing query: {str(e)}")
         if len(e.args) > 1:
             message = str(e.args[1]) if e.args[1] else ""
         raise HTTPException(
