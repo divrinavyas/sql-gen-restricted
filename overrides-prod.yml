@@ -17,7 +17,7 @@ platform-chart:
   virtualService: 
     enabled: true
     hosts: 
-      - pep-cgpt-cgf-rstrct-query-qa.aisp.gw01.aks01.eus.nonprod.azure.intra.pepsico.com
+      - pep-cgpt-cgf-rstrct-query.aisp.gw01.aks01.scus.prod.azure.intra.pepsico.com
     routes:
     - prefix: /
       destinationService: pep-cgpt-cgf-rstrct-query
@@ -28,7 +28,7 @@ app-chart:
 
 
   image:    
-    repository: pepeiapeusnonprodaispacr.azurecr.io/pep/eiap/pep-fpa-cockpit-genai-rstrct-query
+    repository: pepaispprodcommonacr.azurecr.io/pep/eiap/pep-fpa-cockpit-genai-rstrct-query
     pullPolicy: Always    
     tag: ""
     
@@ -90,19 +90,19 @@ app-chart:
   envFromSecrets:
   - name: CLIENT_ID
     secret: 
-      name: kv-secret-cockpitgpt-qa
+      name: kv-secret-cockpitgpt-prod
       key: CLIENT_ID
   - name: AZURE_KEY_VAULT_URI
     secret: 
-      name: kv-secret-cockpitgpt-qa
+      name: kv-secret-cockpitgpt-prod
       key: AZURE_KEY_VAULT_URI
   - name: CLIENT_SECRET
     secret: 
-      name: kv-secret-cockpitgpt-qa
+      name: kv-secret-cockpitgpt-prod
       key: CLIENT_SECRET
   - name: TENANT_ID
     secret: 
-      name: kv-secret-cockpitgpt-qa
+      name: kv-secret-cockpitgpt-prod
       key: TENANT_ID 
 
   
