@@ -130,14 +130,14 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
     return backend_response.get('response'), backend_time
 
 async def process_sql_queries(backend_response, user_id, conversation_id):
-    sql_queries = backend_response.get('data', {}).get("sql_query", [])
+    sql_queries = backend_response.get('data', {}).get("sql_query", {})
     sql_outputs = []
     calculation_queries = []
-    if not sql_queries:
+    if sql_queries['code'] != 200:
         return sql_outputs, calculation_queries, 0
 
     start_time = time.time()
-    results = await asyncio.gather(*[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for query_object in sql_queries.get('sql_responses', [])])
+    results = await asyncio.gather(*[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for query_object in sql_queries.get('response', [])])
     for outputs, calculations in results:
         sql_outputs.extend(outputs)
         calculation_queries.extend(calculations)
