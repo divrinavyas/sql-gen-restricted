@@ -1,14 +1,13 @@
 from unittest.mock import AsyncMock, patch
-
 import pytest
-from fastapi.testclient import TestClient
-
-from app.models.query import QueryPayload
-from app.services.sdvs_service import SDVS
-from app.utils.logger import get_logger
+from aiohttp import ClientError
 from run import app
+from fastapi.testclient import TestClient
+from app.models.query import QueryPayload
+from app.services.query_service import timed_request
+from app.utils.logger import get_logger
+from app.services.sdvs_service import SDVS
 
-auth_token = "mock_token"
 
 @pytest.mark.asyncio
 async def test_execute_query_logic_no_sql_queries():
@@ -19,6 +18,7 @@ async def test_execute_query_logic_no_sql_queries():
         conversation_id="123",
         message_id=""
     )
+    auth_token = "access token"
     user_email = "cgf-backend-autherized-user-email"
  
     # Mock the execute_query_logic function
@@ -36,6 +36,8 @@ async def test_execute_query_logic_no_sql_queries():
             }
             )
         result = response.json()
+    print(result)
+    # Assertions
     assert "backend_response" in result
     assert "status" in result["backend_response"]
     assert "data" in result["backend_response"]
@@ -52,6 +54,7 @@ async def test_execute_query_logic_all_apis_called():
         conversation_id="123",
         message_id=""
     )
+    auth_token = "access token"
     user_email = "cgf-backend-autherized-user-email"
 
     # Mock the execute_query_logic function
@@ -69,6 +72,7 @@ async def test_execute_query_logic_all_apis_called():
             }
             )
         result = response.json()
+
     # Assertions
     assert "backend_response" in result
     assert len(result["sql_outputs"]) > 0
@@ -77,7 +81,9 @@ async def test_execute_query_logic_all_apis_called():
 
 @pytest.mark.asyncio
 async def test_sdvs():
+    auth_token = "access token"
     user_email = "ingestion-autherized-user-emai"
+    
     sdvs=SDVS()
     logger = get_logger()
     await sdvs.post_terms( [
@@ -143,20 +149,36 @@ async def test_sdvs():
         # Assertions
         print("result: ", result)
         assert result.status_code == 200
+
+    
+
+        
         # Use FastAPI TestClient
         client = TestClient(app)
-        response = client.get( "/api/v2/sdvs", headers={"X-Authorization-Token": auth_token})
+        response = client.get(
+            "/api/v2/sdvs",
+            
+            headers={
+                "X-Authorization-Token": auth_token,  # Fixed the header key
+            
+            }
+            )
         result = response
         # Assertions
         print("result: ", result)
         assert result.status_code == 401
+
+        
         user_email = "xyz@pepsico.com"
         client = TestClient(app)
         response = client.get(
             "/api/v2/sdvs",
+            
             headers={
                 "X-Authorization-Token": auth_token,  # Fixed the header key
-                "X-User-Email": user_email})
+                "X-User-Email": user_email
+            }
+            )
         result = response
         # Assertions
         print("result: ", result)
