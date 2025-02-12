@@ -110,7 +110,7 @@ class LoggerManager:
             self._setup_logger()
             LoggerManager._initialized = True
 
-    def _setup_logger(self, initial_level="DEBUG"):
+    def _setup_logger(self, initial_level="INFO"):
         my_format = (
             "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
             "<level>{level: <8}</level> | "
