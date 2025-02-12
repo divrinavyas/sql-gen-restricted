@@ -15,82 +15,68 @@ class UniversalDataAnalyzer:
         Initialize the Universal Data Analyzer
         """
     
-    def _extract_numeric_values(self, data: Any) -> List[float]:
+    async def analyze_data(self, auth_token, sql_outputs: List[Dict[str, Any]], query: str) -> Dict[str, Any]:
         """
-        Recursively extract numeric values from any data structure
+        Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
         
-        :param data: Input data of any type
-        :return: List of extracted numeric values
+        :param auth_token: Authentication token for the Llama API
+        :param sql_outputs: List of SQL output dictionaries
+        :param query: User query for data analysis
+        :return: Dictionary containing analysis results
         """
-        def _convert_to_numeric(value):
-            # Handle various numeric string formats
-            if isinstance(value, (int, float)):
-                return value
-            
-            if isinstance(value, str):
-                # Remove currency symbols, commas
-                cleaned = re.sub(r'[,$]', '', value)
-                try:
-                    return float(cleaned)
-                except ValueError:
-                    return None
-            
-            return None
-        
-        def _recursive_extract(item):
-            # Recursively extract numeric values
-            if isinstance(item, (list, tuple)):
-                return [val for subitem in item for val in _recursive_extract(subitem) if val is not None]
-            
-            if isinstance(item, dict):
-                return [val for subvals in item.values() for val in _recursive_extract(subvals) if val is not None]
-            
-            numeric_val = _convert_to_numeric(item)
-            return [numeric_val] if numeric_val is not None else []
-        
-        return _recursive_extract(data)
-    
-
-    async def analyze_data(self, auth_token, data: Any, query: str) -> Dict[str, Any]:
-        # Extract numeric values
-        numeric_values = self._extract_numeric_values(data)
-        if not numeric_values:
-            return {}
-        
-        # Combine mathematical query and data interpretation in one API call
+        # Prepare the prompt for extracting numeric values and generating the suggested expression
+        print('sql_Outputs', sql_outputs)
         prompt = f"""
-        You are an advanced data analysis assistant. Your task is to analyze the given numeric data based on the user query and generate an accurate mathematical expression that can be directly used for computation.
+        You are an advanced data analysis assistant. Your task is to:
+        1. Extract numeric values from the provided SQL outputs.
+        2. Generate a mathematical expression based on the user query.
 
         **Instructions:**
-        1. **Convert the given natural language query into a precise mathematical expression**:
-        - Ensure the expression is complete and follows NumExpr-compatible syntax.
-        - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values extracted from the data.
-        - For percentage-related operations, include the multiplication by `100` explicitly.
-        - If the query involves multiple comparisons, generate expressions for each valid combination.
-        - Wrap the final expression(s) in:
-            ```text(.*?)```
-        - If there are multiple expressions, separate them using a comma `,`.
+        1. **Extract numeric values**:
+           - Extract numeric values from the SQL outputs in **two sets**:
+             - **First Set (`numeric_values_1`)**: Extract numeric values based on the order of keys in the **first object** of `sql_outputs`.
+             - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but follow the **same key order** as the first set.
+           - If a key is missing in the second object, skip that key and do not include it in `numeric_values_2`.
+           - Return the extracted numeric values in the following format:
+             ```numeric_values_1(float_number, float_number, ...)```
+             ```numeric_values_2(float_number, float_number, ...)```
 
-        2. **Provide a detailed interpretation of numeric data and calculations**:
-        - Explain the derived mathematical operations.
-        - Highlight the significance of the calculation.
-        - Provide insights based on the computed values.
+        2. **Generate the suggested expression**:
+           - Convert the given natural language query into a precise mathematical expression.
+           - Ensure the expression is complete and follows NumExpr-compatible syntax.
+           - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values from `numeric_values_1`.
+           - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
+           - For percentage-related operations, include the multiplication by `100` explicitly.
+           - If the query involves multiple comparisons, generate expressions for each valid combination.
+           - Return the suggested expression in the following format:
+             ```expression(.*?)```
 
-        Example Queries:
+        3. **Provide a detailed interpretation of numeric data and calculations**:
+           - Explain the derived mathematical operations.
+           - Highlight the significance of the calculation.
+           - Provide insights based on the computed values.
+
+        **Example Queries:**
         - "What is the sum of these values?"
         - "Calculate the percentage difference between the first and last value."
         - "Find the total after increasing the first value by 20%."
 
-        Provide the results in the following format:
-        - Suggested Expression: ```text(.*?)```
-        - Calculations: (Include the results of the expression and any other operations)
+        **Provide the results in the following format:**
+        - Numeric Values (First Set): ```numeric_values_1(float_number, float_number, ...)```
+        - Numeric Values (Second Set): ```numeric_values_2(float_number, float_number, ...)```
+        - Suggested Expression: ```expression(.*?)```
         - Interpretation: (Explain the significance of the calculations)
-        Data: {json.dumps(data)}
-        Query: {query}
-        Numeric Values: {numeric_values}
+
+        **Data:**
+        {json.dumps(sql_outputs)}
+
+        **Query:**
+        {query}
         """
+        
         start_time = time.time()
 
+        print('the generated prompt is ', prompt)
         try:
             llama = PepXLlama(
                 bearer_token=auth_token,
@@ -102,23 +88,52 @@ class UniversalDataAnalyzer:
             query_llama_time = time.time() - start_time
             start_time = time.time()
 
+            # Call Llama to get both numeric values and suggested expression
             response = await llama.invoke(prompt)
             llm_math_pepgenx_call_time = time.time() - start_time
-            # Extract the suggested expression from the response
-            suggested_expression = response.get('response', '')
-            code_block_match = re.search(r'```text(.*?)```', suggested_expression, re.DOTALL)
-            if code_block_match:
-                suggested_expression = code_block_match.group(1).strip()
 
+            # Ensure the response is a string
+            response_text = str(response.get('response', ''))
+
+            print('the llama response is ', response_text)
+            # Extract numeric_values_1 from the response
+            numeric_values_1_match = re.search(r'```numeric_values_1\((.*?)\)```', response_text, re.DOTALL)
+            numeric_values_1 = []
+            if numeric_values_1_match:
+                numeric_values_1_str = numeric_values_1_match.group(1).strip()
+                numeric_values_1 = [float(val.strip()) for val in numeric_values_1_str.split(",")]
+
+            # Extract numeric_values_2 from the response
+            numeric_values_2_match = re.search(r'```numeric_values_2\((.*?)\)```', response_text, re.DOTALL)
+            numeric_values_2 = []
+            if numeric_values_2_match:
+                numeric_values_2_str = numeric_values_2_match.group(1).strip()
+                numeric_values_2 = [float(val.strip()) for val in numeric_values_2_str.split(",")]
+
+            print('The numeric_values sets are', numeric_values_1, numeric_values_2)
+            # Extract the suggested expression from the response
+            suggested_expression_match = re.search(r'```expression\((.*?)\)```', response_text, re.DOTALL)
+            suggested_expression = ''
+            if suggested_expression_match:
+                suggested_expression = suggested_expression_match.group(1).strip()
+
+            print('suggested expression is ', suggested_expression)
             # Prepare local dictionary for NumExpr
-            local_dict = {f'val_{i}': val for i, val in enumerate(numeric_values)}
+            local_dict = {f'val_{i}': val for i, val in enumerate(numeric_values_1)}
+            local_dict.update({f'val2_{i}': val for i, val in enumerate(numeric_values_2)})
             local_dict.update({
                 'np': np,
-                'values': np.array(numeric_values),
-                'sum': np.sum(numeric_values),
-                'max': np.max(numeric_values),
-                'min': np.min(numeric_values)
+                'values': np.array(numeric_values_1),
+                'values2': np.array(numeric_values_2),
+                'sum': np.sum(numeric_values_1),
+                'sum2': np.sum(numeric_values_2),
+                'max': np.max(numeric_values_1),
+                'max2': np.max(numeric_values_2),
+                'min': np.min(numeric_values_1),
+                'min2': np.min(numeric_values_2)
             })
+
+            print('local_dict', local_dict)
             # Handle tuple case by converting to a string
             if isinstance(suggested_expression, tuple):
                 suggested_expression = ",".join(suggested_expression)
@@ -129,7 +144,6 @@ class UniversalDataAnalyzer:
             # Remove only the first '(' and the last ')' if they exist
             if suggested_expression.startswith("(") and suggested_expression.endswith(")"):
                 suggested_expression = suggested_expression[1:-1]
-
 
             # Split expressions while handling spaces
             expressions = [expr.strip() for expr in suggested_expression.split(",")]
@@ -150,9 +164,10 @@ class UniversalDataAnalyzer:
             logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
             # Combine the response with the evaluated calculations
             return {
-                "original_data": data,
+                "original_data": sql_outputs,
                 "query": query,
-                "numeric_values": numeric_values,
+                "numeric_values_1": numeric_values_1,
+                "numeric_values_2": numeric_values_2,
                 "mathematical_analysis": {
                     "suggested_expression": suggested_expression,
                     "calculations": calculations
