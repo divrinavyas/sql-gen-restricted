@@ -59,51 +59,36 @@ class UniversalDataAnalyzer:
         
         # Combine mathematical query and data interpretation in one API call
         prompt = f"""
-        You are an advanced data analysis assistant. Your task is to analyze the given numeric data based on the calculation query and generate an accurate mathematical expression that can be directly used for computation.
+        You are an advanced data analysis assistant. Your task is to analyze the given numeric data based on the user query and generate an accurate mathematical expression that can be directly used for computation.
 
         **Instructions:**
-        1. **Correlate and Validate Data Before Expression Generation**:  
-        - Ensure that the numeric values from `numeric_values` align with the corresponding keys in `data provided`.  
-        - Match the keys or relevant variables across both objects before constructing the mathematical expression.  
-        - If any key-value pair in `data provided` does not have a matching key in `numeric_values`, **skip that pair** and proceed with the matched data.
+        1. **Convert the given natural language query into a precise mathematical expression**:
+        - Ensure the expression is complete and follows NumExpr-compatible syntax.
+        - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values extracted from the data.
+        - For percentage-related operations, include the multiplication by `100` explicitly.
+        - If the query involves multiple comparisons, generate expressions for each valid combination.
+        - Wrap the final expression(s) in:
+            ```text(.*?)```
+        - If there are multiple expressions, separate them using a comma `,`.
 
-        2. **Convert the Given Natural Language Calculation Query into a Precise Mathematical Expression**:  
-        - Ensure the expression is complete and follows NumExpr-compatible syntax.  
-        - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values extracted from the matched data.  
-        - The number of variables should match exactly the number of correlated numeric values provided:
-            - For each available and **matched** value in `numeric_values`, create a corresponding variable `val_0`, `val_1`, `val_2`, etc., up to `val_n-1` (where `n` is the number of matched values).  
-        - Maintain the correct sequence of numeric values:  
-            - **For calculations involving multiple years**, assign **val_0 to the most recent value (2024)** and **val_1 to the prior year value (2023)**.  
-            - **For each 'Net Revenue by BU' query**, pair the most recent year's (2024) data with the prior year's (2023) data for each corresponding BU.  
-            - For **growth-related calculations**, follow these rules:  
-            - **Growth Rate Formula:** `(current - previous) / previous * 100`  
-            - **Decline Rate Formula:** `(previous - current) / previous * 100`  
-            - For percentage-related operations, include the multiplication by `100` explicitly.  
-            - If the query involves multiple comparisons, generate expressions for each valid combination.  
-        - Ensure that **only the required number of variables are used**, based on the number of correlated numeric values (no extra `val_*` variables should be created).
+        2. **Provide a detailed interpretation of numeric data and calculations**:
+        - Explain the derived mathematical operations.
+        - Highlight the significance of the calculation.
+        - Provide insights based on the computed values.
 
-        3. **Strict Formatting Rules**:  
-        - Wrap the final expression(s) in ```text(.*?)``` markdown tags.  
-        - If there are multiple expressions, separate them using a comma `,`.  
+        Example Queries:
+        - "What is the sum of these values?"
+        - "Calculate the percentage difference between the first and last value."
+        - "Find the total after increasing the first value by 20%."
 
-        4. **Provide a Detailed Interpretation of Numeric Data and Calculations**:  
-        - Explain the derived mathematical operations.  
-        - Highlight the significance of the calculation.  
-        - Provide insights based on the computed values.  
-
-        ---  
-        **Data Provided:**  
-        {json.dumps(data)}  
-
-        **Query:**  
-        {query}  
-
-        **Numeric Values:**  
-        {numeric_values}  
+        Provide the results in the following format:
+        - Suggested Expression: ```text(.*?)```
+        - Calculations: (Include the results of the expression and any other operations)
+        - Interpretation: (Explain the significance of the calculations)
+        Data: {json.dumps(data)}
+        Query: {query}
+        Numeric Values: {numeric_values}
         """
-
-
-        print('prompt is', prompt)
         start_time = time.time()
 
         try:
