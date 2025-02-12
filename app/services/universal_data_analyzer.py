@@ -25,7 +25,6 @@ class UniversalDataAnalyzer:
         :return: Dictionary containing analysis results
         """
         # Prepare the prompt for extracting numeric values and generating the suggested expression
-        print('sql_Outputs', sql_outputs)
         prompt = f"""
         You are an advanced data analysis assistant. Your task is to:
         1. Extract numeric values from the provided SQL outputs.
@@ -76,7 +75,6 @@ class UniversalDataAnalyzer:
         
         start_time = time.time()
 
-        print('the generated prompt is ', prompt)
         try:
             llama = PepXLlama(
                 bearer_token=auth_token,
@@ -95,7 +93,6 @@ class UniversalDataAnalyzer:
             # Ensure the response is a string
             response_text = str(response.get('response', ''))
 
-            print('the llama response is ', response_text)
             # Extract numeric_values_1 from the response
             numeric_values_1_match = re.search(r'```numeric_values_1\((.*?)\)```', response_text, re.DOTALL)
             numeric_values_1 = []
@@ -110,14 +107,12 @@ class UniversalDataAnalyzer:
                 numeric_values_2_str = numeric_values_2_match.group(1).strip()
                 numeric_values_2 = [float(val.strip()) for val in numeric_values_2_str.split(",")]
 
-            print('The numeric_values sets are', numeric_values_1, numeric_values_2)
             # Extract the suggested expression from the response
             suggested_expression_match = re.search(r'```expression\((.*?)\)```', response_text, re.DOTALL)
             suggested_expression = ''
             if suggested_expression_match:
                 suggested_expression = suggested_expression_match.group(1).strip()
 
-            print('suggested expression is ', suggested_expression)
             # Prepare local dictionary for NumExpr
             local_dict = {f'val_{i}': val for i, val in enumerate(numeric_values_1)}
             local_dict.update({f'val2_{i}': val for i, val in enumerate(numeric_values_2)})
@@ -133,7 +128,6 @@ class UniversalDataAnalyzer:
                 'min2': np.min(numeric_values_2)
             })
 
-            print('local_dict', local_dict)
             # Handle tuple case by converting to a string
             if isinstance(suggested_expression, tuple):
                 suggested_expression = ",".join(suggested_expression)
