@@ -24,8 +24,8 @@ async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_b
     except Exception as e:
         logger.error(f"Error executing query: {str(e)}", exc_info=True)
         if len(e.args) > 1:
-            message = str(e.args[1])
+            message = str(e.args[1]) if e.args[1] else ""
         raise HTTPException(
             status_code=500,
-            detail={"error": message.split(": ", 1)[-1] , "message": "The server has encountered an issue. Please try again after some time or rephrase the query."}
+            detail={"error": message.split(": ", 1)[-1] if message else '' , "message": "The server has encountered an issue. Please try again after some time or rephrase the query."}
         )
