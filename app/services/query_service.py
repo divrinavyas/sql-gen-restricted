@@ -133,7 +133,7 @@ async def process_sql_queries(backend_response, user_id, conversation_id):
     sql_queries = backend_response.get('data', {}).get("sql_query", {})
     sql_outputs = []
     calculation_queries = []
-    if sql_queries['code'] != 200:
+    if not sql_queries or ('code' in sql_queries.keys() and sql_queries['code'] != 200):
         return sql_outputs, calculation_queries, 0
 
     start_time = time.time()
@@ -189,6 +189,7 @@ async def generate_summary_response(
         })
     prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section, response_prefix)
     
+    print('summary prompt', prompt)
     llama = PepXLlama(
         bearer_token=auth_token,
         model="llama-3.1-70b-instruct",
@@ -229,11 +230,17 @@ def generate_calculation_section(calculations_results):
         ):
             logger.info(f"The Suggested expressions for the query: {item['query']}: {item['mathematical_analysis']['suggested_expression']}")
             expr_values = item["mathematical_analysis"]["calculations"]["custom_expression"]
+            print('expr_values',expr_values)
             # Handle both single value and list of values
             if isinstance(expr_values, list):
-                formatted_values = ", ".join(format_large_number(val) for val in expr_values)
-            else:
-                formatted_values = format_large_number(expr_values)
+                if all(isinstance(val, dict) and "result" in val for val in expr_values):
+                    # If list contains dictionaries with 'result' key, format using 'result' values
+                    formatted_values = ", ".join(
+                        f"{val['key']}: {format_large_number(val['result'])}" for val in expr_values
+                    )
+                else:
+                    # If list contains raw numeric values, format them directly
+                    formatted_values = ", ".join(format_large_number(val) for val in expr_values)
 
             formatted_results.append(formatted_values)
     if not formatted_results:

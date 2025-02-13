@@ -24,6 +24,7 @@ class UniversalDataAnalyzer:
         :param query: User query for data analysis
         :return: Dictionary containing analysis results
         """
+        print('sql_outputs', sql_outputs)
         # Prepare the prompt for extracting numeric values and generating the suggested expression
         prompt = f"""
         You are an advanced data analysis assistant. Your task is to:
@@ -36,9 +37,11 @@ class UniversalDataAnalyzer:
              - **First Set (`numeric_values_1`)**: Extract numeric values based on the order of keys in the **first object** of `sql_outputs`.
              - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but follow the **same key order** as the first set.
            - If a key is missing in the second object, skip that key and do not include it in `numeric_values_2`.
+           - Also provide the keys set which refers to the order of numeric_values
            - Return the extracted numeric values in the following format:
              ```numeric_values_1(float_number, float_number, ...)```
              ```numeric_values_2(float_number, float_number, ...)```
+             ```key_set(key1, key2 ...)```
 
         2. **Generate the suggested expression**:
            - Convert the given natural language query into a precise mathematical expression.
@@ -75,6 +78,7 @@ class UniversalDataAnalyzer:
         
         start_time = time.time()
 
+        print('the llm prompt is ', prompt)
         try:
             llama = PepXLlama(
                 bearer_token=auth_token,
@@ -93,6 +97,7 @@ class UniversalDataAnalyzer:
             # Ensure the response is a string
             response_text = str(response.get('response', ''))
 
+            print('the generated response is', response_text)
             # Extract numeric_values_1 from the response
             numeric_values_1_match = re.search(r'```numeric_values_1\((.*?)\)```', response_text, re.DOTALL)
             numeric_values_1 = []
@@ -107,6 +112,16 @@ class UniversalDataAnalyzer:
                 numeric_values_2_str = numeric_values_2_match.group(1).strip()
                 numeric_values_2 = [float(val.strip()) for val in numeric_values_2_str.split(",")]
 
+            print('the numeric values we got is ', numeric_values_1, numeric_values_2)
+            
+            # Extract keys from the response
+            keys_match = re.search(r'```key_set\((.*?)\)```', response_text, re.DOTALL)
+            keys = []
+            if keys_match:
+                keys_str = keys_match.group(1).strip()
+                keys = [val.strip() for val in keys_str.split(",")]
+
+            print('the keys are', keys)
             # Extract the suggested expression from the response
             suggested_expression_match = re.search(r'```expression\((.*?)\)```', response_text, re.DOTALL)
             suggested_expression = ''
@@ -146,15 +161,17 @@ class UniversalDataAnalyzer:
             calculations = {}
             try:
                 results = []
-                for expr in expressions:
+                for expr, key in zip(expressions, keys):  # Assuming 'keys' is a list of the corresponding keys for each expression
+                    print('key and expr is', key, expr)
                     expr = expr.strip()  # Remove whitespace
                     result = ne.evaluate(expr, local_dict=local_dict)  # Safely evaluate
-                    results.append(float(result))  # Convert result to float
+                    results.append({"key":key, "result":float(result)})  # Convert result to float
 
                 calculations["custom_expression"] = results  # Store list of results
             except Exception as e:
                 calculations["custom_expression_error"] = str(e)
 
+            print('the calculations is ',calculations)
             logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
             # Combine the response with the evaluated calculations
             return {
