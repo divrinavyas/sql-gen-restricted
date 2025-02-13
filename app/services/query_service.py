@@ -139,7 +139,7 @@ async def process_sql_queries(backend_response, user_id, conversation_id):
     sql_queries = backend_response.get('data', {}).get("sql_query", {})
     sql_outputs = []
     calculation_queries = []
-    if sql_queries['code'] != 200:
+    if not sql_queries or ('code' in sql_queries.keys() and sql_queries['code'] != 200):
         return sql_outputs, calculation_queries, 0
 
     start_time = time.time()
