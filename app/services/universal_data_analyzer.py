@@ -24,7 +24,6 @@ class UniversalDataAnalyzer:
         :param query: User query for data analysis
         :return: Dictionary containing analysis results
         """
-        print('sql_outputs', sql_outputs)
         # Prepare the prompt for extracting numeric values and generating the suggested expression
         prompt = f"""
         You are an advanced data analysis assistant. Your task is to:
@@ -35,13 +34,14 @@ class UniversalDataAnalyzer:
         1. **Extract numeric values**:
            - Extract numeric values from the SQL outputs in **two sets**:
              - **First Set (`numeric_values_1`)**: Extract numeric values based on the order of keys in the **first object** of `sql_outputs`.
-             - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but follow the **same key order** as the first set.
-           - If a key is missing in the second object, skip that key and do not include it in `numeric_values_2`.
-           - Also provide the keys set which refers to the order of numeric_values
-           - Return the extracted numeric values in the following format:
+             - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but **strictly follow the same key order** as the first set.
+               - For example, if the first set is ordered as `P1, P2, P3`, the second set must also be ordered as `P1, P2, P3`.
+               - If a key is missing in the second object, skip that key and do not include it in both `numeric_values sets`.
+           - Also provide the keys set which refers to the order of numeric_values.
+           - **Important**: Return the extracted numeric values, key set in the following **exact format**:
              ```numeric_values_1(float_number, float_number, ...)```
              ```numeric_values_2(float_number, float_number, ...)```
-             ```key_set(key1, key2 ...)```
+             ```key_set(key1, key2, ...)```
 
         2. **Generate the suggested expression**:
            - Convert the given natural language query into a precise mathematical expression.
@@ -50,7 +50,7 @@ class UniversalDataAnalyzer:
            - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
            - For percentage-related operations, include the multiplication by `100` explicitly.
            - If the query involves multiple comparisons, generate expressions for each valid combination.
-           - Return the suggested expression in the following format:
+           -  **Important**: Return the suggested expression in the following **exact format**:
              ```expression(.*?)```
 
         3. **Provide a detailed interpretation of numeric data and calculations**:
@@ -78,7 +78,6 @@ class UniversalDataAnalyzer:
         
         start_time = time.time()
 
-        print('the llm prompt is ', prompt)
         try:
             llama = PepXLlama(
                 bearer_token=auth_token,
@@ -97,7 +96,6 @@ class UniversalDataAnalyzer:
             # Ensure the response is a string
             response_text = str(response.get('response', ''))
 
-            print('the generated response is', response_text)
             # Extract numeric_values_1 from the response
             numeric_values_1_match = re.search(r'```numeric_values_1\((.*?)\)```', response_text, re.DOTALL)
             numeric_values_1 = []
@@ -112,7 +110,6 @@ class UniversalDataAnalyzer:
                 numeric_values_2_str = numeric_values_2_match.group(1).strip()
                 numeric_values_2 = [float(val.strip()) for val in numeric_values_2_str.split(",")]
 
-            print('the numeric values we got is ', numeric_values_1, numeric_values_2)
             
             # Extract keys from the response
             keys_match = re.search(r'```key_set\((.*?)\)```', response_text, re.DOTALL)
@@ -121,12 +118,19 @@ class UniversalDataAnalyzer:
                 keys_str = keys_match.group(1).strip()
                 keys = [val.strip() for val in keys_str.split(",")]
 
-            print('the keys are', keys)
             # Extract the suggested expression from the response
             suggested_expression_match = re.search(r'```expression\((.*?)\)```', response_text, re.DOTALL)
             suggested_expression = ''
             if suggested_expression_match:
                 suggested_expression = suggested_expression_match.group(1).strip()
+            
+            # Handle ellipsis in the suggested expression
+            if "..." in suggested_expression:
+                logger.warning("The suggested expression contains ellipsis (`...`). Reconstructing the complete expression.")
+                # Reconstruct the expression by repeating the pattern for all keys
+                pattern = re.sub(r'\.\.\.', '', suggested_expression)  # Remove ellipsis
+                expressions = [pattern.replace(f"val_{i}", f"val_{i}").replace(f"val2_{i}", f"val2_{i}") for i in range(len(keys))]
+                suggested_expression = ", ".join(expressions)
 
             # Prepare local dictionary for NumExpr
             local_dict = {f'val_{i}': val for i, val in enumerate(numeric_values_1)}
@@ -162,7 +166,6 @@ class UniversalDataAnalyzer:
             try:
                 results = []
                 for expr, key in zip(expressions, keys):  # Assuming 'keys' is a list of the corresponding keys for each expression
-                    print('key and expr is', key, expr)
                     expr = expr.strip()  # Remove whitespace
                     result = ne.evaluate(expr, local_dict=local_dict)  # Safely evaluate
                     results.append({"key":key, "result":float(result)})  # Convert result to float
@@ -171,7 +174,6 @@ class UniversalDataAnalyzer:
             except Exception as e:
                 calculations["custom_expression_error"] = str(e)
 
-            print('the calculations is ',calculations)
             logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
             # Combine the response with the evaluated calculations
             return {
