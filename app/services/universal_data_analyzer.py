@@ -32,13 +32,13 @@ class UniversalDataAnalyzer:
 
         **Instructions:**
         1. **Extract numeric values**:
-           - Extract numeric values from the SQL outputs in **two sets**:
-             - **First Set (`numeric_values_1`)**: Extract numeric values based on the order of keys in the **first object** of `sql_outputs`.
-             - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but **strictly follow the same key order** as the first set.
-               - For example, if the first set is ordered as `P1, P2, P3`, the second set must also be ordered as `P1, P2, P3`.
-               - If a key is missing in the second object, skip that key and do not include it in both `numeric_values sets`.
-           - Also provide the keys set which refers to the order of numeric_values.
-           - **Important**: Return the extracted numeric values, key set in the following **exact format**:
+            - Identify **common keys** that exist in **both** objects of `sql_outputs`. Any key missing in either object **must be ignored**.
+            - Extract numeric values in **two sets**:
+                - **First Set (`numeric_values_1`)**: Extract numeric values from the **first object** of `sql_outputs` using only the identified common keys.
+                - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but ensure the order of keys matches the first set.
+            - If a key is missing in either object, **skip that key and its values entirely** in both `numeric_values` sets.
+            - Provide the extracted **key set** representing the order of numeric values.
+            - **Important**: Return the extracted numeric values, key set in the following **exact format**:
              ```numeric_values_1(float_number, float_number, ...)```
              ```numeric_values_2(float_number, float_number, ...)```
              ```key_set(key1, key2, ...)```
