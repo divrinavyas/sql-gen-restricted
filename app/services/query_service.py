@@ -178,24 +178,32 @@ async def generate_summary_response(
     response_prefix = generate_response_prefix(payload.query, backend_response.get('data').get("framed_question", ""))
     # Create a formatted version of sql_outputs for the prompt
     formatted_sql_outputs = []
+    formatted_response_scaled = None
     for sql in sql_outputs:
         formatted_response = sql.get('response', {}).copy()
-        
         # Format numeric values in the response
         if isinstance(formatted_response, dict):
-            formatted_response = {
-                key: format_large_number(value) if isinstance(value, (int, float)) else value
-                for key, value in formatted_response.items()
-            }
+            formatted_response_scaled = {}
+            for key, value in formatted_response.items():
+                if isinstance(value, list):
+                    formatted_response_scaled[key] = [
+                        format_large_number(item) if isinstance(item, (int, float)) else item for item in value
+                    ]
+                elif isinstance(value, (int, float)):
+                    formatted_response_scaled[key] = format_large_number(value)
         elif isinstance(formatted_response, list):
-            formatted_response = [
-                format_large_number(value) if isinstance(value, (int, float)) else value
-                for value in formatted_response
-            ]
+            formatted_response_scaled = []
+            for i, value in enumerate(formatted_response):
+                if isinstance(value, list):
+                    formatted_response_scaled[i] = [
+                        format_large_number(item) if isinstance(item, (int, float)) else item for item in value
+                    ]
+                elif isinstance(value, (int, float)):
+                    formatted_response_scaled[i] = format_large_number(value)
         
         formatted_sql_outputs.append({
             **sql,
-            "response": formatted_response
+            "response": formatted_response_scaled if formatted_response_scaled else formatted_response
         })
     prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section, response_prefix)
     
