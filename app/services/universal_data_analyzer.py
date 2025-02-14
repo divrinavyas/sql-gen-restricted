@@ -52,6 +52,7 @@ class UniversalDataAnalyzer:
            - If the query involves multiple comparisons, generate expressions for each valid combination.
            -  **Important**: Return the suggested expression in the following **exact format**:
              ```expression(.*?)```
+           - **Do not truncate the expression with ellipsis (`...`)**. Provide the **complete expression** even if it is long.
 
         3. **Provide a detailed interpretation of numeric data and calculations**:
            - Explain the derived mathematical operations.
@@ -123,15 +124,6 @@ class UniversalDataAnalyzer:
             suggested_expression = ''
             if suggested_expression_match:
                 suggested_expression = suggested_expression_match.group(1).strip()
-            
-            # Handle ellipsis in the suggested expression
-            if "..." in suggested_expression:
-                logger.warning("The suggested expression contains ellipsis (`...`). Reconstructing the complete expression.")
-                # Reconstruct the expression by repeating the pattern for all keys
-                pattern = re.sub(r'\.\.\.', '', suggested_expression)  # Remove ellipsis
-                expressions = [pattern.replace(f"val_{i}", f"val_{i}").replace(f"val2_{i}", f"val2_{i}") for i in range(len(keys))]
-                suggested_expression = ", ".join(expressions)
-
             # Prepare local dictionary for NumExpr
             local_dict = {f'val_{i}': val for i, val in enumerate(numeric_values_1)}
             local_dict.update({f'val2_{i}': val for i, val in enumerate(numeric_values_2)})
