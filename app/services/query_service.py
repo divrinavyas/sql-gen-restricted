@@ -119,7 +119,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                                                                             calculation_queries)
         logger.debug("executed sql queries")
 
-        summary_response, summary_time = await generate_summary_response(
+        summary_response, summary_time, summary_sort_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
         logger.debug("generated summary response")
@@ -130,6 +130,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             "sql_exec_time": sql_time_total,
             "calculation_time": calculation_time,
             "summary_api_time": summary_time,
+            "summary_sort_api_time": summary_sort_time
         })
         return build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results)
     except Exception:
@@ -226,7 +227,9 @@ async def generate_summary_response(
         top_n=1,
     )
     summary_response = await llama.invoke(prompt)
+    summary_time = time.time() - start_time
 
+    start_time = time.time()
     prompt = create_summary_sort_prompt(payload.query, summary_response.get("response", ""))
     llama = PepXLlama(
         bearer_token=auth_token,
@@ -238,7 +241,7 @@ async def generate_summary_response(
     summary_sorted_response = await llama.invoke(prompt)
 
     summary_sort_time = time.time() - start_time
-    return summary_sorted_response, summary_sort_time
+    return summary_sorted_response, summary_time, summary_sort_time
 
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results):
