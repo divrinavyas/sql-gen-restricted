@@ -34,11 +34,14 @@ class UniversalDataAnalyzer:
         1. **Extract numeric values**:
            - Extract numeric values from the SQL outputs in **two sets**:
              - **First Set (`numeric_values_1`)**: Extract numeric values based on the order of keys in the **first object** of `sql_outputs`.
-             - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but follow the **same key order** as the first set.
-           - If a key is missing in the second object, skip that key and do not include it in `numeric_values_2`.
-           - Return the extracted numeric values in the following format:
+             - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but **strictly follow the same key order** as the first set.
+               - For example, if the first set is ordered as `P1, P2, P3`, the second set must also be ordered as `P1, P2, P3`.
+               - If a key is missing in the second object, skip that key and do not include it in both `numeric_values sets`.
+           - Also provide the keys set which refers to the order of numeric_values.
+           - **Important**: Return the extracted numeric values, key set in the following **exact format**:
              ```numeric_values_1(float_number, float_number, ...)```
              ```numeric_values_2(float_number, float_number, ...)```
+             ```key_set(key1, key2, ...)```
 
         2. **Generate the suggested expression**:
            - Convert the given natural language query into a precise mathematical expression.
@@ -47,8 +50,9 @@ class UniversalDataAnalyzer:
            - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
            - For percentage-related operations, include the multiplication by `100` explicitly.
            - If the query involves multiple comparisons, generate expressions for each valid combination.
-           - Return the suggested expression in the following format:
+           -  **Important**: Return the suggested expression in the following **exact format**:
              ```expression(.*?)```
+           - **Do not truncate the expression with ellipsis (`...`)**. Provide the **complete expression** even if it is long.
 
         3. **Provide a detailed interpretation of numeric data and calculations**:
            - Explain the derived mathematical operations.
@@ -107,12 +111,19 @@ class UniversalDataAnalyzer:
                 numeric_values_2_str = numeric_values_2_match.group(1).strip()
                 numeric_values_2 = [float(val.strip()) for val in numeric_values_2_str.split(",")]
 
+            
+            # Extract keys from the response
+            keys_match = re.search(r'```key_set\((.*?)\)```', response_text, re.DOTALL)
+            keys = []
+            if keys_match:
+                keys_str = keys_match.group(1).strip()
+                keys = [val.strip() for val in keys_str.split(",")]
+
             # Extract the suggested expression from the response
             suggested_expression_match = re.search(r'```expression\((.*?)\)```', response_text, re.DOTALL)
             suggested_expression = ''
             if suggested_expression_match:
                 suggested_expression = suggested_expression_match.group(1).strip()
-
             # Prepare local dictionary for NumExpr
             local_dict = {f'val_{i}': val for i, val in enumerate(numeric_values_1)}
             local_dict.update({f'val2_{i}': val for i, val in enumerate(numeric_values_2)})
@@ -146,10 +157,10 @@ class UniversalDataAnalyzer:
             calculations = {}
             try:
                 results = []
-                for expr in expressions:
+                for expr, key in zip(expressions, keys):  # Assuming 'keys' is a list of the corresponding keys for each expression
                     expr = expr.strip()  # Remove whitespace
                     result = ne.evaluate(expr, local_dict=local_dict)  # Safely evaluate
-                    results.append(float(result))  # Convert result to float
+                    results.append({"key":key, "result":float(result)})  # Convert result to float
 
                 calculations["custom_expression"] = results  # Store list of results
             except Exception as e:
