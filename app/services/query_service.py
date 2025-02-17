@@ -101,36 +101,40 @@ def format_large_number(num):
     else:
         return f"{round(num, 3):.2f}"  # Round to 2 decimal points for smaller numbers
 
+
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
     backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
 
     try:
         backend_response, backend_time = await fetch_backend_response(payload, backend_headers)
         logger.debug(f"execute_query_logic - backend_response is: {backend_response}")
-        
+
         sql_outputs, calculation_queries, sql_time_total = await process_sql_queries(backend_response=backend_response,
                                                                                      user_id=user_email,
                                                                                      conversation_id=payload.conversation_id)
 
-        calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs, calculation_queries)
+        calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs,
+                                                                            calculation_queries)
         logger.debug("executed sql queries")
 
-        summary_response, summary_time = await generate_summary_response(
+        summary_response, summary_time, summary_sort_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
         logger.debug("generated summary response")
-        
+
         exec_time = backend_response.get('data').get("exec_time", {})
         exec_time.update({
             "total_backend_time": backend_time,
             "sql_exec_time": sql_time_total,
             "calculation_time": calculation_time,
             "summary_api_time": summary_time,
+            "summary_sort_api_time": summary_sort_time
         })
         return build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results)
     except Exception:
-        raise 
-    
+        raise
+
+
 async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
     start_time = time.time()
     backend_response = await timed_request(
@@ -138,6 +142,7 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
     )
     backend_time = time.time() - start_time
     return backend_response.get('response'), backend_time
+
 
 async def process_sql_queries(backend_response, user_id, conversation_id):
     sql_queries = backend_response.get('data', {}).get("sql_query", {})
@@ -147,12 +152,15 @@ async def process_sql_queries(backend_response, user_id, conversation_id):
         return sql_outputs, calculation_queries, 0
 
     start_time = time.time()
-    results = await asyncio.gather(*[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for query_object in sql_queries.get('response', [])])
+    results = await asyncio.gather(
+        *[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for
+          query_object in sql_queries.get('response', [])])
     for outputs, calculations in results:
         sql_outputs.extend(outputs)
         calculation_queries.extend(calculations)
     sql_time_total = time.time() - start_time
     return sql_outputs, calculation_queries, sql_time_total
+
 
 async def process_calculations(auth_token: str, sql_outputs: list, calculation_queries: list):
     calculations_results = []
@@ -167,8 +175,9 @@ async def process_calculations(auth_token: str, sql_outputs: list, calculation_q
     calculation_time = time.time() - start_time
     return calculations_results, calculation_time
 
+
 async def generate_summary_response(
-    payload: QueryPayload, auth_token: str, backend_response: dict, sql_outputs: list, calculations_results: list
+        payload: QueryPayload, auth_token: str, backend_response: dict, sql_outputs: list, calculations_results: list
 ):
     if not sql_outputs:
         return {}, 0
@@ -200,13 +209,14 @@ async def generate_summary_response(
                     ]
                 elif isinstance(value, (int, float)):
                     formatted_response_scaled[i] = format_large_number(value)
-        
+
         formatted_sql_outputs.append({
             **sql,
             "response": formatted_response_scaled if formatted_response_scaled else formatted_response
         })
-    prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section, response_prefix)
-    
+    prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section,
+                                   response_prefix)
+
     llama = PepXLlama(
         bearer_token=auth_token,
         model="llama-3.1-70b-instruct",
@@ -216,7 +226,24 @@ async def generate_summary_response(
     )
     summary_response = await llama.invoke(prompt)
     summary_time = time.time() - start_time
-    return summary_response, summary_time
+
+    if backend_response["data"].get("sort_on", False):
+        start_time = time.time()
+        prompt = create_summary_sort_prompt(payload.query, summary_response.get("response", ""), str(backend_response["data"].get("sort_on")))
+        llama = PepXLlama(
+            bearer_token=auth_token,
+            model="llama-3.1-70b-instruct",
+            max_token=500,
+            temperature=0.7,
+            top_n=1,
+        )
+        summary_sorted_response = await llama.invoke(prompt)
+
+        summary_sort_time = time.time() - start_time
+        return summary_sorted_response, summary_time, summary_sort_time
+    else:
+        return summary_response, summary_time, 0    # 0 is for summary_sort_time for case when no sorting is required
+
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
@@ -233,6 +260,7 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time, c
         "calculations": calculations_results,
     }
 
+
 def generate_calculation_section(calculations_results):
     if not calculations_results:
         return ""
@@ -240,12 +268,13 @@ def generate_calculation_section(calculations_results):
     formatted_results = []
     for item in calculations_results:
         if (
-            item
-            and "mathematical_analysis" in item
-            and "calculations" in item["mathematical_analysis"]
-            and "custom_expression" in item["mathematical_analysis"]["calculations"]
+                item
+                and "mathematical_analysis" in item
+                and "calculations" in item["mathematical_analysis"]
+                and "custom_expression" in item["mathematical_analysis"]["calculations"]
         ):
-            logger.info(f"The Suggested expressions for the query: {item['query']}: {item['mathematical_analysis']['suggested_expression']}")
+            logger.info(
+                f"The Suggested expressions for the query: {item['query']}: {item['mathematical_analysis']['suggested_expression']}")
             expr_values = item["mathematical_analysis"]["calculations"]["custom_expression"]
             # Handle both single value and list of values
             if isinstance(expr_values, list):
@@ -262,8 +291,8 @@ def generate_calculation_section(calculations_results):
     if not formatted_results:
         return ""
 
-    return "Additionally, use this calculation value provided based on the SQL outputs:\n\n" + "\n\n".join(formatted_results) + "\n\n"
-
+    return "Additionally, use this calculation value provided based on the SQL outputs:\n\n" + "\n\n".join(
+        formatted_results) + "\n\n"
 
 
 def generate_response_prefix(user_query, framed_query):
@@ -273,6 +302,7 @@ def generate_response_prefix(user_query, framed_query):
             f"This response is based on the framed query: {framed_query}\n"
         )
     return ""
+
 
 def create_summary_prompt(payload, backend_response, sql_outputs, calculation_section, response_prefix):
     terms_and_types = backend_response.get('data', {}).get("terms_and_types", [])
@@ -310,20 +340,48 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
             )
             + "\n\n"
             + f"{calculation_section if calculation_section else ''}"
-            f"### Additional Instructions\n"
-            f"1. Generate your response strictly in **Markdown format**.\n"
-            f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
-            f"   - All currencies should always be in US Dollars.\n"
+              f"**Important**: **Sorting**: If the user query mentions anything related to sorting (e.g., 'sort', 'sorted', 'order', 'arrange', 'rank'), ensure that the response is sorted accordingly based on the context of the query.\n"
+              f"- If the query specifies a direction (e.g., 'highest to lowest' or 'ascending/descending'), sort the data in the specified direction based on the field on which the query mentioned to sort.\n"
+              f"- If the query involves numeric values (e.g., growth, revenue, sales), sort the numeric values in the appropriate order, **including handling mixed positive and negative numbers correctly**.\n"
+              f"- For ascending order: Sort from the smallest (most negative) to the largest (most positive) number.\n"
+              f"- For descending order: Sort from the largest (most positive) to the smallest (most negative) number.\n"
+              f"- If the query does not specify a direction, default to ascending order.\n\n"
+              f"### Additional Instructions\n"
+              f"1. Generate your response strictly in **Markdown format**.\n"
+              f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
+              f"   - All currencies should always be in US Dollars.\n"
             + f"{response_prefix if response_prefix else ''}"
-            f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
-            f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
-            f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-            f"4. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
-            f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-            f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-            f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-            f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-            f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-            f"10. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
-        )
+              f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
+              f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
+              f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
+              f"4. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+              f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
+              f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+              f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+              f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+              f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+              f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+              f"10. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+    )
+
+
+def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
+    return (
+        f"You are given a response to a query. This response may contain numeric values along with their corresponding keys. "
+        f"Your task is to **only sort the numeric values** based on the hint provided, **without altering any other part of the response**. "
+        f"Do not modify, add, or remove any text outside of the sorting operation. "
+        f"Here are the details:\n\n"
+        f"### Query\n{query}\n\n"
+        f"### Original Response\n{summary_response}\n\n"
+        f"### Hint for Sorting\n{hint_sort}\n\n"
+        f"### Instructions\n"
+        f"1. Identify the numeric values and their corresponding keys in the response.\n"
+        f"2. Sort the numeric values **strictly based on the hint provided**.\n"
+        f"3. Ensure that the rest of the response remains **unchanged**.\n"
+        f"4. Do not add, remove, or modify any text outside of the sorting operation.\n"
+        f"5. Return the response with **only the numeric values sorted** as per the hint.\n\n"
+        f"### Important Notes\n"
+        f"- If the hint does not apply to the response (e.g., no numeric values to sort), return the original response as-is.\n"
+        f"- Preserve the formatting of the response, including Markdown, tables, or any other structures.\n"
+        f"- Do not introduce any additional explanations or comments in the response.\n"
+    )
