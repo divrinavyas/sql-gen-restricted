@@ -369,14 +369,21 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
 
 def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
-
-        f"You are given a string that is response to a query."
-        f"This response may contain multiple numeric values along with their corresponding keys."
-        f"You are also given the query for which this response was created."
-        f"From the query determine whether the numeric values need to be sorted and if required sort the values along with their corresponding keys."
-        f"You will also be provided a hint about how to do the sort operation."
-        f"Query: {query}"
-        f"Reponse: {summary_response}"
-        f"Hint: {hint_sort}"
-        f"Please do not do any operation other than sorting."
+        f"You are given a response to a query. This response may contain numeric values along with their corresponding keys. "
+        f"Your task is to **only sort the numeric values** based on the hint provided, **without altering any other part of the response**. "
+        f"Do not modify, add, or remove any text outside of the sorting operation. "
+        f"Here are the details:\n\n"
+        f"### Query\n{query}\n\n"
+        f"### Original Response\n{summary_response}\n\n"
+        f"### Hint for Sorting\n{hint_sort}\n\n"
+        f"### Instructions\n"
+        f"1. Identify the numeric values and their corresponding keys in the response.\n"
+        f"2. Sort the numeric values **strictly based on the hint provided**.\n"
+        f"3. Ensure that the rest of the response remains **unchanged**.\n"
+        f"4. Do not add, remove, or modify any text outside of the sorting operation.\n"
+        f"5. Return the response with **only the numeric values sorted** as per the hint.\n\n"
+        f"### Important Notes\n"
+        f"- If the hint does not apply to the response (e.g., no numeric values to sort), return the original response as-is.\n"
+        f"- Preserve the formatting of the response, including Markdown, tables, or any other structures.\n"
+        f"- Do not introduce any additional explanations or comments in the response.\n"
     )
