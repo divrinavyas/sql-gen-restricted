@@ -229,19 +229,22 @@ async def generate_summary_response(
     summary_response = await llama.invoke(prompt)
     summary_time = time.time() - start_time
 
-    start_time = time.time()
-    prompt = create_summary_sort_prompt(payload.query, summary_response.get("response", ""))
-    llama = PepXLlama(
-        bearer_token=auth_token,
-        model="llama-3.1-70b-instruct",
-        max_token=500,
-        temperature=0.7,
-        top_n=1,
-    )
-    summary_sorted_response = await llama.invoke(prompt)
+    if backend_response["data"].get("sort_on", False):
+        start_time = time.time()
+        prompt = create_summary_sort_prompt(payload.query, summary_response.get("response", ""), str(backend_response["data"].get("sort_on")))
+        llama = PepXLlama(
+            bearer_token=auth_token,
+            model="llama-3.1-70b-instruct",
+            max_token=500,
+            temperature=0.7,
+            top_n=1,
+        )
+        summary_sorted_response = await llama.invoke(prompt)
 
-    summary_sort_time = time.time() - start_time
-    return summary_sorted_response, summary_time, summary_sort_time
+        summary_sort_time = time.time() - start_time
+        return summary_sorted_response, summary_time, summary_sort_time
+    else:
+        return summary_response, summary_time, 0    # 0 is for summary_sort_time for case when no sorting is required
 
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results):
@@ -364,14 +367,16 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
     )
 
 
-def create_summary_sort_prompt(query: str, summary_response: str) -> str:
+def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
 
         f"You are given a string that is response to a query."
         f"This response may contain multiple numeric values along with their corresponding keys."
         f"You are also given the query for which this response was created."
         f"From the query determine whether the numeric values need to be sorted and if required sort the values along with their corresponding keys."
+        f"You will also be provided a hint about how to do the sort operation."
         f"Query: {query}"
         f"Reponse: {summary_response}"
+        f"Hint: {hint_sort}"
         f"Please do not do any operation other than sorting."
     )
