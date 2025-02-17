@@ -35,29 +35,32 @@ class UniversalDataAnalyzer:
             - Identify **common keys** that exist in **both** objects of `sql_outputs`. Any key missing in either object **must be ignored**.
             - Extract numeric values in **two sets**:
                 - **First Set (`numeric_values_1`)**: Extract numeric values from the **first object** of `sql_outputs` using only the identified common keys.
-                - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but ensure the order of keys matches the first set.
+                - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but ensure the order of keys **exactly matches** the order of keys in the first set (`numeric_values_1`).
+                    - **Important**: The values in `numeric_values_2` must correspond to the **same keys** as in `numeric_values_1`, and the order of keys must **exactly match** the order in `numeric_values_1`.
+                    - For example:
+                        - If `numeric_values_1` has keys `[QNA, APAC, FLNA, Europe, LATAM, PBNA, SST, AMESA, Corp HQ, Corp Flex]`, then `numeric_values_2` must have values for the **same keys in the same order**.
             - If a key is missing in either object, **skip that key and its values entirely** in both `numeric_values` sets.
             - Provide the extracted **key set** representing the order of numeric values.
             - **Important**: Return the extracted numeric values, key set in the following **exact format**:
-             ```numeric_values_1(float_number, float_number, ...)```
-             ```numeric_values_2(float_number, float_number, ...)```
-             ```key_set(key1, key2, ...)```
+            ```numeric_values_1(float_number, float_number, ...)```
+            ```numeric_values_2(float_number, float_number, ...)```
+            ```key_set(key1, key2, ...)```
 
         2. **Generate the suggested expression**:
-           - Convert the given natural language query into a precise mathematical expression.
-           - Ensure the expression is complete and follows NumExpr-compatible syntax.
-           - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values from `numeric_values_1`.
-           - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
-           - For percentage-related operations, include the multiplication by `100` explicitly.
-           - If the query involves multiple comparisons, generate expressions for each valid combination.
-           -  **Important**: Return the suggested expression in the following **exact format**:
-             ```expression(.*?)```
-           - **Do not truncate the expression with ellipsis (`...`)**. Provide the **complete expression** even if it is long.
+        - Convert the given natural language query into a precise mathematical expression.
+        - Ensure the expression is complete and follows NumExpr-compatible syntax.
+        - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values from `numeric_values_1`.
+        - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
+        - For percentage-related operations, include the multiplication by `100` explicitly.
+        - If the query involves multiple comparisons, generate expressions for each valid combination.
+        -  **Important**: Return the suggested expression in the following **exact format**:
+            ```expression(.*?)```
+        - **Do not truncate the expression with ellipsis (`...`)**. Provide the **complete expression** even if it is long.
 
         3. **Provide a detailed interpretation of numeric data and calculations**:
-           - Explain the derived mathematical operations.
-           - Highlight the significance of the calculation.
-           - Provide insights based on the computed values.
+        - Explain the derived mathematical operations.
+        - Highlight the significance of the calculation.
+        - Provide insights based on the computed values.
 
         **Example Queries:**
         - "What is the sum of these values?"

@@ -117,8 +117,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
 
         calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs,
                                                                             calculation_queries)
-        logger.debug("executed sql queries")
-
+        
         summary_response, summary_time, summary_sort_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
@@ -161,6 +160,8 @@ async def process_sql_queries(backend_response, user_id, conversation_id):
         sql_outputs.extend(outputs)
         calculation_queries.extend(calculations)
     sql_time_total = time.time() - start_time
+    logger.debug("executed sql queries")
+
     return sql_outputs, calculation_queries, sql_time_total
 
 
