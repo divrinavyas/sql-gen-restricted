@@ -217,7 +217,6 @@ async def generate_summary_response(
         })
     prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section,
                                    response_prefix)
-
     llama = PepXLlama(
         bearer_token=auth_token,
         model="llama-3.1-70b-instruct",
