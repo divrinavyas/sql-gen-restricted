@@ -36,12 +36,22 @@ async def process_sql_query(query_object, user_id, conversation_id):
 
         if response_data:
             first_entry = response_data[0]
-
-            # Case: Each entry has a category and a value
-            if isinstance(first_entry, list) and len(first_entry) > 1 and isinstance(first_entry[0], str):
-                processed_output = {entry[0]: entry[1] for entry in response_data if len(entry) > 1}
-
-            # Case: Each entry is a single value
+            
+            # Case: Each entry has multiple fields, and the last field is a numeric value
+            if isinstance(first_entry, list) and len(first_entry) > 1:
+                # Assume the last field is the numeric value
+                numeric_field_index = -1
+                
+                # Extract keys and numeric values
+                keys = [tuple(entry[:-1]) for entry in response_data]  # All fields except the last are keys
+                numeric_values = [entry[numeric_field_index] for entry in response_data]
+                
+                # Convert keys to strings if they are tuples (e.g., ("UKI", "UK") -> "UKI, UK")
+                keys = [", ".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
+                
+                processed_output = dict(zip(keys, numeric_values))
+            
+            # Case: Each entry is a single value (numeric or otherwise)
             elif isinstance(first_entry, list) and len(first_entry) == 1:
                 processed_output = {"values": [entry[0] for entry in response_data]}
 
@@ -52,7 +62,7 @@ async def process_sql_query(query_object, user_id, conversation_id):
         sql_outputs.append({
             "user_query": question,
             "sql_query": sql,
-            "response": processed_output,
+            "response": processed_output,  # Use processed_output instead of raw response_data
             "assumptions": query_object.get("assumptions")
         })
     elif query_type == "calculation":
@@ -143,9 +153,7 @@ async def process_sql_queries(backend_response, user_id, conversation_id):
         return sql_outputs, calculation_queries, 0
 
     start_time = time.time()
-    results = await asyncio.gather(
-        *[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for
-          query_object in sql_queries.get('response', [])])
+    results = await asyncio.gather(*[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for query_object in sql_queries.get('response', [])])
     for outputs, calculations in results:
         sql_outputs.extend(outputs)
         calculation_queries.extend(calculations)
@@ -178,24 +186,32 @@ async def generate_summary_response(
     response_prefix = generate_response_prefix(payload.query, backend_response.get('data').get("framed_question", ""))
     # Create a formatted version of sql_outputs for the prompt
     formatted_sql_outputs = []
+    formatted_response_scaled = None
     for sql in sql_outputs:
         formatted_response = sql.get('response', {}).copy()
-        if 'values' in formatted_response and isinstance(formatted_response['values'], list):
-            # Format large numbers in response values
-            formatted_response['values'] = [
-                format_large_number(value) if isinstance(value, (int, float)) else value
-                for value in formatted_response['values']
-            ]
-        elif isinstance(formatted_response, dict):
-            # Format large numbers in dictionary values
-            formatted_response = {
-                key: format_large_number(value) if isinstance(value, (int, float)) else value
-                for key, value in formatted_response.items()
-            }
-
+        # Format numeric values in the response
+        if isinstance(formatted_response, dict):
+            formatted_response_scaled = {}
+            for key, value in formatted_response.items():
+                if isinstance(value, list):
+                    formatted_response_scaled[key] = [
+                        format_large_number(item) if isinstance(item, (int, float)) else item for item in value
+                    ]
+                elif isinstance(value, (int, float)):
+                    formatted_response_scaled[key] = format_large_number(value)
+        elif isinstance(formatted_response, list):
+            formatted_response_scaled = []
+            for i, value in enumerate(formatted_response):
+                if isinstance(value, list):
+                    formatted_response_scaled[i] = [
+                        format_large_number(item) if isinstance(item, (int, float)) else item for item in value
+                    ]
+                elif isinstance(value, (int, float)):
+                    formatted_response_scaled[i] = format_large_number(value)
+        
         formatted_sql_outputs.append({
             **sql,
-            "response": formatted_response
+            "response": formatted_response_scaled if formatted_response_scaled else formatted_response
         })
     prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section,
                                    response_prefix)
@@ -245,9 +261,14 @@ def generate_calculation_section(calculations_results):
             expr_values = item["mathematical_analysis"]["calculations"]["custom_expression"]
             # Handle both single value and list of values
             if isinstance(expr_values, list):
-                formatted_values = ", ".join(format_large_number(val) for val in expr_values)
-            else:
-                formatted_values = format_large_number(expr_values)
+                if all(isinstance(val, dict) and "result" in val for val in expr_values):
+                    # If list contains dictionaries with 'result' key, format using 'result' values
+                    formatted_values = ", ".join(
+                        f"{val['key']}: {format_large_number(val['result'])}" for val in expr_values
+                    )
+                else:
+                    # If list contains raw numeric values, format them directly
+                    formatted_values = ", ".join(format_large_number(val) for val in expr_values)
 
             formatted_results.append(formatted_values)
     if not formatted_results:
@@ -275,6 +296,12 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
             f"Below is the detailed information provided for generating the best possible answer. Use this information "
             f"to craft a well-organized, clear, and comprehensive response in Markdown format. Be specific and base your response strictly "
             f"on the provided details without introducing any additional information.\n\n"
+            f"**Important**: **Sorting**: If the user query mentions anything related to sorting (e.g., 'sort', 'sorted', 'order', 'arrange', 'rank'), ensure that the response is sorted accordingly based on the context of the query.\n"
+            f"- If the query specifies a direction (e.g., 'highest to lowest' or 'ascending/descending'), sort the data in the specified direction based on the field on which the query mentioned to sort.\n"
+            f"- If the query involves numeric values (e.g., growth, revenue, sales), sort the numeric values in the appropriate order, **including handling mixed positive and negative numbers correctly**.\n"
+            f"  - For ascending order: Sort from the smallest (most negative) to the largest (most positive) number.\n"
+            f"  - For descending order: Sort from the largest (most positive) to the smallest (most negative) number.\n"
+            f"- If the query does not specify a direction, default to ascending order.\n\n"           
             f"### User Query\n"
             f"{payload.query}\n\n"
             f"### Intent\n"
@@ -301,14 +328,15 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
               f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
               f"   - All currencies should always be in US Dollars.\n"
             + f"{response_prefix if response_prefix else ''}"
-              f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
-              f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
-              f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-              f"4. Explicitly mention that the following extracted terms with their type and glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
-              f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-              f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-              f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-              f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-              f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-              f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-    )
+            f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
+            f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
+            f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
+            f"4. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+            f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
+            f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+            f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+            f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+            f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+            f"10. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+        )
