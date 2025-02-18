@@ -171,7 +171,7 @@ async def generate_summary_response(
         payload: QueryPayload, auth_token: str, backend_response: dict, sql_outputs: list, calculations_results: list
 ):
     if not sql_outputs:
-        return {}, 0
+        return {}, 0, 0
 
     start_time = time.time()
     calculation_section = generate_calculation_section(calculations_results)
