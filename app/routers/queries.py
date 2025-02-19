@@ -28,11 +28,13 @@ async def execute_query(payload: QueryPayload, bearer_token: str = Depends(get_b
         response = await execute_query_logic(payload, bearer_token, userid)
         return response
     except Exception as e:
-        message = ""
-        logger.error(f"Error executing query: {str(e)}")
-        if len(e.args) > 1:
-            message = str(e.args[1]) if e.args[1] else ""
+        tb = traceback.format_exc()
+        additional_tb = ''
+        if len(e.args) > 1 and isinstance(e.args[1], str):
+            additional_tb = e.args[1]
+        full_traceback = f"{tb}\n{additional_tb}" if additional_tb else tb
+        logger.debug(f"Pipeline execution failed, reason {e}. Traceback {full_traceback}")
         raise HTTPException(
             status_code=500,
-            detail={"error": message.split(": ", 1)[-1] if message else '' , "message": "The server has encountered an issue. Please try again after some time or rephrase the query."}
-        )
+            detail={"error": str(e),
+                    "message": "The server has encountered an issue. Please try again after some time or rephrase the query."})
