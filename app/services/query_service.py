@@ -31,7 +31,7 @@ async def get_warehouse_state():
 
 async def start_warehouse():
     async with aiohttp.ClientSession() as session:
-        async with session.get(WAREHOUSE_STATE_POLL_API) as response:
+        async with session.get(WAREHOUSE_START_API) as response:
             result = await response.json()
             if result['code'] == 200:
                 return result['data']
