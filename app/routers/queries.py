@@ -37,7 +37,8 @@ async def execute_query(
         # If warehouse is not running, cancel query execution and return error
         if state is None or state!='RUNNING':
             query_task.cancel()  # Cancel query execution
-            await start_warehouse()
+            res = await start_warehouse()
+            logger.info(f"{res['message']}")
             message = "For energy efficiency, our system automatically powers down when inactive. It's now restarting and will be ready in about 3 minutes."
             raise ValueError("Databricks warehouse is not in RUNNING state currently.")
         # If warehouse is running, wait for the query execution to complete

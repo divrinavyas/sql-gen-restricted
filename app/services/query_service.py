@@ -34,7 +34,9 @@ async def start_warehouse():
         async with session.get(WAREHOUSE_START_API) as response:
             result = await response.json()
             if result['code'] == 200:
-                return result['data']
+                return {"state": "success", "message": result['message']}
+            else:
+                return {"state": "failed", "message": result['message']}
 
 
 async def process_sql_query(query_object, user_id, conversation_id):
