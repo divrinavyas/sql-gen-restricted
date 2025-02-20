@@ -9,14 +9,33 @@ from app.utils.logger import get_logger
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.services import get_ssl_context
+
+
 settings = get_settings()
-# Extract secrets into variables
 BACKEND_API_URL = settings.qa_backend_hostname + '/api/v2/process_query'
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
-
+WAREHOUSE_STATE_POLL_API = settings.sql_exec_hostname + '/api/get_warehouse_state'
+WAREHOUSE_START_API = settings.sql_exec_hostname + '/api/start_warehouse'
 
 analyzer = UniversalDataAnalyzer()
 logger = get_logger()
+
+
+async def get_warehouse_state():
+    async with aiohttp.ClientSession() as session:
+        async with session.get(WAREHOUSE_STATE_POLL_API) as response:
+                result = await response.json()
+                if result['code'] == 200:
+                    return result['data']
+
+
+async def start_warehouse():
+    async with aiohttp.ClientSession() as session:
+        async with session.get(WAREHOUSE_STATE_POLL_API) as response:
+            result = await response.json()
+            if result['code'] == 200:
+                return result['data']
+
 
 async def process_sql_query(query_object, user_id, conversation_id):
     """Process individual SQL queries concurrently."""
