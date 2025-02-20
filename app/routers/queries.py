@@ -25,6 +25,7 @@ async def execute_query(
     transaction_context.set(payload.conversation_id)
     user_context.set(userid)
     logger.info(f"Executing query : {payload.query}")
+    message = "The server has encountered an issue. Please try again after some time or rephrase the query."
     try:
         # Run both tasks in parallel
         warehouse_task = asyncio.create_task(get_warehouse_state())
@@ -37,11 +38,8 @@ async def execute_query(
         if state is None or state!='RUNNING':
             query_task.cancel()  # Cancel query execution
             await start_warehouse()
-            raise HTTPException(
-                status_code=500,
-                detail={"error": "Databricks warehouse not in running state",
-                        "message": "For energy efficiency, our system automatically powers down when inactive. It's now restarting and will be ready in about 5 minutes."}
-            )
+            message = "For energy efficiency, our system automatically powers down when inactive. It's now restarting and will be ready in about 3 minutes."
+            raise ValueError("Databricks warehouse is not in RUNNING state currently.")
         # If warehouse is running, wait for the query execution to complete
         response = await query_task
         return response
@@ -52,9 +50,8 @@ async def execute_query(
             additional_tb = e.args[1]
         full_traceback = f"{tb}\n{additional_tb}" if additional_tb else tb
         logger.debug(f"Pipeline execution failed, reason {e}. Traceback {full_traceback}")
-
         raise HTTPException(
             status_code=500,
             detail={"error": str(e),
-                    "message": "The server has encountered an issue. Please try again after some time or rephrase the query."}
+                    "message": message}
         )
