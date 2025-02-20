@@ -111,9 +111,9 @@ async def timed_request(method, url, headers=None, payload=None):
         return response_json
 
 def format_large_number(num):
-    if abs(num) >= 1_000_000_000:
-        return f"{round(num / 1_000_000_000, 3):.2f}B"  # Round after dividing by a billion
-    elif abs(num) >= 1_000_000:
+    # if abs(num) >= 1_000_000_000:
+    #     return f"{round(num / 1_000_000_000, 3):.2f}B"  # Round after dividing by a billion
+    if abs(num) >= 1_000_000:
         return f"{round(num / 1_000_000, 3):.2f}M"  # Round after dividing by a million
     elif abs(num) >= 1_000:
         return f"{round(num / 1_000, 3):.2f}K"  # Round after dividing by a thousand
@@ -322,11 +322,24 @@ def generate_response_prefix(user_query, framed_query):
         )
     return ""
 
+negative_format = (
+        f"   - **After sorting, Format negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
+        f"     - `-4.3%` should be formatted as `(4.3)%`\n"
+        f"     - `$-4.3` should be formatted as `$(4.3)`\n"
+        f"     - `-500K` should be formatted as `(500K)`\n"
+        )
 
 def create_summary_prompt(payload, backend_response, sql_outputs, calculation_section, response_prefix):
     terms_and_types = backend_response.get('data', {}).get("terms_and_types", [])
     glossary = backend_response.get('data', {}).get("glossary", [])
     intent = backend_response.get('data', {}).get("intent", "")
+    sort_on = backend_response.get('data', {}).get("sort_on", False)
+
+    # Add the negative_format instruction only if sorting is not needed
+    additional_instructions = (
+        f"{negative_format}\n"
+        if not sort_on else ""
+    )
     return (
             f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
             f"Below is the detailed information provided for generating the best possible answer. Use this information "
@@ -375,12 +388,15 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
               f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
               f"4. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
               f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
+              f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
               f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
               f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
               f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
               f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
               f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
               f"10. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+            + additional_instructions
+
     )
 
 
@@ -403,4 +419,5 @@ def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str
         f"- If the hint does not apply to the response (e.g., no numeric values to sort), return the original response as-is.\n"
         f"- Preserve the formatting of the response, including Markdown, tables, or any other structures.\n"
         f"- Do not introduce any additional explanations or comments in the response.\n"
+        + f"{negative_format}"
     )
