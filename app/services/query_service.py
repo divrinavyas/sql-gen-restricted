@@ -330,7 +330,7 @@ negative_format = (
         f"   - **After sorting, Format negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
         f"     - `-4.3%` should be formatted as `(4.3)%`\n"
         f"     - `$-4.3` should be formatted as `$(4.3)`\n"
-        f"     - `-500K` should be formatted as `(500K)`\n"
+        f"     - `-500K` should be formatted as `(500)K`\n"
         )
 
 def create_summary_prompt(payload, backend_response, sql_outputs, calculation_section, response_prefix):

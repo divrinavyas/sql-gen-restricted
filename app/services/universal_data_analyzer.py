@@ -33,6 +33,8 @@ class UniversalDataAnalyzer:
         **Instructions:**
         1. **Extract numeric values**:
             - Identify **common keys** that exist in **both** objects of `sql_outputs`. Any key missing in either object **must be ignored**.
+            - **Important**: Keys must be **exactly the same** in both objects. Do **not** include keys that are partially matching (e.g., `Corp HQ` and `Corp Flex` are **not** the same key and must be treated as separate keys).
+
             - Extract numeric values in **two sets**:
                 - **First Set (`numeric_values_1`)**: Extract numeric values from the **first object** of `sql_outputs` using only the identified common keys.
                 - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, but ensure the order of keys **exactly matches** the order of keys in the first set (`numeric_values_1`).
