@@ -118,11 +118,11 @@ def format_large_number(num):
     # if abs(num) >= 1_000_000_000:
     #     return f"{round(num / 1_000_000_000, 3):.2f}B"  # Round after dividing by a billion
     if abs(num) >= 1_000_000:
-        return f"{round(num / 1_000_000, 3):.2f}M"  # Round after dividing by a million
+        return f"{round(num / 1_000_000, 3):,.2f}M"  # Round after dividing by a million
     elif abs(num) >= 1_000:
-        return f"{round(num / 1_000, 3):.2f}K"  # Round after dividing by a thousand
+        return f"{round(num / 1_000, 3):,.2f}K"  # Round after dividing by a thousand
     else:
-        return f"{round(num, 3):.2f}"  # Round to 2 decimal points for smaller numbers
+        return f"{round(num, 3):,.2f}"  # Round to 2 decimal points for smaller numbers
 
 
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
