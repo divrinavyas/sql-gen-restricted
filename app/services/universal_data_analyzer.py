@@ -34,7 +34,7 @@ class UniversalDataAnalyzer:
         **Instructions:**
         1. **Extract numeric values**:
             - Identify **common keys** that exist in **both** objects of `sql_outputs`. Any key missing in either object **must be ignored**.
-            - **Important**: Keys must be **exactly the same** in both objects. Do **not** include keys that are partially matching (e.g., `Corp HQ` and `Corp Flex` are **not** the same key and must be treated as separate keys).
+            - **Important**: Keys must be **exactly the same** in both objects. Do **not** include keys that are partially matching (e.g., `Abc 1` and `Abc 2` are **not** the same key and must be treated as separate keys).
 
             - Extract numeric values in **two sets**:
                 - **First Set (`numeric_values_1`)**: Extract numeric values from the **first object** of `sql_outputs` using only the identified common keys.
@@ -54,6 +54,10 @@ class UniversalDataAnalyzer:
         - Ensure the expression is complete and follows NumExpr-compatible syntax.
         - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values from `numeric_values_1`.
         - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
+        - Always ensure that `numeric_values_1` appears first in any operation.
+        - If subtraction or division is involved, `val_0, val_1, ...` (from `numeric_values_1`) must always be the minuend/dividend.
+        - **Correct format**: `((val_0 - val2_0) / val2_0) * 100`
+        - **Incorrect format (DO NOT USE)**: `((val2_0 - val_0) / val_0) * 100`
         - For percentage-related operations, include the multiplication by `100` explicitly.
         - If the query involves multiple comparisons, generate expressions for each valid combination.
         -  **Important**: Return the suggested expression in the following **exact format**:
