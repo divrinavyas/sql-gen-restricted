@@ -53,6 +53,10 @@ class UniversalDataAnalyzer:
         - Ensure the expression is complete and follows NumExpr-compatible syntax.
         - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values from `numeric_values_1`.
         - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
+        - Always ensure that `numeric_values_1` appears first in any operation.
+        - If subtraction or division is involved, `val_0, val_1, ...` (from `numeric_values_1`) must always be the minuend/dividend.
+        - **Correct format**: `((val_0 - val2_0) / val2_0) * 100`
+        - **Incorrect format (DO NOT USE)**: `((val2_0 - val_0) / val_0) * 100`
         - For percentage-related operations, include the multiplication by `100` explicitly.
         - If the query involves multiple comparisons, generate expressions for each valid combination.
         -  **Important**: Return the suggested expression in the following **exact format**:
