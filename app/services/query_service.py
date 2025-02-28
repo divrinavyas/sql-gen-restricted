@@ -118,11 +118,11 @@ def format_large_number(num):
     # if abs(num) >= 1_000_000_000:
     #     return f"{round(num / 1_000_000_000, 3):.2f}B"  # Round after dividing by a billion
     if abs(num) >= 1_000_000:
-        return f"{round(num / 1_000_000, 3):.2f}M"  # Round after dividing by a million
+        return f"{round(num / 1_000_000, 3):,.2f}M"  # Round after dividing by a million
     elif abs(num) >= 1_000:
-        return f"{round(num / 1_000, 3):.2f}K"  # Round after dividing by a thousand
+        return f"{round(num / 1_000, 3):,.2f}K"  # Round after dividing by a thousand
     else:
-        return f"{round(num, 3):.2f}"  # Round to 2 decimal points for smaller numbers
+        return f"{round(num, 3):,.2f}"  # Round to 2 decimal points for smaller numbers
 
 
 async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email: str):
@@ -329,12 +329,11 @@ def generate_response_prefix(user_query, framed_query):
 
 
 negative_format = (
-    f"   - **After sorting, Format negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
-    f"     - `-4.3%` should be formatted as `(4.3)%`\n"
-    f"     - `$-4.3` should be formatted as `$(4.3)`\n"
-    f"     - `-500K` should be formatted as `(500K)`\n"
-)
-
+        f"   - **After sorting, Format negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
+        f"     - `-4.3%` should be formatted as `(4.3)%`\n"
+        f"     - `$-4.3` should be formatted as `$(4.3)`\n"
+        f"     - `-500K` should be formatted as `(500)K`\n"
+        )
 
 def create_summary_prompt(payload, backend_response, sql_outputs, calculation_section, response_prefix):
     terms_and_types = backend_response.get('data', {}).get("terms_and_types", [])
@@ -352,12 +351,6 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
             f"Below is the detailed information provided for generating the best possible answer. Use this information "
             f"to craft a well-organized, clear, and comprehensive response in Markdown format. Be specific and base your response strictly "
             f"on the provided details without introducing any additional information.\n\n"
-            f"**Important**: **Sorting**: If the user query mentions anything related to sorting (e.g., 'sort', 'sorted', 'order', 'arrange', 'rank'), ensure that the response is sorted accordingly based on the context of the query.\n"
-            f"- If the query specifies a direction (e.g., 'highest to lowest' or 'ascending/descending'), sort the data in the specified direction based on the field on which the query mentioned to sort.\n"
-            f"- If the query involves numeric values (e.g., growth, revenue, sales), sort the numeric values in the appropriate order, **including handling mixed positive and negative numbers correctly**.\n"
-            f"  - For ascending order: Sort from the smallest (most negative) to the largest (most positive) number.\n"
-            f"  - For descending order: Sort from the largest (most positive) to the smallest (most negative) number.\n"
-            f"- If the query does not specify a direction, default to ascending order.\n\n"
             f"### User Query\n"
             f"{payload.query}\n\n"
             f"### Intent\n"
@@ -379,12 +372,6 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
             )
             + "\n\n"
             + f"{calculation_section if calculation_section else ''}"
-              f"**Important**: **Sorting**: If the user query mentions anything related to sorting (e.g., 'sort', 'sorted', 'order', 'arrange', 'rank'), ensure that the response is sorted accordingly based on the context of the query.\n"
-              f"- If the query specifies a direction (e.g., 'highest to lowest' or 'ascending/descending'), sort the data in the specified direction based on the field on which the query mentioned to sort.\n"
-              f"- If the query involves numeric values (e.g., growth, revenue, sales), sort the numeric values in the appropriate order, **including handling mixed positive and negative numbers correctly**.\n"
-              f"- For ascending order: Sort from the smallest (most negative) to the largest (most positive) number.\n"
-              f"- For descending order: Sort from the largest (most positive) to the smallest (most negative) number.\n"
-              f"- If the query does not specify a direction, default to ascending order.\n\n"
               f"### Additional Instructions\n"
               f"1. Generate your response strictly in **Markdown format**.\n"
               f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
