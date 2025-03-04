@@ -247,7 +247,6 @@ async def generate_summary_response(
         temperature=0.7,
         top_n=1,
     )
-    print('summary prompt', prompt)
     summary_response = await llama.invoke(prompt)
     summary_time = time.time() - start_time
 
