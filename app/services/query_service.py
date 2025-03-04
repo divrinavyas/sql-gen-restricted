@@ -132,13 +132,18 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         backend_response, backend_time = await fetch_backend_response(payload, backend_headers)
         logger.debug(f"execute_query_logic - backend_response is: {backend_response}")
 
-        sql_outputs, calculation_queries, sql_time_total = await process_sql_queries(backend_response=backend_response,
-                                                                                     user_id=user_email,
-                                                                                     conversation_id=payload.conversation_id)
-
-        calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs,
-                                                                            calculation_queries)
+        # Process groups with needs_data_retrieval=True
+        group_results, sql_time_total = await process_groups(
+            backend_response=backend_response, user_id=user_email, conversation_id=payload.conversation_id, auth_token=auth_token
+        )
         
+        # Collect all sql_outputs and calculations_results from the groups
+        sql_outputs = []
+        calculations_results = []
+        for group_sql_outputs, group_calculations_results in group_results:
+            sql_outputs.extend(group_sql_outputs)
+            calculations_results.extend(group_calculations_results)
+            
         summary_response, summary_time, summary_sort_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
@@ -148,7 +153,6 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         exec_time.update({
             "total_backend_time": backend_time,
             "sql_exec_time": sql_time_total,
-            "calculation_time": calculation_time,
             "summary_api_time": summary_time,
             "summary_sort_api_time": summary_sort_time
         })
@@ -166,39 +170,78 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
     return backend_response.get('response'), backend_time
 
 
-async def process_sql_queries(backend_response, user_id, conversation_id):
-    sql_queries = backend_response.get('data', {}).get("sql_query", {})
+async def process_groups(backend_response, user_id, conversation_id, auth_token):
+    sql_queries_groups = backend_response.get('data', {}).get("sql_query", [])
+    
+    if not sql_queries_groups:
+        return [], 0
+
+    start_time = time.time()
+    
+    # Process each group with needs_data_retrieval=True in parallel
+    tasks = []
+    for group in sql_queries_groups:
+        for query_obj in group:
+            if query_obj.get("needs_data_retrieval", True):
+                tasks.append(
+                    process_group(query_obj.get("sql_queries", []), user_id, conversation_id, auth_token)
+                )
+    
+    # Execute all groups in parallel
+    group_results = await asyncio.gather(*tasks)
+    
+    sql_time_total = time.time() - start_time
+    logger.debug("executed all groups")
+
+    return group_results, sql_time_total
+
+async def process_group(sql_queries, user_id, conversation_id, auth_token):
     sql_outputs = []
     calculation_queries = []
-    if not sql_queries or ('code' in sql_queries.keys() and sql_queries['code'] != 200):
-        return sql_outputs, calculation_queries, 0
-
-    start_time = time.time()
-    results = await asyncio.gather(
-        *[process_sql_query(query_object=query_object, user_id=user_id, conversation_id=conversation_id) for
-          query_object in sql_queries.get('response', [])])
-    for outputs, calculations in results:
+    
+    # Ensure sql_queries is always a list
+    if isinstance(sql_queries, dict):
+        sql_queries = [sql_queries]
+    
+    # Process SQL queries in parallel
+    sql_tasks = [
+        process_sql_query(query_obj, user_id, conversation_id)
+        for query_obj in sql_queries
+        if query_obj.get("type") == "sql"
+    ]
+    sql_results = await asyncio.gather(*sql_tasks)
+    
+    # Collect SQL outputs
+    for outputs, _ in sql_results:
         sql_outputs.extend(outputs)
-        calculation_queries.extend(calculations)
-    sql_time_total = time.time() - start_time
-    logger.debug("executed sql queries")
-
-    return sql_outputs, calculation_queries, sql_time_total
-
-
-async def process_calculations(auth_token: str, sql_outputs: list, calculation_queries: list):
+    
+    # Collect calculation queries
+    for query_obj in sql_queries:
+        if query_obj.get("type") == "calculation":
+            calculation_queries.append(query_obj)
+    
+    # Process calculations for this group
     calculations_results = []
-    if not calculation_queries:
-        return calculations_results, 0
+    if calculation_queries:
+        data = {sql.get('user_query'): sql.get('response') for sql in sql_outputs}
+        calculations_results = await process_calculations_for_group(auth_token, data, calculation_queries)
+    
+    return sql_outputs, calculations_results
 
-    start_time = time.time()
-    data = {sql.get('user_query'): sql.get('response') for sql in sql_outputs}
-    for query in calculation_queries:
-        calculation_result = await analyzer.analyze_data(auth_token, data, query)
-        calculations_results.append(calculation_result)
-    calculation_time = time.time() - start_time
-    return calculations_results, calculation_time
+async def process_calculations_for_group(auth_token, data, calculation_queries):
+    calculations_results = []
 
+    try:
+        # Process calculations in parallel
+        tasks = [
+            analyzer.analyze_data(auth_token, data, query)
+            for query in calculation_queries
+        ]
+        calculations_results = await asyncio.gather(*tasks)
+    except Exception as e:
+        logger.error(f"Error processing calculations: {e}")
+    
+    return calculations_results
 
 async def generate_summary_response(
         payload: QueryPayload, auth_token: str, backend_response: dict, sql_outputs: list, calculations_results: list
