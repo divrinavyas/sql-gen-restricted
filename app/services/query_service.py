@@ -247,6 +247,7 @@ async def generate_summary_response(
         temperature=0.7,
         top_n=1,
     )
+    print('summary prompt', prompt)
     summary_response = await llama.invoke(prompt)
     summary_time = time.time() - start_time
 
@@ -375,6 +376,8 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
               f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
               f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
               f"   - Ensure all numeric values are displayed in the correct unit.\n"
+              f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
+              f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
             + f"{response_prefix if response_prefix else ''}"
               f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
               f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
