@@ -171,13 +171,13 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
 
 
 async def process_groups(backend_response, user_id, conversation_id, auth_token):
-    sql_queries_groups = backend_response.get('data', {}).get("sql_query", [])
-    
-    if not sql_queries_groups:
-        return [], 0
+    sql_response = backend_response.get('data', {}).get("sql_query", {})
+
+    if not sql_response or ('code' in sql_response.keys() and sql_response['code'] != 200):
+       return [], 0
 
     start_time = time.time()
-    
+    sql_queries_groups = sql_response.get('response', [])
     # Process each group with needs_data_retrieval=True in parallel
     tasks = []
     for group in sql_queries_groups:
