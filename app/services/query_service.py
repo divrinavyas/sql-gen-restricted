@@ -178,7 +178,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token)
     sql_response = backend_response.get('data', {}).get("sql_query", {})
 
     if not sql_response or ('code' in sql_response.keys() and sql_response['code'] != 200):
-       return [], 0
+       return [{"code": sql_response['code'], "response": [], "message": sql_response['message']}], 0
 
     start_time = time.time()
     sql_queries_groups = sql_response.get('response', [])
@@ -199,7 +199,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token)
 
     return group_results, sql_time_total
 
-async def process_group(sql_queries, user_id, conversation_id, auth_token):
+async def process_group(query_obj, user_id, conversation_id, auth_token):
     sql_queries = query_obj.get("sql_queries", [])
     sub_master_query = query_obj.get("sub_master", "")  # Extract the sub_master query
 
