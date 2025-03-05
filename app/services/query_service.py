@@ -140,8 +140,12 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         # Collect all sql_outputs and calculations_results from the groups
         sql_outputs = []
         calculations_results = []
-        for group_sql_outputs, group_calculations_results in group_results:
-            sql_outputs.extend(group_sql_outputs)
+        for sub_master_query, group_sql_outputs, group_calculations_results in group_results:
+            # Group sql_outputs under the sub_master query
+            sql_outputs.append({
+                "sub_master": sub_master_query,
+                "queries": group_sql_outputs
+            })            
             calculations_results.extend(group_calculations_results)
             
         summary_response, summary_time, summary_sort_time = await generate_summary_response(
@@ -184,7 +188,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token)
         for query_obj in group:
             if query_obj.get("needs_data_retrieval", True):
                 tasks.append(
-                    process_group(query_obj.get("sql_queries", []), user_id, conversation_id, auth_token)
+                    process_group(query_obj, user_id, conversation_id, auth_token)
                 )
     
     # Execute all groups in parallel
@@ -196,6 +200,9 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token)
     return group_results, sql_time_total
 
 async def process_group(sql_queries, user_id, conversation_id, auth_token):
+    sql_queries = query_obj.get("sql_queries", [])
+    sub_master_query = query_obj.get("sub_master", "")  # Extract the sub_master query
+
     sql_outputs = []
     calculation_queries = []
     
@@ -226,7 +233,7 @@ async def process_group(sql_queries, user_id, conversation_id, auth_token):
         data = {sql.get('user_query'): sql.get('response') for sql in sql_outputs}
         calculations_results = await process_calculations_for_group(auth_token, data, calculation_queries)
     
-    return sql_outputs, calculations_results
+    return sub_master_query, sql_outputs, calculations_results
 
 async def process_calculations_for_group(auth_token, data, calculation_queries):
     calculations_results = []
