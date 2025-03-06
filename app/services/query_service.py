@@ -181,7 +181,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token)
     sql_response = backend_response.get('data', {}).get("sql_query", {})
 
     if not sql_response or ('code' in sql_response.keys() and sql_response['code'] != 200):
-       return [{"code": sql_response['code'], "response": [], "message": sql_response['message']}], 0
+       return [{"code": sql_response.get('code', 500), "response": [], "message": sql_response.get('message', "failed")}], 0
 
     start_time = time.time()
     sql_queries_groups = sql_response.get('response', [])
