@@ -145,8 +145,11 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             sql_outputs.append({
                 "sub_master": sub_master_query,
                 "queries": group_sql_outputs
-            })            
-            calculations_results.extend(group_calculations_results)
+            })
+            calculations_results.append({
+                "sub_master": sub_master_query,
+                "calculation_result": group_calculations_results
+            })
             
         summary_response, summary_time, summary_sort_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
