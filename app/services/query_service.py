@@ -136,6 +136,15 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
         group_results, sql_time_total = await process_groups(
             backend_response=backend_response, user_id=user_email, conversation_id=payload.conversation_id, auth_token=auth_token
         )
+        if not group_results:
+            exec_time = backend_response.get('data').get("exec_time", {})
+            exec_time.update({
+                "total_backend_time": backend_time,
+                "sql_exec_time": 0,
+                "summary_api_time": 0,
+                "summary_sort_api_time": 0
+            })
+            return build_response(backend_response, [], [], exec_time, [])
         
         # Collect all sql_outputs and calculations_results from the groups
         sql_outputs = []
@@ -180,27 +189,42 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict):
 async def process_groups(backend_response, user_id, conversation_id, auth_token):
     sql_response = backend_response.get('data', {}).get("sql_query", {})
 
-    if not sql_response or ('code' in sql_response.keys() and sql_response['code'] != 200):
-       return [{"code": sql_response.get('code', 500), "response": [], "message": sql_response.get('message', "failed")}], 0
+    if not sql_response or ('code' in sql_response and sql_response['code'] != 200):
+        return [], 0
 
     start_time = time.time()
     sql_queries_groups = sql_response.get('response', [])
-    # Process each group with needs_data_retrieval=True in parallel
     tasks = []
+
     for group in sql_queries_groups:
         for query_obj in group:
             if query_obj.get("needs_data_retrieval", True):
-                tasks.append(
+                task = asyncio.create_task(
                     process_group(query_obj, user_id, conversation_id, auth_token)
                 )
-    
-    # Execute all groups in parallel
-    group_results = await asyncio.gather(*tasks)
-    
+                tasks.append(task)
+
+    if not tasks:
+        return [], 0
+
+    try:
+        group_results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for result in group_results:
+            if isinstance(result, Exception):
+                raise result  # Trigger the exception handling block
+
+    except Exception as e:
+        logger.error(f"Error processing groups: {e}")
+        for task in tasks:
+            task.cancel()
+        return [], 0
+
     sql_time_total = time.time() - start_time
-    logger.debug("executed all groups")
+    logger.debug("Executed all groups successfully")
 
     return group_results, sql_time_total
+
 
 async def process_group(query_obj, user_id, conversation_id, auth_token):
     sql_queries = query_obj.get("sql_queries", [])
