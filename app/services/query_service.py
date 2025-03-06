@@ -394,6 +394,24 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
         f"{negative_format}\n"
         if not sort_on else ""
     )
+
+    # Format SQL Outputs
+    sql_outputs_section = "### SQL Outputs (if any)\n"
+    if sql_outputs:
+        for group in sql_outputs:
+            sub_master_query = group.get("sub_master", "")
+            queries = group.get("queries", [])
+            
+            sql_outputs_section += f"#### {sub_master_query}\n"
+            for query in queries:
+                sql_outputs_section += (
+                    f"**Subquery**: {query['user_query']}\n"
+                    f"**Assumptions**: {query.get('assumptions', 'None')}\n"
+                    f"**Response**: {json.dumps(query['response'], indent=4)}\n\n"
+                )
+    else:
+        sql_outputs_section += "No SQL outputs available\n\n"
+
     return (
             f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
             f"Below is the detailed information provided for generating the best possible answer. Use this information "
@@ -409,16 +427,7 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
                 if terms_and_types else ''
             )
             + (f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else '')
-            + "### SQL Outputs (if any)\n"
-            + (
-                '\n'.join(
-                    f"Subquery: {item['user_query']}\n"
-                    f"Assumptions: {item['assumptions']}\n"
-                    f"Response: {item['response']}\n"
-                    for item in sql_outputs
-                ) if sql_outputs else 'No SQL outputs available'
-            )
-            + "\n\n"
+            + sql_outputs_section
             + f"{calculation_section if calculation_section else ''}"
               f"### Additional Instructions\n"
               f"1. Generate your response strictly in **Markdown format**.\n"
