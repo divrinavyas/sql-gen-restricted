@@ -144,7 +144,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 "summary_api_time": 0,
                 "summary_sort_api_time": 0
             })
-            return build_response(backend_response, [], [], exec_time, [])
+            return build_response(backend_response, [], {}, exec_time)
         
         # Collect all sql_outputs and calculations_results from the groups
         sql_outputs = []
@@ -172,7 +172,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             "summary_api_time": summary_time,
             "summary_sort_api_time": summary_sort_time
         })
-        return build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results)
+        return build_response(backend_response, sql_outputs, summary_response, exec_time)
     except Exception:
         raise
 
@@ -345,7 +345,7 @@ async def generate_summary_response(
         return summary_response, summary_time, 0    # 0 is for summary_sort_time for case when no sorting is required
 
 
-def build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results):
+def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
     if "data" in backend_response:
         backend_response_data = backend_response["data"]
@@ -356,8 +356,7 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time, c
         "backend_response": backend_response,
         "sql_outputs": sql_outputs,
         "summary_response": summary_response,
-        "time_taken": exec_time,
-        "calculations": calculations_results,
+        "time_taken": exec_time
     }
 
 
