@@ -10,6 +10,7 @@ from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.services import get_ssl_context
 
+
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + '/api/v2/process_query'
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
@@ -24,9 +25,9 @@ async def get_warehouse_state():
     ssl_context = get_ssl_context()
     async with aiohttp.ClientSession() as session:
         async with session.get(WAREHOUSE_STATE_POLL_API, ssl=ssl_context) as response:
-            result = await response.json()
-            if result['code'] == 200:
-                return result['data']
+                result = await response.json()
+                if result['code'] == 200:
+                    return result['data']
 
 
 async def start_warehouse():
@@ -57,25 +58,25 @@ async def process_sql_query(query_object, user_id, conversation_id):
 
         if response_data:
             first_entry = response_data[0]
-
+            
             # Case: Each entry has multiple fields, and the last field is a numeric value
             if isinstance(first_entry, list) and len(first_entry) > 1:
                 # Assume the last field is the numeric value
                 numeric_field_index = -1
-
+                
                 # Extract keys and numeric values
                 keys = [tuple(entry[:-1]) for entry in response_data]  # All fields except the last are keys
                 numeric_values = [entry[numeric_field_index] for entry in response_data]
-
+                
                 # Convert keys to strings if they are tuples (e.g., ("UKI", "UK") -> "UKI, UK")
                 keys = [", ".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
-
+                
                 processed_output = dict(zip(keys, numeric_values))
-
+            
             # Case: Each entry is a single value (numeric or otherwise)
             elif isinstance(first_entry, list) and len(first_entry) == 1:
                 processed_output = {"values": [entry[0] for entry in response_data]}
-
+            
             # Handle any unexpected structure
             else:
                 processed_output = {"raw_data": response_data}
@@ -92,8 +93,8 @@ async def process_sql_query(query_object, user_id, conversation_id):
     # Ensure consistent return of two elements
     return sql_outputs, calculation_queries
 
-
 async def timed_request(method, url, headers=None, payload=None):
+ 
     ssl_context = get_ssl_context()
 
     async with aiohttp.ClientSession() as session:
@@ -112,7 +113,6 @@ async def timed_request(method, url, headers=None, payload=None):
                     message = response_json.get("message", "")
                 raise Exception(status_code, message, tb)
         return response_json
-
 
 def format_large_number(num):
     # if abs(num) >= 1_000_000_000:
@@ -138,7 +138,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
 
         calculations_results, calculation_time = await process_calculations(auth_token, sql_outputs,
                                                                             calculation_queries)
-
+        
         summary_response, summary_time, summary_sort_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results
         )
@@ -252,8 +252,7 @@ async def generate_summary_response(
 
     if backend_response["data"].get("sort_on", False):
         start_time = time.time()
-        prompt = create_summary_sort_prompt(payload.query, summary_response.get("response", ""),
-                                            str(backend_response["data"].get("sort_on")))
+        prompt = create_summary_sort_prompt(payload.query, summary_response.get("response", ""), str(backend_response["data"].get("sort_on")))
         llama = PepXLlama(
             bearer_token=auth_token,
             model="llama-3.1-70b-instruct",
@@ -266,7 +265,7 @@ async def generate_summary_response(
         summary_sort_time = time.time() - start_time
         return summary_sorted_response, summary_time, summary_sort_time
     else:
-        return summary_response, summary_time, 0  # 0 is for summary_sort_time for case when no sorting is required
+        return summary_response, summary_time, 0    # 0 is for summary_sort_time for case when no sorting is required
 
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time, calculations_results):
@@ -327,7 +326,6 @@ def generate_response_prefix(user_query, framed_query):
         )
     return ""
 
-
 negative_format = (
         f"   - **After sorting, Format negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
         f"     - `-4.3%` should be formatted as `(4.3)%`\n"
@@ -375,7 +373,10 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
               f"### Additional Instructions\n"
               f"1. Generate your response strictly in **Markdown format**.\n"
               f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
-              f"   - All currencies should always be in US Dollars.\n"
+              f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
+              f"   - Ensure all numeric values are displayed in the correct unit.\n"
+              f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
+              f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
             + f"{response_prefix if response_prefix else ''}"
               f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
               f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
@@ -396,22 +397,22 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
 
 def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
-            f"You are given a response to a query. This response may contain numeric values along with their corresponding keys. "
-            f"Your task is to **only sort the numeric values** based on the hint provided, **without altering any other part of the response**. "
-            f"Do not modify, add, or remove any text outside of the sorting operation. "
-            f"Here are the details:\n\n"
-            f"### Query\n{query}\n\n"
-            f"### Original Response\n{summary_response}\n\n"
-            f"### Hint for Sorting\n{hint_sort}\n\n"
-            f"### Instructions\n"
-            f"1. Identify the numeric values and their corresponding keys in the response.\n"
-            f"2. Sort the numeric values **strictly based on the hint provided**.\n"
-            f"3. Ensure that the rest of the response remains **unchanged**.\n"
-            f"4. Do not add, remove, or modify any text outside of the sorting operation.\n"
-            f"5. Return the response with **only the numeric values sorted** as per the hint.\n\n"
-            f"### Important Notes\n"
-            f"- If the hint does not apply to the response (e.g., no numeric values to sort), return the original response as-is.\n"
-            f"- Preserve the formatting of the response, including Markdown, tables, or any other structures.\n"
-            f"- Do not introduce any additional explanations or comments in the response.\n"
-            + f"{negative_format}"
+        f"You are given a response to a query. This response may contain numeric values along with their corresponding keys. "
+        f"Your task is to **only sort the numeric values** based on the hint provided, **without altering any other part of the response**. "
+        f"Do not modify, add, or remove any text outside of the sorting operation. "
+        f"Here are the details:\n\n"
+        f"### Query\n{query}\n\n"
+        f"### Original Response\n{summary_response}\n\n"
+        f"### Hint for Sorting\n{hint_sort}\n\n"
+        f"### Instructions\n"
+        f"1. Identify the numeric values and their corresponding keys in the response.\n"
+        f"2. Sort the numeric values **strictly based on the hint provided**.\n"
+        f"3. Ensure that the rest of the response remains **unchanged**.\n"
+        f"4. Do not add, remove, or modify any text outside of the sorting operation.\n"
+        f"5. Return the response with **only the numeric values sorted** as per the hint.\n\n"
+        f"### Important Notes\n"
+        f"- If the hint does not apply to the response (e.g., no numeric values to sort), return the original response as-is.\n"
+        f"- Preserve the formatting of the response, including Markdown, tables, or any other structures.\n"
+        f"- Do not introduce any additional explanations or comments in the response.\n"
+        + f"{negative_format}"
     )
