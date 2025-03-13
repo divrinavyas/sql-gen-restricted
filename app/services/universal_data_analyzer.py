@@ -33,8 +33,10 @@ class UniversalDataAnalyzer:
 
         **Instructions:**
         1. **Extract numeric values**:
-            - Identify **common keys** that exist in **both** objects of `sql_outputs`. Any key missing in either object **must be ignored**.
-            - **Important**: Keys must be **exactly the same** in both objects. Do **not** include keys that are partially matching (e.g., `Abc 1` and `Abc 2` are **not** the same key and must be treated as separate keys).
+            - **Identify common keys** that exist **in both objects** of `sql_outputs`. Any key that is present in only **one** object must be **completely ignored**.
+            - **Important:** Keys must have an **exact match** in both objects.  
+                - **Do not** include keys that have partial matches. (For example, `ABC 1` and `ABC 2` are **not** the same key and must be treated as separate keys).
+                - **If a key is missing in either object, do not include it at all.** Do not assign zero or placeholder values to missing keys.
 
             - Extract numeric values in **two sets**:
                 - **First Set (`numeric_values_1`)**: Extract numeric values from the **first object** of `sql_outputs` using only the identified common keys.
@@ -42,7 +44,9 @@ class UniversalDataAnalyzer:
                     - **Important**: The values in `numeric_values_2` must correspond to the **same keys** as in `numeric_values_1`, and the order of keys must **exactly match** the order in `numeric_values_1`.
                     - For example:
                         - If `numeric_values_1` has keys `[QNA, APAC, FLNA, Europe, LATAM, PBNA, SST, AMESA, Corp HQ, Corp Flex]`, then `numeric_values_2` must have values for the **same keys in the same order**.
-            - If a key is missing in either object, **skip that key and its values entirely** in both `numeric_values` sets.
+            - **Strict Exclusion Rule**: If a key does not exist in both objects, it must be **entirely omitted** from both `numeric_values` sets and from the `key_set`.  
+                - Example: If `numeric_values_1` contains `[QNA, Europe, PBNA, SST]`, then `numeric_values_2` must contain values **only for those same keys in the exact same order**.
+                - **Keys present in only one object must be ignored completely.**
             - Provide the extracted **key set** representing the order of numeric values.
             - **Important**: Return the extracted numeric values, key set in the following **exact format**:
             ```numeric_values_1(float_number, float_number, ...)```
