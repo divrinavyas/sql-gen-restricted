@@ -367,29 +367,40 @@ def generate_calculation_section(calculations_results):
     formatted_results = []
     for item in calculations_results:
         if (
-                item
-                and "mathematical_analysis" in item
-                and "calculations" in item["mathematical_analysis"]
-                and "custom_expression" in item["mathematical_analysis"]["calculations"]
+            item
+            and "calculation_result" in item
+            and isinstance(item["calculation_result"], list)
         ):
-            logger.info(
-                f"The Suggested expressions for the query: {item['query']}: {item['mathematical_analysis']['suggested_expression']}")
-            expr_values = item["mathematical_analysis"]["calculations"]["custom_expression"]
-            # Handle both single value and list of values
-            if isinstance(expr_values, list):
-                if all(isinstance(val, dict) and "result" in val for val in expr_values):
-                    # If list contains dictionaries with 'result' key, format using 'result' values
-                    formatted_values = ", ".join(
-                        f"{val['key']}: {format_large_number(val['result'])}" for val in expr_values
+            for calculation in item["calculation_result"]:
+                if (
+                    "mathematical_analysis" in calculation
+                    and "calculations" in calculation["mathematical_analysis"]
+                    and "custom_expression" in calculation["mathematical_analysis"]["calculations"]
+                ):
+                    logger.info(
+                        f"The Suggested expressions for the query: {calculation['query']}: {calculation['mathematical_analysis']['suggested_expression']}"
                     )
-                else:
-                    # If list contains raw numeric values, format them directly
-                    formatted_values = ", ".join(format_large_number(val) for val in expr_values)
+                    expr_values = calculation["mathematical_analysis"]["calculations"]["custom_expression"]
+                    
+                    # Extract key-result pairs
+                    key_result_pairs = {}
+                    if isinstance(expr_values, list):
+                        for val in expr_values:
+                            if isinstance(val, dict) and "key" in val and "result" in val:
+                                key_result_pairs[val["key"]] = format_large_number(val["result"])
+                    
+                    # Format the sub_master query and key-result pairs into a string
+                    result_string = f"Sub-master query: {item['sub_master']}\n"
+                    result_string += "Calculation results:\n"
+                    for key, result in key_result_pairs.items():
+                        result_string += f"  - {key}: {result}\n"
+                    
+                    formatted_results.append(result_string)
 
-            formatted_results.append(formatted_values)
     if not formatted_results:
         return ""
 
+    # Combine all formatted results into a single string
     return "Additionally, use this calculation value provided based on the SQL outputs:\n\n" + "\n\n".join(
         formatted_results) + "\n\n"
 
