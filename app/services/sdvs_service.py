@@ -1,5 +1,4 @@
 import asyncio
-from app.utils.logger import get_logger
 from app.services.query_service import timed_request
 from app.utils.keyvault_secrets import get_settings
 from app.utils import constants
@@ -21,7 +20,7 @@ DELETE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
 
 
 class SDVS:
-    logger = get_logger()
+
     async def fetch_sql_data_domain(self, sql_query: str, logger, user_email) -> List[Dict]:
         return await self.fetch_sql_data(sql_query,logger,user_email)
     
