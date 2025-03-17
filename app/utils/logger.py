@@ -2,37 +2,8 @@ import sys
 from loguru import logger as loguru_logger
 from contextvars import ContextVar
 from dotenv import load_dotenv
-from typing import Dict, Any, Optional
 
 load_dotenv()
-
-
-def get_caller_context(skip_modules: Optional[list] = None) -> Dict[str, Any]:
-    """
-    Get the context of the original caller by skipping specified modules.
-
-    Args:
-        skip_modules: List of module names to skip when looking for the caller
-    """
-    if skip_modules is None:
-        skip_modules = ["logging_middleware", "context_preserving_logger"]
-
-    frame = sys._getframe(1)
-    try:
-        while frame:
-            module_name = frame.f_globals.get("__name__", "")
-            if not any(skip in module_name for skip in skip_modules):
-                return {
-                    "file": frame.f_code.co_filename,
-                    "function": frame.f_code.co_name,
-                    "module": module_name,
-                    "line": frame.f_lineno,
-                }
-            frame = frame.f_back
-    finally:
-        del frame
-
-    return {"file": "unknown", "function": "unknown", "module": "unknown", "line": 0}
 
 
 # Context variables for request-scoped logging
@@ -49,8 +20,6 @@ class ContextPreservingLogger:
     def _wrap_with_context(self, level: str, *args, **kwargs):
         # Get request context
         try:
-            # Get the context from the actual caller
-            context = get_caller_context()
             transaction_id = transaction_context.get()
             user_id = user_context.get()
         except LookupError:
@@ -70,10 +39,6 @@ class ContextPreservingLogger:
 
         # Create a new bound logger with all context
         contextual_logger = self._logger.bind(
-            file=context["file"],
-            function=context["function"],
-            module=context["module"],
-            line=context["line"],
             transaction_id=transaction_id,
             user_id=user_id,
             team_id=kwargs.get("team_id", ""),
@@ -110,14 +75,12 @@ class LoggerManager:
             self._setup_logger()
             LoggerManager._initialized = True
 
-    def _setup_logger(self, initial_level="DEBUG"):
+    @staticmethod
+    def _setup_logger(initial_level="INFO"):
         my_format = (
             "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
             "<level>{level: <8}</level> | "
-            "Microservice: <cyan>Tab_Rstrct_Query</cyan> | "
-            "File: <cyan>{extra[file]}:{extra[line]}</cyan> | "
-            "Class: <cyan>{extra[module]}</cyan> | "
-            "Function: <cyan>{extra[function]}</cyan> | "
+            "Microservice: <cyan>Tab_QA_Backend</cyan> | "
             "Transaction ID: <cyan>{extra[transaction_id]}</cyan> | "
             "User ID: <cyan>{extra[user_id]}</cyan> | "
             "Team ID: <cyan>{extra[team_id]}</cyan> | "

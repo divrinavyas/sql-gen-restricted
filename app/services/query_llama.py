@@ -12,10 +12,6 @@ from tenacity import (
 )
 from app.services import get_ssl_context
 from app.utils.keyvault_secrets import get_settings
-from app.utils.logger import get_logger
-
-# Initialize logger
-logger = get_logger()
 
 ENV_MODE = os.getenv("ENV_MODE")
 
@@ -35,15 +31,12 @@ class PepGenAPIVersion(Enum):
 class Models(Enum):
     LLAMA_INSTRUCT_3_1 = "llama-3.1-70b-instruct"
 
-def get_headers(bearer_token: str, txn_id: str = None) -> Dict[str, str]:
+def get_headers(bearer_token: str) -> Dict[str, str]:
     """
     Retrieves the headers required for making API requests.
 
     Args:
         bearer_token (str): Used for authorization on apigee gateway.
-        txn_id (str): Transaction ID for the request.
-
-
     Returns:
         Dict[str, str]: Headers dictionary.
     """
@@ -67,7 +60,6 @@ def get_gateway() -> str:
     """
     settings = get_settings()
     gateway = settings.restricted_pepgenx_hostname
-    logger.info("Retrieved API gateway hostname")
     return gateway
 
 class PepXLlama:
@@ -78,6 +70,7 @@ class PepXLlama:
         max_token: int = 500,
         temperature: float = 0,
         top_n: int = 1,
+        logger = None
     ):
         """
         Initializes the OpenAI class.
@@ -94,7 +87,8 @@ class PepXLlama:
         self.verify_certificate = True if ENV_MODE in ["prod", "qa", "dev"] else False
         self.api_gateway_hostname = get_gateway()
         self.headers = get_headers(bearer_token)
-        logger.info("Llama initialized")
+        self.logger = logger
+        self.logger.info("Llama initialized")
 
     @retry(
         retry=retry_if_exception_type(ClientResponseError),
@@ -142,7 +136,7 @@ class PepXLlama:
             "custom_prompt":prompt,
             }
         try:
-            logger.info("Invoking Llama model")
+            self.logger.info("Invoking Llama model")
             async with aiohttp.ClientSession() as session:
                 async with session.post(
                     endpoint, headers=headers, json=body, ssl=ssl_context
@@ -151,9 +145,9 @@ class PepXLlama:
                         return await response.json()
                     else:
                         res = response.json()
-                        logger.debug(f"Error in Llama invoke. Reason {res}")
+                        self.logger.debug(f"Error in Llama invoke. Reason {res}")
                         response.raise_for_status()
         except Exception as e:
-            logger.error(f"Failed generating response. Reason: {e}")
+            self.logger.error(f"Failed generating response. Reason: {e}")
             traceback.print_exc()
             raise

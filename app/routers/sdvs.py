@@ -1,5 +1,4 @@
 import traceback
-from time import time
 from fastapi import APIRouter, Depends
 from fastapi import  HTTPException
 from app.models.query import NotFoundResponse, ErrorResponse
@@ -10,6 +9,8 @@ from app.utils import constants
 
 router = APIRouter()
 sdvs = SDVS()
+
+
 @router.get(
     "/api/v2/sdvs", 
      responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}}

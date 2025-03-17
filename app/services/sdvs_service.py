@@ -7,7 +7,6 @@ import os
 from typing import List, Dict
 settings = get_settings()
 
-logger = get_logger()
 
 MAX_RETRIES = 5  # Max number of retries
 RETRY_DELAY = 10  # Initial delay in seconds before retrying
@@ -19,8 +18,10 @@ POST_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/insert_glossary_term'
 UPDATE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/term/update'
 UPDATE_TERMS_NAME_API_URL = INGESTION_HOSTNAME + '/api/v1/term_name/update'
 DELETE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
-class SDVS:
 
+
+class SDVS:
+    logger = get_logger()
     async def fetch_sql_data_domain(self, sql_query: str, logger, user_email) -> List[Dict]:
         return await self.fetch_sql_data(sql_query,logger,user_email)
     

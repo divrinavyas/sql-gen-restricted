@@ -5,12 +5,11 @@ import numexpr as ne
 import numpy as np
 from app.services.query_llama import PepXLlama
 from typing import Any, Dict, List
-from app.utils.logger import get_logger
 
-logger = get_logger()
 
 class UniversalDataAnalyzer:
-    def __init__(self):
+    def __init__(self, logger):
+        self.logger = logger
         """
         Initialize the Universal Data Analyzer
         """
@@ -99,6 +98,7 @@ class UniversalDataAnalyzer:
                 max_token=1000,
                 temperature=0.7,
                 top_n=1,
+                logger=self.logger
             )
             query_llama_time = time.time() - start_time
             start_time = time.time()
@@ -179,7 +179,7 @@ class UniversalDataAnalyzer:
             except Exception as e:
                 calculations["custom_expression_error"] = str(e)
 
-            logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
+            self.logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
             # Combine the response with the evaluated calculations
             return {
                 "original_data": sql_outputs,
@@ -196,5 +196,5 @@ class UniversalDataAnalyzer:
             }
 
         except Exception as e:
-            logger.debug(f"LLM Math service error - Pepgenx API error in analyze_data: {e}")
+            self.logger.debug(f"LLM Math service error - Pepgenx API error in analyze_data: {e}")
             raise
