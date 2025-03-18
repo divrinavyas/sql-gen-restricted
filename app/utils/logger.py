@@ -80,7 +80,7 @@ class LoggerManager:
         my_format = (
             "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
             "<level>{level: <8}</level> | "
-            "Microservice: <cyan>Tab_QA_Backend</cyan> | "
+            "Microservice: <cyan>Cockpit-GenAI-Query</cyan> | "
             "Transaction ID: <cyan>{extra[transaction_id]}</cyan> | "
             "User ID: <cyan>{extra[user_id]}</cyan> | "
             "Team ID: <cyan>{extra[team_id]}</cyan> | "
