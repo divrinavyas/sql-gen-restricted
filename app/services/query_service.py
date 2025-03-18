@@ -199,6 +199,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
     sql_queries_groups = sql_response.get('response', [])
     tasks = []
 
+    # Process groups with needs_data_retrieval=True
     for group in sql_queries_groups:
         for query_obj in group:
             if query_obj.get("needs_data_retrieval", True):
@@ -223,6 +224,49 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
         for task in tasks:
             task.cancel()
         return [], 0
+
+    # Process groups with needs_data_retrieval=False
+    for group in sql_queries_groups:
+        for query_obj in group:
+            if not query_obj.get("needs_data_retrieval", True):
+                # Extract the sub_master query
+                sub_master_query = query_obj.get("sub_master", "")
+                calculation_queries = [sub_master_query]  # Use the sub_master query as the calculation query
+
+                # Prepare data for calculations
+                data = {}
+                for sub_master, _, calculations_results in group_results:
+                    if calculations_results:
+                        # Check if custom_expression exists in calculations_results
+                        if isinstance(calculations_results, list) and len(calculations_results) > 0:
+                            first_result = calculations_results[0]
+                            if "mathematical_analysis" in first_result and "calculations" in first_result["mathematical_analysis"]:
+                                custom_expression = first_result["mathematical_analysis"]["calculations"].get("custom_expression", [])
+                                if custom_expression:
+                                    # Store the value of custom_expression in data[sub_master]
+                                    data[sub_master] = custom_expression[0].get("result", 0)
+                                else:
+                                    # If custom_expression is not found, assign 0
+                                    data[sub_master] = 0
+                            else:
+                                # If mathematical_analysis or calculations is not found, assign 0
+                                data[sub_master] = 0
+                        else:
+                            # If calculations_results is empty or invalid, assign 0
+                            data[sub_master] = 0
+                    else:
+                        # If calculations_results is empty, assign 0
+                        data[sub_master] = 0
+                # If no calculations_results are available, use sql_outputs
+                if not data:
+                    for sub_master, sql_outputs, _ in group_results:
+                        data[sub_master] = {sql['user_query']: sql['response'] for sql in sql_outputs}
+
+                # Process calculations for this group
+                calculations_results = await process_calculations_for_group(auth_token, data, calculation_queries, logger)
+
+                # Append the result to group_results
+                group_results.append((sub_master_query, [], calculations_results))
 
     sql_time_total = time.time() - start_time
     logger.debug("Executed all groups successfully")
@@ -294,32 +338,40 @@ async def generate_summary_response(
     response_prefix = generate_response_prefix(payload.query, backend_response.get('data').get("framed_question", ""))
     # Create a formatted version of sql_outputs for the prompt
     formatted_sql_outputs = []
-    formatted_response_scaled = None
-    for sql in sql_outputs:
-        formatted_response = sql.get('response', {}).copy()
-        # Format numeric values in the response
-        if isinstance(formatted_response, dict):
+
+    for group in sql_outputs:
+        if not group.get("queries"):  # Skip groups with no queries
+            continue
+
+        formatted_queries = []
+        for query in group["queries"]:
+            formatted_response = query.get('response', {}).copy()
             formatted_response_scaled = {}
-            for key, value in formatted_response.items():
-                if isinstance(value, list):
-                    formatted_response_scaled[key] = [
-                        format_large_number(item) if isinstance(item, (int, float)) else item for item in value
-                    ]
-                elif isinstance(value, (int, float)):
-                    formatted_response_scaled[key] = format_large_number(value)
-        elif isinstance(formatted_response, list):
-            formatted_response_scaled = []
-            for i, value in enumerate(formatted_response):
-                if isinstance(value, list):
-                    formatted_response_scaled[i] = [
-                        format_large_number(item) if isinstance(item, (int, float)) else item for item in value
-                    ]
-                elif isinstance(value, (int, float)):
-                    formatted_response_scaled[i] = format_large_number(value)
+
+            # Format numeric values in the response
+            if isinstance(formatted_response, dict):
+                for key, value in formatted_response.items():
+                    if isinstance(value, list):
+                        formatted_response_scaled[key] = [
+                            format_large_number(item) if isinstance(item, (int, float)) else item for item in value
+                        ]
+                    elif isinstance(value, (int, float)):
+                        formatted_response_scaled[key] = format_large_number(value)
+                    else:
+                        formatted_response_scaled[key] = value
+            elif isinstance(formatted_response, list):
+                formatted_response_scaled = [
+                    format_large_number(item) if isinstance(item, (int, float)) else item for item in formatted_response
+                ]
+
+            formatted_queries.append({
+                **query,
+                "response": formatted_response_scaled if formatted_response_scaled else formatted_response
+            })
 
         formatted_sql_outputs.append({
-            **sql,
-            "response": formatted_response_scaled if formatted_response_scaled else formatted_response
+            **group,
+            "queries": formatted_queries
         })
     prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section,
                                    response_prefix)
