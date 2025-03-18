@@ -5,21 +5,19 @@ import numexpr as ne
 import numpy as np
 from app.services.query_llama import PepXLlama
 from typing import Any, Dict, List
-from app.utils.logger import get_logger
-
-logger = get_logger()
 
 
 class UniversalDataAnalyzer:
-    def __init__(self):
+    def __init__(self, logger):
+        self.logger = logger
         """
         Initialize the Universal Data Analyzer
         """
-
+    
     async def analyze_data(self, auth_token, sql_outputs: List[Dict[str, Any]], query: str) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
-
+        
         :param auth_token: Authentication token for the Llama API
         :param sql_outputs: List of SQL output dictionaries
         :param query: User query for data analysis
@@ -90,7 +88,7 @@ class UniversalDataAnalyzer:
         **Query:**
         {query}
         """
-
+        
         start_time = time.time()
 
         try:
@@ -100,6 +98,7 @@ class UniversalDataAnalyzer:
                 max_token=1000,
                 temperature=0.7,
                 top_n=1,
+                logger=self.logger
             )
             query_llama_time = time.time() - start_time
             start_time = time.time()
@@ -125,6 +124,7 @@ class UniversalDataAnalyzer:
                 numeric_values_2_str = numeric_values_2_match.group(1).strip()
                 numeric_values_2 = [float(val.strip()) for val in numeric_values_2_str.split(",")]
 
+            
             # Extract keys from the response
             keys_match = re.search(r'```key_set\((.*?)\)```', response_text, re.DOTALL)
             keys = []
@@ -170,17 +170,16 @@ class UniversalDataAnalyzer:
             calculations = {}
             try:
                 results = []
-                for expr, key in zip(expressions,
-                                     keys):  # Assuming 'keys' is a list of the corresponding keys for each expression
+                for expr, key in zip(expressions, keys):  # Assuming 'keys' is a list of the corresponding keys for each expression
                     expr = expr.strip()  # Remove whitespace
                     result = ne.evaluate(expr, local_dict=local_dict)  # Safely evaluate
-                    results.append({"key": key, "result": float(result)})  # Convert result to float
+                    results.append({"key":key, "result":float(result)})  # Convert result to float
 
                 calculations["custom_expression"] = results  # Store list of results
             except Exception as e:
                 calculations["custom_expression_error"] = str(e)
 
-            logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
+            self.logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
             # Combine the response with the evaluated calculations
             return {
                 "original_data": sql_outputs,
@@ -197,5 +196,5 @@ class UniversalDataAnalyzer:
             }
 
         except Exception as e:
-            logger.debug(f"LLM Math service error - Pepgenx API error in analyze_data: {e}")
+            self.logger.debug(f"LLM Math service error - Pepgenx API error in analyze_data: {e}")
             raise
