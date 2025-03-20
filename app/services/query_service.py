@@ -235,7 +235,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
 
                 # Prepare data for calculations
                 data = {}
-                for sub_master, _, calculations_results in group_results:
+                for sub_master, sql_outputs, calculations_results in group_results:
                     if calculations_results:
                         # Check if custom_expression exists in calculations_results
                         if isinstance(calculations_results, list) and len(calculations_results) > 0:
@@ -252,11 +252,12 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
                                 # If mathematical_analysis or calculations is not found, assign 0
                                 data[sub_master] = 0
                         else:
-                            # If calculations_results is empty or invalid, assign 0
-                            data[sub_master] = 0
+                            # If calculations_results is empty or invalid, use sql_outputs
+                            data[sub_master] = {sql['user_query']: sql['response'] for sql in sql_outputs}
                     else:
-                        # If calculations_results is empty, assign 0
-                        data[sub_master] = 0
+                        # If calculations_results is empty, use sql_outputs
+                        data[sub_master] = {sql['user_query']: sql['response'] for sql in sql_outputs}
+
                 # If no calculations_results are available, use sql_outputs
                 if not data:
                     for sub_master, sql_outputs, _ in group_results:
