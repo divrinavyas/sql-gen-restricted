@@ -504,6 +504,8 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
             for query in queries:
                 sql_outputs_section += (
                     f"**Subquery**: {query['user_query']}\n"
+                    f"SQL Query Executed: {query['sql_query']}\n"
+                    f"**Metric Actually Queried**: {query.get('metric_queried', 'None')}\n"
                     f"**Assumptions**: {query.get('assumptions', 'None')}\n"
                     f"**Response**: {json.dumps(query['response'], indent=4)}\n\n"
                 )
@@ -527,30 +529,37 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
             + (f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else '')
             + sql_outputs_section
             + f"{calculation_section if calculation_section else ''}"
+              f"**Critical Analysis Required**: \n"
+              f"1. Carefully compare the SQL Query Executed with the user's original query (`{payload.query}`).\n"
+              f"2. If they differ in ANY of these aspects, you MUST explicitly state this discrepancy:\n"
+              f"   - Different metric being queried (e.g., user asked for CTS but query was for Trade Spend)\n"
+              f"   - Different scope/coverage (e.g., user asked for Europe but query was for North America)\n"
+              f"   - Different time period (e.g., user asked for 2024 but query was for 2023)\n"
+              f"3. When discrepancies exist:\n"
+              f"   - Clearly state: 'NOTE: The executed query differs from the original request.'\n"
+              f"   - Specify exactly how they differ\n"
+              f"   - Present the answer as: 'The result for [ACTUAL QUERIED METRIC] is...'\n"
+              f"   - Do NOT present it as answering the original query\n"
+              f"4. When there is no discrepancies:"
+              f"    - Provide the answer directly without referencing SQL or providing the Analysis\n"
+              f"    - Do NOT mention that they match\n\n"              
               f"### Additional Instructions\n"
               f"1. Generate your response strictly in **Markdown format**.\n"
               f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
-              f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-              f"   - Ensure all numeric values are displayed in the correct unit.\n"
-              f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
-              f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
-            + f"{response_prefix if response_prefix else ''}"
-              f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
-              f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
-              f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-              f"4. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
-              f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-              f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
-              f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-              f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-              f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-              f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-              f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-              f"10. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+              f"3. For metric discrepancies, always show:\n"
+              f"   - User requested metric\n"
+              f"   - Actually queried metric\n"
+              f"   - The numerical result for the queried metric\n"
+              f"4. Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context.\n"
+              f"5. Ensure all numeric values are displayed in the correct unit, preserving original formatting (e.g., 1.5M, 2.3B).\n"
+              f"6. Use the following extracted terms and types, glossary, and assumptions to provide the response.\n"
+              f"7. Explicitly mention when using the provided glossary.\n"
+              f"8. Do not include any mention of unavailable or missing data.\n"
+              f"9. Use only the provided information as the foundation of your response.\n"
+              f"10. Use tables only when necessary for clear data presentation.\n"
+              f"11. Be concise and strictly follow the provided details.\n"
             + additional_instructions
-
     )
-
 
 def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
