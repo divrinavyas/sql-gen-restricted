@@ -145,7 +145,6 @@ async def test_sdvs():
             )
         result = response
         # Assertions
-        print("result: ", result)
         assert result.status_code == 200
 
     
@@ -163,7 +162,6 @@ async def test_sdvs():
             )
         result = response
         # Assertions
-        print("result: ", result)
         assert result.status_code == 401
 
         
@@ -179,5 +177,4 @@ async def test_sdvs():
             )
         result = response
         # Assertions
-        print("result: ", result)
         assert result.status_code == 500
