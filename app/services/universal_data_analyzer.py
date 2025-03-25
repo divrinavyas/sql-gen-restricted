@@ -53,7 +53,12 @@ class UniversalDataAnalyzer:
         - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
         - Always ensure that `numeric_values_1` appears first in any operation.
         - If subtraction or division is involved, `val_0, val_1, ...` (from `numeric_values_1`) must always be the minuend/dividend.
-        - **Correct format**: `((val_0 - val2_0) / val2_0) * 100`
+        - **Correct format**: 
+            - If the query **explicitly** asks for a percentage change or relative difference, use the format:
+                ```expression(((val_0 - val2_0) / val2_0) * 100)```
+            - If the query **only asks for the difference**, use:
+                ```expression(val_0 - val2_0)```
+            - **Do not assume percentage-based calculations unless explicitly stated.**
         - **Incorrect format (DO NOT USE)**: `((val2_0 - val_0) / val_0) * 100`
         - For percentage-related operations, include the multiplication by `100` explicitly.
         - If the query involves multiple comparisons, generate expressions for each valid combination.
