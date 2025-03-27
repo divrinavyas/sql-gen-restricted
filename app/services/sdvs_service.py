@@ -1,5 +1,5 @@
 import asyncio
-from app.utils.logger import get_logger
+import traceback
 from app.services.query_service import timed_request
 from app.utils.keyvault_secrets import get_settings
 from app.utils import constants
@@ -7,7 +7,6 @@ import os
 from typing import List, Dict
 settings = get_settings()
 
-logger = get_logger()
 
 MAX_RETRIES = 5  # Max number of retries
 RETRY_DELAY = 10  # Initial delay in seconds before retrying
@@ -19,6 +18,8 @@ POST_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/insert_glossary_term'
 UPDATE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/term/update'
 UPDATE_TERMS_NAME_API_URL = INGESTION_HOSTNAME + '/api/v1/term_name/update'
 DELETE_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/terms'
+
+
 class SDVS:
 
     async def fetch_sql_data_domain(self, sql_query: str, logger, user_email) -> List[Dict]:
@@ -40,7 +41,7 @@ class SDVS:
                     }            
                 })
                 sql_response = await timed_request(
-                    "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query, "user_id": user_email, "conversation_id": "svds_job"}
+                    "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query, "user_id": user_email, "conversation_id": "svds_job"},  logger=logger
                 )
                 logger.debug({
                     "before_data": {
@@ -94,7 +95,8 @@ class SDVS:
             })
             terms_response = await timed_request(
                 "POST", GET_TERMS_API_URL, headers={"x-user-email": user_email},
-                payload={"search": domain_values_list, "source_glossary_panel": False}
+                payload={"search": domain_values_list, "source_glossary_panel": False},
+                  logger=logger
             )
             
             logger.debug({
@@ -125,7 +127,8 @@ class SDVS:
             })
             response = await timed_request(
                 "POST", POST_TERMS_API_URL, headers={"x-user-email": user_email},
-                payload={"terms": batch}
+                payload={"terms": batch},
+                logger=logger
             )
             logger.debug({
                 "before_data": {
@@ -139,6 +142,7 @@ class SDVS:
             })
             return response
         except Exception as e:
+            traceback.print_exc()
             logger.error(f"Error posting terms: {e}")
             raise e
 
@@ -156,7 +160,8 @@ class SDVS:
             })
             response = await timed_request(
                 "POST", UPDATE_TERMS_API_URL, headers={"x-user-email": user_email},
-                payload=batch
+                payload=batch,
+                  logger=logger
             )
             logger.debug({
                 "before_data": {
@@ -188,7 +193,8 @@ class SDVS:
             })
             response = await timed_request(
                 "POST", UPDATE_TERMS_NAME_API_URL, headers={"x-user-email": user_email},
-                payload=payload
+                payload=payload,
+                  logger=logger
             )
             logger.debug({
                 "before_data": {
@@ -219,7 +225,8 @@ class SDVS:
             })
             response = await timed_request(
                 "DELETE", f"{DELETE_TERMS_API_URL}/{glossary_id}",
-                headers={"x-user-email": user_email}
+                headers={"x-user-email": user_email},
+                  logger=logger
             )
             logger.debug({
                 "before_data": {
@@ -440,7 +447,8 @@ class SDVS:
             # Fetch terms by business type
             terms_for_business_types_response = await timed_request(
                 "POST", GET_TERMS_BY_TYPES_API_URL, headers={"x-user-email": email},
-                payload={"business_types": list(type_list)}
+                payload={"business_types": list(type_list)},
+                  logger=logger
             )
 
             # Checking for deletion candidates

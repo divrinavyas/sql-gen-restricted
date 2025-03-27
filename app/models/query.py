@@ -1,4 +1,4 @@
-from typing import List, Any, Optional, Union
+from typing import List, Any, Optional, Union, Dict
 from pydantic import BaseModel
 
 # Input payload for /process_query
@@ -41,12 +41,16 @@ class SummaryResponse(BaseModel):
     response: Optional[str] = None
 
 
-class SQLOutput(BaseModel):
+class SQLQueryResult(BaseModel):
     user_query: str
     sql_query: str
-    response: Optional[Any] = None
+    response: Dict
+    assumptions: Optional[Dict] = {}
 
-
+class SQLOutput(BaseModel):
+    sub_master: str
+    queries: List[SQLQueryResult]
+    
 class FinalResponse(BaseModel):
     backend_response: QAResponse
     sql_outputs: Optional[List[SQLOutput]] = []

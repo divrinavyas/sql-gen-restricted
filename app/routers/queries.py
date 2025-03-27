@@ -10,7 +10,6 @@ from app.services.query_service import execute_query_logic, get_warehouse_state,
 from app.utils.logger import get_logger, transaction_context, user_context
 
 router = APIRouter()
-logger = get_logger()
 
 @router.post(
     "/api/v2/execute_query",
@@ -22,6 +21,8 @@ async def execute_query(
     bearer_token: str = Depends(get_bearer_token),
     userid: str = Depends(get_user_email)
 ):
+    logger = get_logger()
+    logger.transaction_id = payload.conversation_id
     transaction_context.set(payload.conversation_id)
     user_context.set(userid)
     logger.info(f"Executing query : {payload.query}")
@@ -29,7 +30,7 @@ async def execute_query(
     try:
         # Run both tasks in parallel
         warehouse_task = asyncio.create_task(get_warehouse_state())
-        query_task = asyncio.create_task(execute_query_logic(payload, bearer_token, userid))
+        query_task = asyncio.create_task(execute_query_logic(payload, bearer_token, userid, logger))
 
         # Wait for warehouse state to complete first
         state = await warehouse_task
@@ -54,5 +55,6 @@ async def execute_query(
         raise HTTPException(
             status_code=500,
             detail={"error": str(e),
-                    "message": message}
+                    "message": message,
+                    "traceback": full_traceback}
         )
