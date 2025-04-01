@@ -144,8 +144,10 @@ class UniversalDataAnalyzer:
             suggested_expression = str(suggested_expression).strip()
 
             # Remove only the first '(' and the last ')' if they exist
-            if suggested_expression.startswith("(") and suggested_expression.endswith(")"):
-                suggested_expression = suggested_expression[1:-1]
+            if (suggested_expression.startswith("(") and suggested_expression.endswith(")") and 
+                suggested_expression.count("(") == 1 and suggested_expression.count(")") == 1 and
+                "," in suggested_expression):  # Only if it looks like a tuple
+                suggested_expression= suggested_expression[1:-1]
 
             # Split expressions while handling spaces
             expressions = [expr.strip() for expr in suggested_expression.split(",")]
