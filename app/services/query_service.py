@@ -352,17 +352,32 @@ async def generate_summary_response(
             # Format numeric values in the response
             if isinstance(formatted_response, dict):
                 for key, value in formatted_response.items():
-                    if isinstance(value, list):
-                        formatted_response_scaled[key] = [
-                            format_large_number(item) if isinstance(item, (int, float)) else item for item in value
-                        ]
-                    elif isinstance(value, (int, float)):
-                        formatted_response_scaled[key] = format_large_number(value)
-                    else:
-                        formatted_response_scaled[key] = value
+                    # New logic: Check if key is numeric (could be string representation of number)
+                    try:
+                        # Try to convert key to float
+                        num_key = float(key)
+                        # Format the numeric key
+                        formatted_key = format_large_number(num_key)
+                        # Handle the value
+                        if isinstance(value, (int, float)):
+                            formatted_response_scaled[formatted_key] = format_large_number(value)
+                        else:
+                            formatted_response_scaled[formatted_key] = value
+                    except (ValueError, TypeError):
+                        # Key is not numeric, use original key and handle value normally
+                        if isinstance(value, list):
+                            formatted_response_scaled[key] = [
+                                format_large_number(item) if isinstance(item, (int, float)) else item 
+                                for item in value
+                            ]
+                        elif isinstance(value, (int, float)):
+                            formatted_response_scaled[key] = format_large_number(value)
+                        else:
+                            formatted_response_scaled[key] = value
             elif isinstance(formatted_response, list):
                 formatted_response_scaled = [
-                    format_large_number(item) if isinstance(item, (int, float)) else item for item in formatted_response
+                    format_large_number(item) if isinstance(item, (int, float)) else item 
+                    for item in formatted_response
                 ]
 
             formatted_queries.append({
