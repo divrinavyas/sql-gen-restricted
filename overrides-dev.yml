@@ -1,0 +1,120 @@
+global:
+  fullnameOverride: "pep-cgpt-cgf-rstrct-query"
+  namespace: pep-eiap-cgf-ckptgpt-dev  
+  autoscalingEnabled: false
+  pdbEnabled: false
+  labels:
+    app: pep-cgpt-cgf-rstrct-query
+    environment: dev
+
+platform-chart:
+  # autoscalingEnabled: true
+  # hpaConfigMinReplicas: 3
+  # hpaConfigMaxReplicas: 6
+  # targetCPUUtilizationPercentage: 70
+  # targetMemoryUtilizationPercentage: 70
+
+  virtualService: 
+    enabled: true
+    hosts: 
+      - pep-cgpt-cgf-rstrct-query.aisp.gw01.aks01.eus.nonprod.azure.intra.pepsico.com
+    routes:
+    - prefix: /
+      destinationService: pep-cgpt-cgf-rstrct-query
+      port: 8080
+  
+app-chart:
+  replicaCount: 2
+
+
+  image:    
+    repository: pepeiapeusnonprodaispacr.azurecr.io/pep/eiap/pep-fpa-cockpit-genai-rstrct-query
+    pullPolicy: Always    
+    tag: ""
+    
+  strategy: 
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 75%
+      maxUnavailable: 25%    
+
+      
+  podAnnotations: {}
+
+  podSecurityContext: 
+   runAsNonRoot: true
+
+  securityContext:
+    allowPrivilegeEscalation: false
+    runAsUser: 1000
+  
+  containerPorts:
+  # port number
+  - port: 8080
+  # port name - this is mandatory as the port name is re-used in probes configuration
+    name: "cockpit-port"
+    
+  initContainers: {}
+
+  volumes: {}
+
+  probes:
+    enabled: true
+    liveness:
+      command:
+        - ls
+        - /tmp
+      initialDelaySeconds: 180
+      periodSeconds: 300
+      timeoutSeconds: 180
+    readiness:
+      command:
+        - ls
+        - /tmp
+      initialDelaySeconds: 180
+      periodSeconds: 300
+      timeoutSeconds: 180
+
+  resources: 
+    limits:
+      cpu: "2"
+      memory: "3Gi"
+    requests:
+      cpu: "512m"
+      memory: "1481Mi"
+  
+  env:
+  - name: APP_NAME 
+    value: "pep-cgpt-cgf-rstrct-query"
+  
+  envFromSecrets:
+  - name: CLIENT_ID
+    secret: 
+      name: kv-secret-cockpitgpt-dev
+      key: CLIENT_ID
+  - name: AZURE_KEY_VAULT_URI
+    secret: 
+      name: kv-secret-cockpitgpt-dev
+      key: AZURE_KEY_VAULT_URI
+  - name: CLIENT_SECRET
+    secret: 
+      name: kv-secret-cockpitgpt-dev
+      key: CLIENT_SECRET
+  - name: TENANT_ID
+    secret: 
+      name: kv-secret-cockpitgpt-dev
+      key: TENANT_ID  
+  
+  topologySpreadConstraints:
+    enabled: false
+    maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+## scheduling section ends ##
