@@ -295,7 +295,7 @@ class SDVS:
     #         raise e
 
 
-    async def update_domain_values_schema(self, tables,action_ref,schema, logger,user_email) -> Dict:
+    async def update_domain_values_schema(self, tables,action_ref,types,schema, logger,user_email) -> Dict:
         """Post new terms to the glossary."""
         try:
             logger.debug({
@@ -310,7 +310,7 @@ class SDVS:
             
             response = await timed_request(
                 "POST", POST_KG_API_URL+f"/api/v1/db/{schema}/update-tables-columns",
-                payload={"tables":json.loads(tables),"action_ref":json.loads(action_ref)},
+                payload={"tables":json.loads(tables),"action_ref":json.loads(action_ref), "types_ref":types},
                 logger=logger
             )
             logger.debug({
@@ -442,10 +442,11 @@ class SDVS:
             # formatted_json = format_json(req_payload)
             tables = format_json(json_result)
             action_ref = format_json(action_ref)
+            types= type_ref.values()
 
             
 
-            res = await self.update_domain_values_schema(tables,action_ref, schema,logger,email)
+            res = await self.update_domain_values_schema(tables,action_ref,types, schema,logger,email)
             return res
             # #sync domain values for domain types
             # sql_query = """select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
