@@ -444,9 +444,10 @@ class SDVS:
             action_ref = format_json(action_ref)
             types= type_ref.values()
 
+
             
 
-            res = await self.update_domain_values_schema(tables,action_ref,types, schema,logger,email)
+            res = await self.update_domain_values_schema(tables,action_ref,list(types), schema,logger,email)
             return res
             # #sync domain values for domain types
             # sql_query = """select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
