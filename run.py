@@ -1,5 +1,5 @@
 import logging
-
+import os
 import uvicorn
 from app.routers import queries,sdvs
 from dotenv import load_dotenv
@@ -18,10 +18,16 @@ logging.getLogger("urllib3").setLevel(logging.ERROR)
 logging.getLogger("azure.storage.blob").setLevel(logging.ERROR)
 
 # APP
-app = FastAPI(
-    title="Cockpit-GenAI-Query", version="0.1.0", summary="Cockpit Restricted Query"
-)
-
+#Disable /docs in Production
+keyvault_env = os.getenv("KEYVAULT_ENV", "")
+if keyvault_env == "P-":
+        app = FastAPI(
+        title="Cockpit-GenAI-Query", version="0.1.0", summary="Cockpit Restricted Query",docs_url=None, redoc_url=None
+    )
+else:
+    app = FastAPI(
+        title="Cockpit-GenAI-Query", version="0.1.0", summary="Cockpit Restricted Query"
+    )
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
