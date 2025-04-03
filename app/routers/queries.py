@@ -62,15 +62,25 @@ async def execute_query(
         # Calculate total time taken and add to response
         total_time = time.time() - start_time
 
-        # Ensure response is a dictionary for consistent handling
-        if not isinstance(response, dict):
-            response = response.__dict__ if hasattr(response, "__dict__") else {}
-
-        if "time_taken" not in response:
-            response["time_taken"] = {}
-        response["time_taken"]["total_time_taken"] = round(total_time, 2)
-
+        # Log execution time
         logger.info(f"Query execution completed in {total_time:.2f} seconds")
+
+        # Create a new FinalResponse object with the time_taken field updated
+        if isinstance(response, dict):
+            # If response is already a dict, update it directly
+            if "time_taken" not in response:
+                response["time_taken"] = {}
+            response["time_taken"]["total_time_taken"] = round(total_time, 2)
+            # Convert back to FinalResponse model if needed
+            if not isinstance(response, FinalResponse):
+                response = FinalResponse(**response)
+        else:
+            # If response is a Pydantic model, create a new one with updated values
+            response_dict = response.dict() if hasattr(response, "dict") else {}
+            if "time_taken" not in response_dict:
+                response_dict["time_taken"] = {}
+            response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)
+            response = FinalResponse(**response_dict)
 
         return response
     except Exception as e:
@@ -83,7 +93,7 @@ async def execute_query(
             f"Pipeline execution failed, reason {e}. Traceback {full_traceback}"
         )
 
-        # Even for errors, calculate time taken
+        # Calculate time taken for error reporting
         total_time = time.time() - start_time
         logger.info(f"Query execution failed after {total_time:.2f} seconds")
 
@@ -93,6 +103,6 @@ async def execute_query(
                 "error": str(e),
                 "message": message,
                 "traceback": full_traceback,
-                "time_taken": {"total_time_taken": round(total_time, 2)},
+                "time_taken": round(total_time, 2),
             },
         )
