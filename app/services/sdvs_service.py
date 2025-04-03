@@ -329,6 +329,40 @@ class SDVS:
             logger.error(f"Error posting terms: {e}")
             raise e
 
+
+    async def get_schema(self,  logger) -> Dict:
+       
+        try:
+            logger.debug({
+                "before_data": {
+                    "service_name": constants.SDVS_GET,
+                    "action_type": "get_schema initiated",
+                    "received_input": ""
+                },
+                "after_data":{
+                }            
+            })
+            
+            response = await timed_request(
+                "GET", POST_KG_API_URL+f"/api/v1/db/schema", logger=logger
+            )
+            logger.debug({
+                "before_data": {
+                    "service_name": constants.SDVS_GET,
+                    "action_type": "get_schema initiated",
+                    "received_input": ""
+                },
+                "after_data":{
+                    "response": response
+                }            
+            })
+            return response
+        except Exception as e:
+            traceback.print_exc()
+            logger.error(f"Error getting schemas {e}")
+            raise e
+
+    
     async def sdvs_logic(self,bearer_token, email: str, logger) -> Dict:
         """Main service logic to handle the SDVS workflow."""
         try:            
@@ -345,110 +379,134 @@ class SDVS:
             #sync schema
             
             #sync domain values for domain types
-            schema="sem_glbl_fincl_cpgpt_cfg"
-            sql_query = """select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
-                           from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt.attributedomains;"""
-            domain_response = await self.fetch_sql_data_domain(sql_query, logger,email)
+            schemas=  await self.get_schema(logger)
+            print(schemas)
+            # schema="sem_glbl_fincl_cpgpt_cfg"
+            for schema in schemas.get('schemas'):
+                logger.info({
+                    "before_data": {
+                        "service_name": constants.SDVS_GET,
+                        "action_type": f"sdvs_logic initiated for Schema {schema} ",
+                        "received_input": email
+                    },
+                    "after_data":{
+                    }            
+                })
+           
+                sql_query = f"""select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
+                            from uc_dev_cgf_mdip_01.{schema}.attributedomains;"""
+           
+                domain_response = await self.fetch_sql_data_domain(sql_query, logger,email)
 
-            ref_table_query = """select TABLE_NM, COLUMN_NM, TYPE_NM as Type, TYPE_ACTION as Action
-                            from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg.attributedomaintypes;"""
-            ref_response= await self.fetch_sql_data(ref_table_query, logger,email)
+                ref_table_query = f"""select TABLE_NM, COLUMN_NM, TYPE_NM as Type, TYPE_ACTION as Action
+                                from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg_dev.attributedomaintypes;"""
+                ref_response= await self.fetch_sql_data(ref_table_query, logger,email)
 
-            schema_ref_query = """select * from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg.schemametadata;"""
-            response = await self.fetch_sql_data(schema_ref_query, logger,email)
-            # print(response)
-            data = response
-            type_ref={}
-            action_ref={}
-            domain_ref={}
+                schema_ref_query = f"""select * from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg_dev.schemametadata;"""
+                response = await self.fetch_sql_data(schema_ref_query, logger,email)
+                # print(response)
+                data = response
+                type_ref={}
+                action_ref={}
+                domain_ref={}
 
-            for item in ref_response:
-                type_ref[item[1]]=item[2]
-                action_ref[item[1]]=item[3]
-            
-
-            for item in domain_response:
-                if action_ref.get(item[2]):
-                    if domain_ref.get(item[2]):
-                        if item[4] not in domain_ref[item[2]]:
-                            domain_ref[item[2]].append(item[4])
-                    else:
-                        domain_ref[item[2]]=[item[4]]
-                    
-            # Function to convert 2D array to nested JSON
-            def convert_to_json(data,type_ref,action_ref):
-                result = []
-                table_dict = {}
-
-                for row in data:
-                    table_name, column_name, column_type, key_type, ref_table, ref_column, table_desc, column_desc = row
-                    domain_type=""
-                    if type_ref.get(column_name):
-                        domain_type = type_ref[column_name]
-                    action = ""
-                    if action_ref.get(column_name):
-                        action = action_ref[column_name]
-                    domain_values=[]
-                    if domain_ref.get(column_name):
-                        domain_values = domain_ref[column_name]
-                    # If table_name not in the result, add it as a new entry
-                    if table_name not in table_dict:
-                        table_dict[table_name] = {
-                            "table_name": table_name,
-                            "table_description": table_desc,
-                            "columns": []
-                        }
-                    
-                    # Add column information to the columns list under the respective table
-                    table_dict[table_name]["columns"].append({
-                        "column_name": column_name,
-                        "column_description": column_desc,
-                        "column_type": column_type,
-                        "domain_type":domain_type,
-                        "action_ref":action,
-                        "domain_values":domain_values
-                    })
+                for item in ref_response:
+                    type_ref[item[1]]=item[2]
+                    action_ref[item[1]]=item[3]
                 
-                # Convert table_dict values to list
-                result = list(table_dict.values())
-                return result
 
-            # Convert and print the result in JSON format
-            json_result = convert_to_json(data,type_ref,action_ref)
+                for item in domain_response:
+                    if action_ref.get(item[2]):
+                        if domain_ref.get(item[2]):
+                            if item[4] not in domain_ref[item[2]]:
+                                domain_ref[item[2]].append(item[4])
+                        else:
+                            domain_ref[item[2]]=[item[4]]
+                        
+                # Function to convert 2D array to nested JSON
+                def convert_to_json(data,type_ref,action_ref):
+                    result = []
+                    table_dict = {}
 
-            # Function to recursively replace None values with empty strings
-            def replace_none_with_empty_string(data):
-                if isinstance(data, dict):  # If the data is a dictionary
-                    for key, value in data.items():
-                        data[key] = replace_none_with_empty_string(value)
-                elif isinstance(data, list):  # If the data is a list
-                    for i in range(len(data)):
-                        data[i] = replace_none_with_empty_string(data[i])
-                elif data is None:  # If the data is None (null in JSON)
-                    return ""
-                return data
-            json_result = replace_none_with_empty_string(json_result)
+                    for row in data:
+                        table_name, column_name, column_type, key_type, ref_table, ref_column, table_desc, column_desc = row
+                        domain_type=""
+                        if type_ref.get(column_name):
+                            domain_type = type_ref[column_name]
+                        action = ""
+                        if action_ref.get(column_name):
+                            action = action_ref[column_name]
+                        domain_values=[]
+                        if domain_ref.get(column_name):
+                            domain_values = domain_ref[column_name]
+                        # If table_name not in the result, add it as a new entry
+                        if table_name not in table_dict:
+                            table_dict[table_name] = {
+                                "table_name": table_name,
+                                "table_description": table_desc,
+                                "columns": []
+                            }
+                        
+                        # Add column information to the columns list under the respective table
+                        table_dict[table_name]["columns"].append({
+                            "column_name": column_name,
+                            "column_description": column_desc,
+                            "column_type": column_type,
+                            "ref_table":ref_table,
+                            "ref_column":ref_column,
+                            "domain_type":domain_type,
+                            "action_ref":action,
+                            "domain_values":domain_values
+                        })
+                    
+                    # Convert table_dict values to list
+                    result = list(table_dict.values())
+                    return result
 
-            # json_output = json.dumps(json_result)
-            # print(json_output)
-            # req_payload={"tables":json_result,"action_ref":action_ref}
-            # Function to pretty print the JSON data
-            def format_json(json_data):
-                return json.dumps(json_data, indent=4, separators=(',', ': '))
-            
-            
+                # Convert and print the result in JSON format
+                json_result = convert_to_json(data,type_ref,action_ref)
 
-            # Format and print the JSON data
-            # formatted_json = format_json(req_payload)
-            tables = format_json(json_result)
-            action_ref = format_json(action_ref)
-            types= type_ref.values()
+                # Function to recursively replace None values with empty strings
+                def replace_none_with_empty_string(data):
+                    if isinstance(data, dict):  # If the data is a dictionary
+                        for key, value in data.items():
+                            data[key] = replace_none_with_empty_string(value)
+                    elif isinstance(data, list):  # If the data is a list
+                        for i in range(len(data)):
+                            data[i] = replace_none_with_empty_string(data[i])
+                    elif data is None:  # If the data is None (null in JSON)
+                        return ""
+                    return data
+                json_result = replace_none_with_empty_string(json_result)
+
+                # json_output = json.dumps(json_result)
+                # print(json_output)
+                # req_payload={"tables":json_result,"action_ref":action_ref}
+                # Function to pretty print the JSON data
+                def format_json(json_data):
+                    return json.dumps(json_data, indent=4, separators=(',', ': '))
+                
+                
+
+                # Format and print the JSON data
+                # formatted_json = format_json(req_payload)
+                tables = format_json(json_result)
+                action_ref = format_json(action_ref)
+                types= type_ref.values()
 
 
-            
+                
 
-            res = await self.update_domain_values_schema(tables,action_ref,list(types), schema,logger,email)
-            return res
+                res = await self.update_domain_values_schema(tables,action_ref,list(types), schema,logger,email)
+                logger.info({
+                    "before_data": {
+                        "service_name": constants.SDVS_GET,
+                        "action_type": f"sdvs_logic completed for Schema {schema} ",
+                        "received_input": email
+                    },
+                    "after_data":res
+                })
+            return 'Scuccess'
             # #sync domain values for domain types
             # sql_query = """select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
             #                from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt.attributedomains;"""
