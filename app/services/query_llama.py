@@ -193,8 +193,10 @@ class PepXLlama:
                 ) as response:
                     time_taken = time.time() - start_time
                     if response.status == 200:
-                        await self.log_and_format_response(response, prompt, time_taken)
-                        return await response.json()
+                        formatted_res = await self.log_and_format_response(
+                            response, prompt, time_taken
+                        )
+                        return formatted_res
                     else:
                         res = response.json()
                         self.logger.debug(f"Error in Llama invoke. Reason {res}")
