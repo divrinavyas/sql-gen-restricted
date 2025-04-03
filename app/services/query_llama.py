@@ -136,7 +136,6 @@ class PepXLlama:
             f"total_tokens: {total_tokens}, "
             f"latency_ms: {latency_ms}, "
             f"cost_usd: {round(cost_usd, 6)}, "
-            f"prompt: {p}"
         )
         # Create LLM metrics object - transaction_id will be added by the logger
         formatted_response = {"response": content, "prompt": p, "functions": []}
