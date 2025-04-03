@@ -61,9 +61,15 @@ async def execute_query(
 
         # Calculate total time taken and add to response
         total_time = time.time() - start_time
-        if response.time_taken is None:
-            response.time_taken = {}
-        response.time_taken["total_time_taken"] = round(total_time, 2)
+
+        # Ensure response is a dictionary for consistent handling
+        if not isinstance(response, dict):
+            response = response.__dict__ if hasattr(response, "__dict__") else {}
+
+        if "time_taken" not in response:
+            response["time_taken"] = {}
+        response["time_taken"]["total_time_taken"] = round(total_time, 2)
+
         logger.info(f"Query execution completed in {total_time:.2f} seconds")
 
         return response
