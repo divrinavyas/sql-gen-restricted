@@ -7,8 +7,8 @@ load_dotenv()
 
 
 # Context variables for request-scoped logging
-transaction_context = ContextVar("transaction_id", default=None)
-user_context = ContextVar("user_id", default=0)
+transaction_context = ContextVar("transaction_id", default="")
+user_context = ContextVar("user_id", default="")
 
 
 class ContextPreservingLogger:
@@ -18,7 +18,7 @@ class ContextPreservingLogger:
         self._logger = logger
 
     def _wrap_with_context(self, level: str, *args, **kwargs):
-        # Get request context
+        # Get request context with safe defaults
         try:
             transaction_id = transaction_context.get()
             user_id = user_context.get()
@@ -26,22 +26,27 @@ class ContextPreservingLogger:
             transaction_id = ""
             user_id = ""
 
-        if len(args) == 1:
-            message = args[0]
-        elif len(args) > 1:
-            try:
-                message = args[0] % args[1:] if len(args) > 1 else args[0]
-            except TypeError:
-                # Fallback to string formatting if % formatting fails
-                message = " ".join(str(arg) for arg in args)
+        # Format message from args
+        if len(args) > 0:
+            if len(args) == 1:
+                message = args[0]
+            else:
+                try:
+                    message = args[0] % args[1:] if len(args) > 1 else args[0]
+                except (TypeError, ValueError):
+                    message = " ".join(str(arg) for arg in args)
         else:
             message = ""
+
+        # Process structured logging data efficiently
+        extra_data = kwargs.pop("extra", {})
 
         # Create a new bound logger with all context
         contextual_logger = self._logger.bind(
             transaction_id=transaction_id,
             user_id=user_id,
-            team_id=kwargs.get("team_id", ""),
+            team_id=kwargs.pop("team_id", ""),
+            **extra_data,
         )
 
         # Get and call the appropriate logging method
@@ -102,6 +107,7 @@ class LoggerManager:
             enqueue=True,  # Thread-safe logging
             backtrace=True,
             diagnose=True,
+            catch=True,  # Catch errors within logging to prevent app crashes
         )
 
         # Add console handler
@@ -110,6 +116,7 @@ class LoggerManager:
             level=initial_level,
             format=my_format,
             enqueue=True,
+            catch=True,  # Catch errors within logging to prevent app crashes
         )
 
     def get_logger(self):
