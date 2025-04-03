@@ -567,12 +567,16 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
               f"   - The numerical result for the queried metric\n"
               f"4. Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context.\n"
               f"5. Ensure all numeric values are displayed in the correct unit, preserving original formatting (e.g., 1.5M, 2.3B).\n"
-              f"6. Use the following extracted terms and types, glossary, and assumptions to provide the response.\n"
-              f"7. Explicitly mention when using the provided glossary.\n"
-              f"8. Do not include any mention of unavailable or missing data.\n"
-              f"9. Use only the provided information as the foundation of your response.\n"
-              f"10. Use tables only when necessary for clear data presentation.\n"
-              f"11. Be concise and strictly follow the provided details.\n"
+              f"6. When SQL results contain multiple values or units:\n"
+              f"     - Display all values with their corresponding units\n"
+              f"     - Format as a clear table or list that shows each value-unit pair\n"
+              f"     - Do not combine or aggregate these values unless specifically requested\n"
+              f"7. Use the following extracted terms and types, glossary, and assumptions to provide the response.\n"
+              f"8. Explicitly mention when using the provided glossary.\n"
+              f"9. Do not include any mention of unavailable or missing data.\n"
+              f"10. Use only the provided information as the foundation of your response.\n"
+              f"11. Use tables only when necessary for clear data presentation.\n"
+              f"12. Be concise and strictly follow the provided details.\n"
             + additional_instructions
     )
 
