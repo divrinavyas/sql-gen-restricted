@@ -549,23 +549,26 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
               f"   - Ensure all numeric values are displayed in the correct unit.\n"
               f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
               f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
+              f"3. When SQL results contain multiple values or units:\n"
+              f"     - Display all values with their corresponding units\n"
+              f"     - Format as a clear table or list that shows each value-unit pair\n"
+              f"     - Do not combine or aggregate these values unless specifically requested\n"
+
             + f"{response_prefix if response_prefix else ''}"
-              f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
+              f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
               f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
               f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-              f"4. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+              f"5. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
               f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
               f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
-              f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-              f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-              f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-              f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-              f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-              f"10. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+              f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+              f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+              f"8. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+              f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+              f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+              f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
             + additional_instructions
-
     )
-
 
 def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
