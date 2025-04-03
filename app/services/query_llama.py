@@ -183,6 +183,7 @@ class PepXLlama:
             "frequency_penalty": 0,
             "tools_choice": "auto",
             "custom_prompt": prompt,
+            "raw_response": True,
         }
         try:
             self.logger.info("Invoking Llama model")
