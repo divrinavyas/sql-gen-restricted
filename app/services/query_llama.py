@@ -1,5 +1,6 @@
 import os
 import traceback
+import time
 from enum import Enum
 from typing import Dict, Any
 import aiohttp
@@ -12,6 +13,7 @@ from tenacity import (
 )
 from app.services import get_ssl_context
 from app.utils.keyvault_secrets import get_settings
+from app.utils.logger import transaction_context, user_context
 
 ENV_MODE = os.getenv("ENV_MODE")
 
@@ -31,6 +33,7 @@ class PepGenAPIVersion(Enum):
 class Models(Enum):
     LLAMA_INSTRUCT_3_1 = "llama-3.1-70b-instruct"
 
+
 def get_headers(bearer_token: str) -> Dict[str, str]:
     """
     Retrieves the headers required for making API requests.
@@ -41,12 +44,23 @@ def get_headers(bearer_token: str) -> Dict[str, str]:
         Dict[str, str]: Headers dictionary.
     """
     settings = get_settings()
+
+    # Get user_id and transaction_id from context variables
+    try:
+        user_id = user_context.get()
+        transaction_id = transaction_context.get()
+    except LookupError:
+        # Use default values if context variables are not set
+        user_id = settings.user_id
+        transaction_id = ""
+
     headers = {
         "Authorization": "Bearer " + bearer_token,
         "team_id": settings.team_id,
         "project_id": settings.project_id,
-        "user_id": settings.user_id,
-        "x-pepgenx-apikey": settings.pepgenx_api_key
+        "user_id": f"{user_id}_{transaction_id}",
+        # "transaction_id": f"{transaction_id}_{int(time.time() * 1000)}",
+        "x-pepgenx-apikey": settings.pepgenx_api_key,
     }
     return headers
 
@@ -62,6 +76,7 @@ def get_gateway() -> str:
     gateway = settings.restricted_pepgenx_hostname
     return gateway
 
+
 class PepXLlama:
     def __init__(
         self,
@@ -70,7 +85,7 @@ class PepXLlama:
         max_token: int = 500,
         temperature: float = 0,
         top_n: int = 1,
-        logger = None
+        logger=None,
     ):
         """
         Initializes the OpenAI class.
@@ -90,6 +105,44 @@ class PepXLlama:
         self.logger = logger
         self.logger.info("Llama initialized")
 
+    async def log_and_format_response(self, res, prmpt, latency_ms):
+        # Parse response
+        self.response_json = await res.json()
+        content = (
+            self.response_json.get("choices", [{}])[0]
+            .get("message", {})
+            .get("content", "")
+        )
+
+        # Format prompt for logging
+        p = " ".join(p["content"] for p in prmpt) if isinstance(prmpt, list) else prmpt
+
+        # Extract usage statistics
+        usage = self.response_json.get("usage", {})
+        prompt_tokens = usage.get("prompt_tokens", 0)
+        completion_tokens = usage.get("completion_tokens", 0)
+        total_tokens = usage.get("total_tokens", 0)
+
+        # Calculate cost (example rates - adjust based on your models)
+        cost_rates = {"llama-3.1": {"prompt": 0, "completion": 0}}
+        model_rates = cost_rates.get(self.model, {"prompt": 0, "completion": 0})
+        cost_usd = (prompt_tokens * model_rates["prompt"]) + (
+            completion_tokens * model_rates["completion"]
+        )
+        self.logger.info(
+            f"Pepgenx Resrtricted Request Metrics - "
+            f"prompt_tokens: {prompt_tokens}, "
+            f"completion_tokens: {completion_tokens}, "
+            f"total_tokens: {total_tokens}, "
+            f"latency_ms: {latency_ms}, "
+            f"cost_usd: {round(cost_usd, 6)}, "
+            f"prompt: {p}"
+        )
+        # Create LLM metrics object - transaction_id will be added by the logger
+        formatted_response = {"response": content, "prompt": p, "functions": []}
+
+        return formatted_response
+
     @retry(
         retry=retry_if_exception_type(ClientResponseError),
         stop=stop_after_attempt(retry_attempt),
@@ -108,40 +161,39 @@ class PepXLlama:
         Raises:
             ValueError: If the query format is invalid or no prompt is provided
         """
-        if self.model not in [
-            Models.LLAMA_INSTRUCT_3_1.value
-        ]:
-            raise ValueError(
-                "Model name is incorrect, you can choose either 'gpt-4'/'gpt-35-turbo'/'gpt-4o'"
-            )
+        if self.model not in [Models.LLAMA_INSTRUCT_3_1.value]:
+            raise ValueError("Model name is incorrect, you can choose only 'llama'")
         api_gateway_hostname = self.api_gateway_hostname
-        
+
         if "https://pepgenx" in api_gateway_hostname:
             ssl_context = get_ssl_context()
         elif "https://apim" in api_gateway_hostname:
             ssl_context = True
         else:
             ssl_context = None
-        
+
         headers = self.headers
         endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/metallama/generate-response"
         body = {
-            "generation_model":"llama-3.1-70b-instruct",
-            "max_tokens":3000,
-            "temperature":0,
-            "top_p":0.01,
-            "presence_penalty":0,
-            "frequency_penalty":0,
-            "tools_choice":"auto",
-            "custom_prompt":prompt,
-            }
+            "generation_model": "llama-3.1-70b-instruct",
+            "max_tokens": 3000,
+            "temperature": 0,
+            "top_p": 0.01,
+            "presence_penalty": 0,
+            "frequency_penalty": 0,
+            "tools_choice": "auto",
+            "custom_prompt": prompt,
+        }
         try:
             self.logger.info("Invoking Llama model")
+            start_time = time.time()
             async with aiohttp.ClientSession() as session:
                 async with session.post(
                     endpoint, headers=headers, json=body, ssl=ssl_context
                 ) as response:
+                    time_taken = time.time() - start_time
                     if response.status == 200:
+                        await self.log_and_format_response(response, prompt, time_taken)
                         return await response.json()
                     else:
                         res = response.json()
