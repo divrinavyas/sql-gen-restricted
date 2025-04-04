@@ -13,8 +13,10 @@ class UniversalDataAnalyzer:
         """
         Initialize the Universal Data Analyzer
         """
-    
-    async def analyze_data(self, auth_token, sql_outputs: List[Dict[str, Any]], query: str) -> Dict[str, Any]:
+
+    async def analyze_data(
+        self, auth_token, sql_outputs: List[Dict[str, Any]], query: str
+    ) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
         """
@@ -93,17 +95,21 @@ class UniversalDataAnalyzer:
                 max_token=1000,
                 temperature=0.7,
                 top_n=1,
-                logger=self.logger
+                logger=self.logger,
             )
             query_llama_time = time.time() - start_time
             start_time = time.time()
 
             # Call Llama to get both numeric values and suggested expression
+            self.logger.debug("**************")
+            self.logger.debug(f"LLM Math query: {query}")
+            self.logger.debug(f"LLM Math prompt: {prompt}")
             response = await llama.invoke(prompt)
             llm_math_pepgenx_call_time = time.time() - start_time
 
             # Ensure the response is a string
-            response_text = str(response.get('response', ''))
+            response_text = str(response.get("response", ""))
+            self.logger.debug(f"LLM Math response for query {query}: {response_text}")
 
             # Extract numeric_values_1, numeric_values_2, and key_set using more flexible regex
             numeric_values_1 = self._extract_values(response_text, "numeric_values_1")
@@ -112,24 +118,43 @@ class UniversalDataAnalyzer:
 
 
             # Extract the suggested expression from the response
-            suggested_expression_match = re.search(r'```expression\((.*?)\)```', response_text, re.DOTALL)
-            suggested_expression = ''
+            suggested_expression_match = re.search(
+                r"```expression\((.*?)\)```", response_text, re.DOTALL
+            )
+            suggested_expression = ""
             if suggested_expression_match:
                 suggested_expression = suggested_expression_match.group(1).strip()
+            else:
+                # Try with single backticks if triple backticks pattern doesn't match
+                single_ticks_match = re.search(
+                    r"`expression\((.*?)\)`", response_text, re.DOTALL
+                )
+                if single_ticks_match:
+                    suggested_expression = single_ticks_match.group(1).strip()
+
             # Prepare local dictionary for NumExpr
-            local_dict = {f'val_{i}': val for i, val in enumerate(numeric_values_1)}
-            local_dict.update({f'val2_{i}': val for i, val in enumerate(numeric_values_2)})
-            local_dict.update({
-                'np': np,
-                'values': np.array(numeric_values_1),
-                'values2': np.array(numeric_values_2),
-                'sum': np.sum(numeric_values_1),
-                'sum2': np.sum(numeric_values_2),
-                'max': np.max(numeric_values_1),
-                'max2': np.max(numeric_values_2),
-                'min': np.min(numeric_values_1),
-                'min2': np.min(numeric_values_2)
-            })
+            local_dict = {f"val_{i}": val for i, val in enumerate(numeric_values_1)}
+            local_dict.update(
+                {f"val2_{i}": val for i, val in enumerate(numeric_values_2)}
+            )
+
+            # Handle empty arrays safely by providing default values
+            np_array1 = np.array(numeric_values_1)
+            np_array2 = np.array(numeric_values_2)
+
+            local_dict.update(
+                {
+                    "np": np,
+                    "values": np_array1,
+                    "values2": np_array2,
+                    "sum": np.sum(np_array1) if len(np_array1) > 0 else 0,
+                    "sum2": np.sum(np_array2) if len(np_array2) > 0 else 0,
+                    "max": np.max(np_array1) if len(np_array1) > 0 else 0,
+                    "max2": np.max(np_array2) if len(np_array2) > 0 else 0,
+                    "min": np.min(np_array1) if len(np_array1) > 0 else 0,
+                    "min2": np.min(np_array2) if len(np_array2) > 0 else 0,
+                }
+            )
 
             # Handle tuple case by converting to a string
             if isinstance(suggested_expression, tuple):
@@ -139,11 +164,14 @@ class UniversalDataAnalyzer:
             suggested_expression = str(suggested_expression).strip()
 
             # Remove only the first '(' and the last ')' if they exist
-            if (suggested_expression.startswith("(") and suggested_expression.endswith(")") and 
-                suggested_expression.count("(") == 1 and suggested_expression.count(")") == 1 and
-                "," in suggested_expression):  # Only if it looks like a tuple
-                suggested_expression= suggested_expression[1:-1]
-
+            if (
+                suggested_expression.startswith("(")
+                and suggested_expression.endswith(")")
+                and suggested_expression.count("(") == 1
+                and suggested_expression.count(")") == 1
+                and "," in suggested_expression
+            ):  # Only if it looks like a tuple
+                suggested_expression = suggested_expression[1:-1]
 
             # Split expressions while handling spaces
             expressions = [expr.strip() for expr in suggested_expression.split(",")]
@@ -152,16 +180,46 @@ class UniversalDataAnalyzer:
             calculations = {}
             try:
                 results = []
-                for expr, key in zip(expressions, keys):  # Assuming 'keys' is a list of the corresponding keys for each expression
-                    expr = expr.strip()  # Remove whitespace
-                    result = ne.evaluate(expr, local_dict=local_dict)  # Safely evaluate
-                    results.append({"key": key, "result": float(result)})  # Convert result to float
+                # Only process expressions if there are matching keys and values and expressions are not empty
+                if expressions and keys and len(expressions) == len(keys):
+                    for expr, key in zip(expressions, keys):
+                        expr = expr.strip()  # Remove whitespace
+                        if expr:  # Only evaluate if the expression is not empty
+                            result = ne.evaluate(
+                                expr, local_dict=local_dict
+                            )  # Safely evaluate
+                            results.append(
+                                {"key": key, "result": float(result)}
+                            )  # Convert result to float
+                        else:
+                            self.logger.warning(
+                                f"Empty expression found for key: {key}"
+                            )
+                            results.append(
+                                {
+                                    "key": key,
+                                    "result": None,
+                                    "error": "Empty expression",
+                                }
+                            )
+                elif not expressions or all(not expr.strip() for expr in expressions):
+                    self.logger.warning("No valid expressions found to evaluate")
+                    calculations["custom_expression_error"] = (
+                        "No valid expressions found"
+                    )
 
                 calculations["custom_expression"] = results  # Store list of results
             except Exception as e:
+                self.logger.error(
+                    f"Error evaluating expression '{suggested_expression}': {str(e)}"
+                )
                 calculations["custom_expression_error"] = str(e)
 
-            self.logger.info(f"suggested_expression for query {query} is: {suggested_expression}")
+            self.logger.info(
+                f"suggested_expression for query {query} is: {suggested_expression}"
+            )
+
+            self.logger.debug("^^^^^^^^^^^^")
             # Combine the response with the evaluated calculations
             return {
                 "original_data": sql_outputs,
@@ -170,15 +228,19 @@ class UniversalDataAnalyzer:
                 "numeric_values_2": numeric_values_2,
                 "mathematical_analysis": {
                     "suggested_expression": suggested_expression,
-                    "calculations": calculations
+                    "calculations": calculations,
                 },
-                "interpretation": response.get('response', 'No detailed interpretation available.'),
+                "interpretation": response.get(
+                    "response", "No detailed interpretation available."
+                ),
                 "llama_initialization-time": query_llama_time,
-                "pepgenx_math_time": llm_math_pepgenx_call_time
+                "pepgenx_math_time": llm_math_pepgenx_call_time,
             }
 
         except Exception as e:
-            self.logger.debug(f"LLM Math service error - Pepgenx API error in analyze_data: {e}")
+            self.logger.debug(
+                f"LLM Math service error - Pepgenx API error in analyze_data: {e}"
+            )
             raise
 
     def _extract_values(self, text: str, key: str, is_numeric: bool = True) -> list:
@@ -186,13 +248,18 @@ class UniversalDataAnalyzer:
         Helper function to extract values for a given key from the response text.
         """
         # Flexible regex to match the key and its values
-        pattern = rf'\*\*{key}\*\*:\s*\(([^)]+)\)'
+        pattern = rf"\*\*{key}\*\*:\s*\(([^)]+)\)"
         match = re.search(pattern, text)
         if not match:
-            # Fallback to try matching with backticks
-            pattern = rf'```{key}\(([^)]+)\)```'
+            # Fallback to try matching with triple backticks
+            pattern = rf"```{key}\(([^)]+)\)```"
             match = re.search(pattern, text)
-        
+
+            # If still no match, try with single backticks
+            if not match:
+                pattern = rf"`{key}\(([^)]+)\)`"
+                match = re.search(pattern, text)
+
         if match:
             values_str = match.group(1).strip()
             if is_numeric:
