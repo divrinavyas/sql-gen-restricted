@@ -304,11 +304,11 @@ class SDVS:
                 }            
             })
             sql_query = """select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
-                           from uc_prod_cgf_mdip_01.sem_glbl_fincl_cpgpt.attributedomains;"""
+                           from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt.attributedomains;"""
             response_data = await self.fetch_sql_data_domain(sql_query, logger,email)
 
             ref_table_query = """select TABLE_NM, COLUMN_NM, TYPE_NM as Type, TYPE_ACTION as Action
-                            from uc_prod_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg.attributedomaintypes;"""
+                            from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg.attributedomaintypes;"""
             ref_table= await self.fetch_sql_data(ref_table_query, logger,email)
 
 

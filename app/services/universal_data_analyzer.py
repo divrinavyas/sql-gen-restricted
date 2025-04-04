@@ -66,11 +66,6 @@ class UniversalDataAnalyzer:
             ```expression(.*?)```
         - **Do not truncate the expression with ellipsis (`...`)**. Provide the **complete expression** even if it is long.
 
-        3. **Provide a detailed interpretation of numeric data and calculations**:
-        - Explain the derived mathematical operations.
-        - Highlight the significance of the calculation.
-        - Provide insights based on the computed values.
-
         **Example Queries:**
         - "What is the sum of these values?"
         - "Calculate the percentage difference between the first and last value."
@@ -81,7 +76,6 @@ class UniversalDataAnalyzer:
         - Numeric Values (Second Set): ```numeric_values_2(float_number3, float_number4, ...)```
         - Key Set (common for both Numeric Values): ```key_set(key1, key2, ...)```
         - Suggested Expression: ```expression(.*?)```
-        - Interpretation: (Explain the significance of the calculations)
 
         **Data:**
         {json.dumps(sql_outputs)}
@@ -144,8 +138,10 @@ class UniversalDataAnalyzer:
             suggested_expression = str(suggested_expression).strip()
 
             # Remove only the first '(' and the last ')' if they exist
-            if suggested_expression.startswith("(") and suggested_expression.endswith(")"):
-                suggested_expression = suggested_expression[1:-1]
+            if (suggested_expression.startswith("(") and suggested_expression.endswith(")") and 
+                suggested_expression.count("(") == 1 and suggested_expression.count(")") == 1 and
+                "," in suggested_expression):  # Only if it looks like a tuple
+                suggested_expression= suggested_expression[1:-1]
 
             # Split expressions while handling spaces
             expressions = [expr.strip() for expr in suggested_expression.split(",")]
