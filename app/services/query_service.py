@@ -58,7 +58,7 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
             )
             
             # Check if the response indicates an error
-            if 'error' in sql_response or ('code' in sql_response and sql_response['code'] != 200):
+            if ('error' in sql_response and sql_response['error'] is not None) or ('code' in sql_response and sql_response['code'] != 200):
                 raise Exception(f"SQL execution failed: {sql_response.get('error', 'Unknown error')}")
 
             response_data = sql_response.get('data', [])
