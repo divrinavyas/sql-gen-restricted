@@ -568,7 +568,6 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
             for query in queries:
                 sql_outputs_section += (
                     f"**Subquery**: {query['user_query']}\n"
-                    f"SQL Query Executed: {query['sql_query']}\n"
                     f"**Assumptions**: {query.get('assumptions', 'None')}\n"
                     f"**Response**: {json.dumps(query['response'], indent=4)}\n\n"
                 )
@@ -592,20 +591,6 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
             + (f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else '')
             + sql_outputs_section
             + f"{calculation_section if calculation_section else ''}"
-              f"**Critical Analysis Required**: \n"
-              f"1. Carefully compare the SQL Query Executed with the user's original query (`{payload.query}`).\n"
-              f"2. If they differ in ANY of these aspects, you MUST explicitly state this discrepancy:\n"
-              f"   - Different metric being queried (e.g., user asked for CTS but query was for Trade Spend)\n"
-              f"   - Different scope/coverage (e.g., user asked for Europe but query was for North America)\n"
-              f"   - Different time period (e.g., user asked for 2024 but query was for 2023)\n"
-              f"3. When discrepancies exist:\n"
-              f"   - Clearly state: 'NOTE: The executed query differs from the original request.'\n"
-              f"   - Specify exactly how they differ\n"
-              f"   - Present the answer as: 'The result for [ACTUAL QUERIED METRIC] is...'\n"
-              f"   - Do NOT present it as answering the original query\n"
-              f"4. When there is no discrepancies:"
-              f"    - Provide the answer directly without referencing SQL or providing the Analysis\n"
-              f"    - Do NOT mention that they match\n\n"              
               f"### Additional Instructions\n"
               f"1. Generate your response strictly in **Markdown format**.\n"
               f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
@@ -617,7 +602,6 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
               f"     - Display all values with their corresponding units\n"
               f"     - Format as a clear table or list that shows each value-unit pair\n"
               f"     - Do not combine or aggregate these values unless specifically requested\n"
-
             + f"{response_prefix if response_prefix else ''}"
               f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
               f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
