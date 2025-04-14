@@ -799,7 +799,7 @@ class SDVS:
                     "after_data":{
                     }            
                 })
-                res = await self.update_table_column_schema(tables,action_ref,list(types), schema,logger,email)
+                res = await self.update_domain_values_schema(tables,action_ref,list(types), schema,logger,email)
                 logger.info({
                     "before_data": {
                         "service_name": constants.SDVS_GET,
