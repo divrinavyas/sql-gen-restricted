@@ -336,12 +336,13 @@ class SDVS:
             logger.debug({
                 "before_data": {
                     "service_name": constants.SDVS_GET,
-                    "action_type": "post_terms initiated",
-                    "received_input": batch
+                    "action_type": "post_update_domain_values_schema initiated",
+                    "received_input": {"tables":tables,"action_ref":action_ref}
                 },
                 "after_data":{
                 }            
             })
+            
             response = await timed_request(
                 "POST", POST_KG_API_URL+f"/api/v1/db/{schema}/update-domain-values",
                 payload={"tables":json.loads(tables),"action_ref":json.loads(action_ref), "types_ref":types},
@@ -350,8 +351,8 @@ class SDVS:
             logger.debug({
                 "before_data": {
                     "service_name": constants.SDVS_GET,
-                    "action_type": "post_terms response",
-                    "received_input": batch
+                    "action_type": "post_update_domain_values_schema initiated",
+                    "received_input": {"tables":tables,"action_ref":action_ref}
                 },
                 "after_data":{
                     "response": response
@@ -370,144 +371,32 @@ class SDVS:
             logger.debug({
                 "before_data": {
                     "service_name": constants.SDVS_GET,
-                    "action_type": "update_terms initiated",
-                    "received_input": batch
+                    "action_type": "get_schema initiated",
+                    "received_input": ""
                 },
                 "after_data":{
                 }            
             })
-            response = await timed_request(
-                "POST", UPDATE_TERMS_API_URL, headers={"x-user-email": user_email},
-                payload=batch,
-                  logger=logger
-            )
-            logger.debug({
-                "before_data": {
-                    "service_name": constants.SDVS_GET,
-                    "action_type": "update_terms response",
-                    "received_input": batch
-                },
-                "after_data":{
-                    "response": response
-                }            
-            })
-            return response
-        except Exception as e:
-            logger.error(f"Error updating terms: {e}")
-            raise e
-        
-
-    async def update_terms_name(self, payload, logger,user_email) -> Dict:
-        """Update existing terms in the glossary."""
-        try:
-            logger.debug({
-                "before_data": {
-                    "service_name": constants.SDVS_GET,
-                    "action_type": "update_terms_name initiated",
-                    "received_input": payload
-                },
-                "after_data":{
-                }            
-            })
-            response = await timed_request(
-                "POST", UPDATE_TERMS_NAME_API_URL, headers={"x-user-email": user_email},
-                payload=payload,
-                  logger=logger
-            )
-            logger.debug({
-                "before_data": {
-                    "service_name": constants.SDVS_GET,
-                    "action_type": "update_terms_name response",
-                    "received_input": payload
-                },
-                "after_data":{
-                    "response": response
-                }            
-            })
-            return response
-        except Exception as e:
-            logger.error(f"Error updating terms: {e}")
-            raise e
-
-    async def delete_terms(self, glossary_id: str, logger,user_email) -> Dict:
-        """Delete terms from the glossary."""
-        try:
-            logger.debug({
-                "before_data": {
-                    "service_name": constants.SDVS_GET,
-                    "action_type": "delete_terms initiated",
-                    "received_input": glossary_id
-                },
-                "after_data":{
-                }            
-            })
-            response = await timed_request(
-                "DELETE", f"{DELETE_TERMS_API_URL}/{glossary_id}",
-                headers={"x-user-email": user_email},
-                  logger=logger
-            )
-            logger.debug({
-                "before_data": {
-                    "service_name": constants.SDVS_GET,
-                    "action_type": "delete_terms response",
-                    "received_input": glossary_id
-                },
-                "after_data":{
-                    "response": response
-                }            
-            })
-            return response
-        except Exception as e:
-            logger.error(f"Error deleting term {glossary_id}: {e}")
-            raise
-
-    def remove_duplicates_by_term(self, input_list: List[Dict], logger, action_type: str = 'A') -> List[Dict]:
-        try:
-            logger.debug({
-                "before_data": {
-                    "service_name": constants.SDVS_GET,
-                    "action_type": "remove_duplicates_by_term initiated",
-                    "received_input": f"input_list: {input_list}, action_type: {action_type}"
-                },
-                "after_data":{
-                }            
-            })
-            """Remove duplicate terms based on action type (Add, Update, Delete)."""
-            unique_terms = {}
-            for obj in input_list:
-                term = obj.get("term")
-                if action_type in ['U', 'D']:
-                    term = obj.get("glossary_document", {}).get("term")
-                if term:
-                    if term in unique_terms:
-                        if action_type == 'U':
-                            if len(obj.get("glossary_document", {}).get("businessType", [])) > \
-                                    len(unique_terms[term].get("glossary_document", {}).get("businessType", [])):
-                                unique_terms[term] = obj
-                        elif action_type == 'D':
-                            if len(obj.get("glossary_document", {}).get("businessType", [])) < \
-                                    len(unique_terms[term].get("glossary_document", {}).get("businessType", [])):
-                                unique_terms[term] = obj
-                        else:
-                            if len(obj.get("businessType", [])) > len(unique_terms[term].get("businessType", [])):
-                                unique_terms[term] = obj
-                    else:
-                        unique_terms[term] = obj
             
+            response = await timed_request(
+                "GET", POST_KG_API_URL+f"/api/v1/db/schema", logger=logger
+            )
             logger.debug({
                 "before_data": {
                     "service_name": constants.SDVS_GET,
-                    "action_type": "remove_duplicates_by_term response",
-                    "received_input": f"input_list: {input_list}, action_type: {action_type}"
+                    "action_type": "get_schema initiated",
+                    "received_input": ""
                 },
                 "after_data":{
-                    "response": list(unique_terms.values())
+                    "response": response
                 }            
             })
-            return list(unique_terms.values())
-        
+            return response
         except Exception as e:
+            traceback.print_exc()
+            logger.error(f"Error getting schemas {e}")
             raise e
+
 
     async def sdvs_logic(self,bearer_token, email: str, logger) -> Dict:
         """Main service logic to handle the SDVS workflow."""
