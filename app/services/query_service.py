@@ -39,7 +39,7 @@ async def start_warehouse():
 
 
 async def process_sql_query(query_object, user_id, conversation_id, logger):
-    """Process individual SQL queries concurrently."""
+    """Process individual SQL queries concurrently with error handling."""
     question = query_object.get("subquery")
     query_type = query_object.get("type")
     sql = query_object.get("sql")
@@ -48,46 +48,65 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
     calculation_queries = []
 
     if query_type == "sql" and sql:
-        sql_response = await timed_request(
-            method="POST",
-            url=SQL_EXEC_API_URL,
-            payload={"sql_query": sql, "conversation_id": conversation_id, "user_id": user_id},
-            headers = None,
-            logger = logger
-        )
-        response_data = sql_response.get('data', [])
+        try:
+            sql_response = await timed_request(
+                method="POST",
+                url=SQL_EXEC_API_URL,
+                payload={"sql_query": sql, "conversation_id": conversation_id, "user_id": user_id},
+                headers=None,
+                logger=logger
+            )
+            
+            # Check if the response indicates an error
+            if ('error' in sql_response and sql_response['error'] is not None) or ('code' in sql_response and sql_response['code'] != 200):
+                raise Exception(f"SQL execution failed: {sql_response.get('error', 'Unknown error')}")
 
-        if response_data:
-            first_entry = response_data[0]
-            
-            # Case: Each entry has multiple fields, and the last field is a numeric value
-            if isinstance(first_entry, list) and len(first_entry) > 1:
-                # Assume the last field is the numeric value
-                numeric_field_index = -1
-                
-                # Extract keys and numeric values
-                keys = [tuple(entry[:-1]) for entry in response_data]  # All fields except the last are keys
-                numeric_values = [entry[numeric_field_index] for entry in response_data]
-                
-                # Convert keys to strings if they are tuples (e.g., ("UKI", "UK") -> "UKI, UK")
-                keys = [", ".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
-                
-                processed_output = dict(zip(keys, numeric_values))
-            
-            # Case: Each entry is a single value (numeric or otherwise)
-            elif isinstance(first_entry, list) and len(first_entry) == 1:
-                processed_output = {"values": [entry[0] for entry in response_data]}
-            
-            # Handle any unexpected structure
-            else:
-                processed_output = {"raw_data": response_data}
+            response_data = sql_response.get('data', [])
 
-        sql_outputs.append({
-            "user_query": question,
-            "sql_query": sql,
-            "response": processed_output,  # Use processed_output instead of raw response_data
-            "assumptions": query_object.get("assumptions")
-        })
+            if response_data:
+                first_entry = response_data[0]
+                
+                # Case: Each entry has multiple fields, and the last field is a numeric value
+                if isinstance(first_entry, list) and len(first_entry) > 1:
+                    # Assume the last field is the numeric value
+                    numeric_field_index = -1
+                    
+                    # Extract keys and numeric values
+                    keys = [tuple(entry[:-1]) for entry in response_data]  # All fields except the last are keys
+                    numeric_values = [entry[numeric_field_index] for entry in response_data]
+                    
+                    # Convert keys to strings if they are tuples (e.g., ("UKI", "UK") -> "UKI, UK")
+                    keys = [", ".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
+                    
+                    processed_output = dict(zip(keys, numeric_values))
+                
+                # Case: Each entry is a single value (numeric or otherwise)
+                elif isinstance(first_entry, list) and len(first_entry) == 1:
+                    processed_output = {"values": [entry[0] for entry in response_data]}
+                
+                # Handle any unexpected structure
+                else:
+                    processed_output = {"raw_data": response_data}
+
+            sql_outputs.append({
+                "user_query": question,
+                "sql_query": sql,
+                "response": processed_output,
+                "assumptions": query_object.get("assumptions"),
+                "status": "success"
+            })
+            
+        except Exception as e:
+            logger.error(f"Failed to execute SQL query: {sql}. Error: {str(e)}")
+            sql_outputs.append({
+                "user_query": question,
+                "sql_query": sql,
+                "response": None,
+                "assumptions": query_object.get("assumptions"),
+                "status": "failed",
+                "error": str(e)
+            })
+            
     elif query_type == "calculation":
         calculation_queries.append(question)
 
@@ -199,6 +218,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
     sql_queries_groups = sql_response.get('response', [])
     tasks = []
 
+    # Process groups with needs_data_retrieval=True
     for group in sql_queries_groups:
         for query_obj in group:
             if query_obj.get("needs_data_retrieval", True):
@@ -210,25 +230,74 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
     if not tasks:
         return [], 0
 
-    try:
-        group_results = await asyncio.gather(*tasks, return_exceptions=True)
+    # We'll now gather results without raising exceptions immediately
+    group_results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # Process the results, handling any exceptions
+    processed_results = []
+    for result in group_results:
+        if isinstance(result, Exception):
+            logger.error(f"Error processing group: {result}")
+            traceback.print_exc()
+            # Create an empty result for failed groups to continue processing
+            processed_results.append(("", [], []))
+        else:
+            processed_results.append(result)
 
-        for result in group_results:
-            if isinstance(result, Exception):
-                raise result  # Trigger the exception handling block
+    # Process groups with needs_data_retrieval=False
+    for group in sql_queries_groups:
+        for query_obj in group:
+            if not query_obj.get("needs_data_retrieval", True):
+                try:
+                    # Extract the sub_master query
+                    sub_master_query = query_obj.get("sub_master", "")
+                    calculation_queries = [sub_master_query]  # Use the sub_master query as the calculation query
 
-    except Exception as e:
-        traceback.print_exc()
-        logger.error(f"Error processing groups: {e}")
-        for task in tasks:
-            task.cancel()
-        return [], 0
+                    # Prepare data for calculations
+                    data = {}
+                    for sub_master, sql_outputs, calculations_results in processed_results:
+                        if calculations_results:
+                            # Check if custom_expression exists in calculations_results
+                            if isinstance(calculations_results, list) and len(calculations_results) > 0:
+                                first_result = calculations_results[0]
+                                if "mathematical_analysis" in first_result and "calculations" in first_result["mathematical_analysis"]:
+                                    custom_expression = first_result["mathematical_analysis"]["calculations"].get("custom_expression", [])
+                                    if custom_expression:
+                                        # Store the value of custom_expression in data[sub_master]
+                                        data[sub_master] = custom_expression[0].get("result", 0)
+                                    else:
+                                        # If custom_expression is not found, assign 0
+                                        data[sub_master] = 0
+                                else:
+                                    # If mathematical_analysis or calculations is not found, assign 0
+                                    data[sub_master] = 0
+                            else:
+                                # If calculations_results is empty or invalid, use sql_outputs
+                                data[sub_master] = {sql['user_query']: sql['response'] for sql in sql_outputs if sql['status'] == 'success' and sql.get('response') is not None}
+                        else:
+                            # If calculations_results is empty, use sql_outputs
+                            data[sub_master] = {sql['user_query']: sql['response'] for sql in sql_outputs if sql['status'] == 'success' and sql.get('response') is not None}
+
+                    # If no calculations_results are available, use sql_outputs
+                    if not data:
+                        for sub_master, sql_outputs, _ in processed_results:
+                            data[sub_master] = {sql['user_query']: sql['response'] for sql in sql_outputs if sql['status'] == 'success' and sql.get('response') is not None}
+
+                    # Process calculations for this group
+                    if data:
+                        calculations_results = await process_calculations_for_group(auth_token, data, calculation_queries, logger)
+
+                    # Append the result to processed_results
+                    processed_results.append((sub_master_query, [], calculations_results))
+                except Exception as e:
+                    logger.error(f"Error processing calculation group: {e}")
+                    traceback.print_exc()
+                    processed_results.append((sub_master_query, [], []))
 
     sql_time_total = time.time() - start_time
-    logger.debug("Executed all groups successfully")
+    logger.debug("Completed processing all groups (with possible partial failures)")
 
-    return group_results, sql_time_total
-
+    return processed_results, sql_time_total
 
 async def process_group(query_obj, user_id, conversation_id, auth_token, logger):
     sql_queries = query_obj.get("sql_queries", [])
@@ -241,16 +310,22 @@ async def process_group(query_obj, user_id, conversation_id, auth_token, logger)
     if isinstance(sql_queries, dict):
         sql_queries = [sql_queries]
     
-    # Process SQL queries in parallel
+    # Process SQL queries in parallel with error handling
     sql_tasks = [
         process_sql_query(query_obj, user_id, conversation_id, logger)
         for query_obj in sql_queries
         if query_obj.get("type") == "sql"
     ]
-    sql_results = await asyncio.gather(*sql_tasks)
     
-    # Collect SQL outputs
-    for outputs, _ in sql_results:
+    # Gather results without raising exceptions immediately
+    sql_results = await asyncio.gather(*sql_tasks, return_exceptions=True)
+    
+    # Process the results, handling any exceptions
+    for result in sql_results:
+        if isinstance(result, Exception):
+            logger.error(f"Error processing SQL query: {result}")
+            continue
+        outputs, calcs = result
         sql_outputs.extend(outputs)
     
     # Collect calculation queries
@@ -261,11 +336,20 @@ async def process_group(query_obj, user_id, conversation_id, auth_token, logger)
     # Process calculations for this group
     calculations_results = []
     if calculation_queries:
-        data = {sql.get('user_query'): sql.get('response') for sql in sql_outputs}
-        calculations_results = await process_calculations_for_group(auth_token, data, calculation_queries, logger)
+        try:
+            data = {}
+            # Only include successful SQL outputs in the data
+            data = {sql.get('user_query'): sql.get('response') for sql in sql_outputs if sql.get('status') == 'success' and sql.get('response') is not None}
+                        # Only proceed if we have data to work with
+            if data:
+                calculations_results = await process_calculations_for_group(auth_token, data, calculation_queries, logger)
+            else:
+                logger.warning(f"Skipping calculations for group '{sub_master_query}' - no valid data available")
+        except Exception as e:
+            logger.error(f"Error processing calculations: {e}")
+            calculations_results = []
     
     return sub_master_query, sql_outputs, calculations_results
-
 
 async def process_calculations_for_group(auth_token, data, calculation_queries, logger):
     analyzer = UniversalDataAnalyzer(logger)
@@ -291,35 +375,68 @@ async def generate_summary_response(
 
     start_time = time.time()
     calculation_section = generate_calculation_section(calculations_results, logger)
-    response_prefix = generate_response_prefix(payload.query, backend_response.get('data').get("framed_question", ""))
+    response_prefix = generate_response_prefix(payload.query, backend_response.get('data', {}).get("framed_question", ""))
     # Create a formatted version of sql_outputs for the prompt
     formatted_sql_outputs = []
-    formatted_response_scaled = None
-    for sql in sql_outputs:
-        formatted_response = sql.get('response', {}).copy()
-        # Format numeric values in the response
-        if isinstance(formatted_response, dict):
+
+    for group in sql_outputs:
+        if not group.get("queries"):  # Skip groups with no queries
+            continue
+
+        formatted_queries = []
+        for query in group["queries"]:
+            # Safely get response with default empty dict if None
+            response = query.get('response')
+            if response is None:
+                response = {}
+            
+            # Create a copy if it's a dict/list, otherwise use as-is
+            try:
+                formatted_response = response.copy() if hasattr(response, 'copy') else response
+            except AttributeError:
+                formatted_response = response
+
             formatted_response_scaled = {}
-            for key, value in formatted_response.items():
-                if isinstance(value, list):
-                    formatted_response_scaled[key] = [
-                        format_large_number(item) if isinstance(item, (int, float)) else item for item in value
-                    ]
-                elif isinstance(value, (int, float)):
-                    formatted_response_scaled[key] = format_large_number(value)
-        elif isinstance(formatted_response, list):
-            formatted_response_scaled = []
-            for i, value in enumerate(formatted_response):
-                if isinstance(value, list):
-                    formatted_response_scaled[i] = [
-                        format_large_number(item) if isinstance(item, (int, float)) else item for item in value
-                    ]
-                elif isinstance(value, (int, float)):
-                    formatted_response_scaled[i] = format_large_number(value)
+
+            # Format numeric values in the response
+            if isinstance(formatted_response, dict):
+                for key, value in formatted_response.items():
+                    # New logic: Check if key is numeric (could be string representation of number)
+                    try:
+                        # Try to convert key to float
+                        num_key = float(key)
+                        # Format the numeric key
+                        formatted_key = format_large_number(num_key)
+                        # Handle the value
+                        if isinstance(value, (int, float)):
+                            formatted_response_scaled[formatted_key] = format_large_number(value)
+                        else:
+                            formatted_response_scaled[formatted_key] = value
+                    except (ValueError, TypeError):
+                        # Key is not numeric, use original key and handle value normally
+                        if isinstance(value, list):
+                            formatted_response_scaled[key] = [
+                                format_large_number(item) if isinstance(item, (int, float)) else item 
+                                for item in value
+                            ]
+                        elif isinstance(value, (int, float)):
+                            formatted_response_scaled[key] = format_large_number(value)
+                        else:
+                            formatted_response_scaled[key] = value
+            elif isinstance(formatted_response, list):
+                formatted_response_scaled = [
+                    format_large_number(item) if isinstance(item, (int, float)) else item 
+                    for item in formatted_response
+                ]
+
+            formatted_queries.append({
+                **query,
+                "response": formatted_response_scaled if formatted_response_scaled else formatted_response
+            })
 
         formatted_sql_outputs.append({
-            **sql,
-            "response": formatted_response_scaled if formatted_response_scaled else formatted_response
+            **group,
+            "queries": formatted_queries
         })
     prompt = create_summary_prompt(payload, backend_response, formatted_sql_outputs, calculation_section,
                                    response_prefix)
@@ -334,7 +451,7 @@ async def generate_summary_response(
     summary_response = await llama.invoke(prompt)
     summary_time = time.time() - start_time
 
-    if backend_response["data"].get("sort_on", False):
+    if backend_response.get("data", {}).get("sort_on", False):
         start_time = time.time()
         prompt = create_summary_sort_prompt(payload.query, summary_response.get("response", ""), str(backend_response["data"].get("sort_on")))
         llama = PepXLlama(
@@ -481,23 +598,25 @@ def create_summary_prompt(payload, backend_response, sql_outputs, calculation_se
               f"   - Ensure all numeric values are displayed in the correct unit.\n"
               f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
               f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
+              f"3. When SQL results contain multiple values or units:\n"
+              f"     - Display all values with their corresponding units\n"
+              f"     - Format as a clear table or list that shows each value-unit pair\n"
+              f"     - Do not combine or aggregate these values unless specifically requested\n"
             + f"{response_prefix if response_prefix else ''}"
-              f"3. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
+              f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
               f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
               f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-              f"4. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+              f"5. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
               f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
               f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
-              f"5. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-              f"6. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-              f"7. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-              f"8. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-              f"9. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-              f"10. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+              f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+              f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+              f"8. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+              f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+              f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+              f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
             + additional_instructions
-
     )
-
 
 def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
