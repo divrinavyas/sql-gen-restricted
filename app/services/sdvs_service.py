@@ -446,7 +446,7 @@ class SDVS:
                 domain_ref={}
 
                 for item in ref_response:
-                    type_ref[item[1]]=item[2]
+                    type_ref[item[0]+item[1]]=item[2]
                     action_ref[item[1]]=item[3]
                 
 
@@ -466,8 +466,8 @@ class SDVS:
                     for row in data:
                         table_name, column_name, column_type, key_type, ref_table, ref_column, table_desc, column_desc = row
                         domain_type=""
-                        if type_ref.get(column_name):
-                            domain_type = type_ref[column_name]
+                        if type_ref.get(table_name+column_name):
+                            domain_type = type_ref[table_name+column_name]
                         action = ""
                         if action_ref.get(column_name):
                             action = action_ref[column_name]
