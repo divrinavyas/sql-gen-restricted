@@ -65,25 +65,36 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
 
             if response_data:
                 first_entry = response_data[0]
-                
-                # Case: Each entry has multiple fields, and the last field is a numeric value
+
+                # Case: Each entry has multiple fields, and one of them is a numeric value
                 if isinstance(first_entry, list) and len(first_entry) > 1:
-                    # Assume the last field is the numeric value
-                    numeric_field_index = -1
-                    
-                    # Extract keys and numeric values
-                    keys = [tuple(entry[:-1]) for entry in response_data]  # All fields except the last are keys
-                    numeric_values = [entry[numeric_field_index] for entry in response_data]
-                    
-                    # Convert keys to strings if they are tuples (e.g., ("UKI", "UK") -> "UKI, UK")
-                    keys = [", ".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
-                    
-                    processed_output = dict(zip(keys, numeric_values))
-                
+                    # Detect the index of the numeric field (only one is numeric)
+                    for idx, value in enumerate(first_entry):
+                        if isinstance(value, float):
+                            numeric_field_index = idx
+                            break
+                        else:
+                            numeric_field_index = None  # fallback if no numeric field is found
+
+                    if numeric_field_index is not None:
+                        keys = [
+                            tuple(entry[:numeric_field_index] + entry[numeric_field_index+1:])
+                            for entry in response_data
+                        ]
+                        numeric_values = [entry[numeric_field_index] for entry in response_data]
+
+                        # Convert keys to strings (e.g., ("UKI", "UK") -> "UKI, UK")
+                        keys = ["_".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
+
+                        processed_output = dict(zip(keys, numeric_values))
+                    else:
+                        # No numeric value found, treat as raw
+                        processed_output = {"raw_data": response_data}
+
                 # Case: Each entry is a single value (numeric or otherwise)
                 elif isinstance(first_entry, list) and len(first_entry) == 1:
                     processed_output = {"values": [entry[0] for entry in response_data]}
-                
+
                 # Handle any unexpected structure
                 else:
                     processed_output = {"raw_data": response_data}
