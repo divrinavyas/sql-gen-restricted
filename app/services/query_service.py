@@ -84,7 +84,7 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
                         numeric_values = [entry[numeric_field_index] for entry in response_data]
 
                         # Convert keys to strings (e.g., ("UKI", "UK") -> "UKI, UK")
-                        keys = ["_".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
+                        keys = [" - ".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
 
                         processed_output = dict(zip(keys, numeric_values))
                     else:
