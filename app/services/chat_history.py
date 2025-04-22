@@ -43,13 +43,8 @@ class ChatHistory:
     def __init__(self):
         pass
 
-    async def persist_mongo():
-        pass
-
-    async def persist_redis():
-        pass
-
-    async def persist_chat_history(
+    async def persist_mongo(
+        self,
         userid: str,
         conversation_id: str,
         message_id: str,
@@ -63,7 +58,6 @@ class ChatHistory:
     ):
         logger.debug(f"Persist Chat History for {conversation_id}:{message_id}")
         mongo_db_provider = MongoDBDataProvider(logger)
-        # 1. Create Message for the given conversation
         msg = Message(
             user_id=userid,
             conversation_id=conversation_id,
@@ -78,7 +72,7 @@ class ChatHistory:
         )
 
         # Check if the conversationId exists already
-        response = await fetch(conversation_id=conversation_id, logger=logger)
+        response = await self.fetch(conversation_id=conversation_id, logger=logger)
 
         # ConversationId doesn't exist, create a new entry
         if response is None:
@@ -123,18 +117,19 @@ class ChatHistory:
                 update=update_operation,
             )
 
-    async def fetch(conversation_id: str, logger=None) -> Optional[ChatHistory]:
-        """Fetch chat history based on the given conversation ID.
+    async def persist_redis(self):
+        pass
 
-        :param logger: logger
-        :param conversation_id: The ID of the conversation to retrieve.
-        :type conversation_id: str
-        :return: The chat history if found, otherwise `None`.
-        :rtype: Optional[ChatHistory]
-        """
+    async def persist_chat_history(self):
+        # call both persist_mongo and persist_redis
+        pass
+
+    async def fetch(self, conversation_id: str, logger=None) -> Optional[ChatHistory]:
         mongo_db_provider = MongoDBDataProvider(logger)
         query_builder = QueryBuilder()
-        query = query_builder.add_condition("conversationId", "=", conversation_id).build()
+        query = query_builder.add_condition(
+            "conversationId", "=", conversation_id
+        ).build()
         projection = {"conversationId", "messages", "CorrectDashboards"}
         response = await mongo_db_provider.execute_query(
             collection_name=MongoCollections.CHAT_HISTORY_COLLECTION.value,
