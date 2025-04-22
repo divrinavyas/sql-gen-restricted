@@ -197,8 +197,11 @@ class PepXLlama:
                         )
                         return formatted_res
                     else:
-                        res = response.json()
-                        self.logger.debug(f"Error in Llama invoke. Reason {res}")
+                        # Properly await the json response
+                        res = await response.text()
+                        self.logger.error(
+                            f"Error in Llama invoke. Status: {response.status}, Reason: {res}"
+                        )
                         response.raise_for_status()
         except Exception as e:
             self.logger.error(f"Failed generating response. Reason: {e}")
