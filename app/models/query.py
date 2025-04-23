@@ -1,5 +1,6 @@
 from typing import List, Any, Optional, Union, Dict
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
 
 # Input payload for /process_query
 class QueryPayload(BaseModel):
@@ -7,6 +8,7 @@ class QueryPayload(BaseModel):
     chat_title: str
     conversation_id: str
     message_id: str
+    show_summary: bool = False
 
 
 class ErrorResponse(BaseModel):
@@ -22,16 +24,18 @@ class NotFoundResponse(BaseModel):
 class QAResponseData(BaseModel):
     message_id: str
     question: str
-    framed_question: Optional[str]
+    framed_question: Optional[str] = None
     intent: Optional[str] = None
-    glossary: Optional[List[dict]] = []
-    answer: Optional[str]
-    dashboards: Optional[List[dict]]
+    glossary: Optional[List[dict]] = Field(default_factory=list)
+    answer: Optional[str] = None
+    dashboards: Optional[List[dict]] = Field(default_factory=list)
     total_dashboards: int = 0
+
 
 class QAResponse(BaseModel):
     status: str
     data: QAResponseData
+
 
 class SQLExecData(BaseModel):
     data: List[List[int]]
@@ -44,16 +48,21 @@ class SummaryResponse(BaseModel):
 class SQLQueryResult(BaseModel):
     user_query: str
     sql_query: str
-    response: Dict
-    assumptions: Optional[Dict] = {}
+    response: Optional[Union[Dict, List, None]] = None  # Made more flexible
+    assumptions: Optional[Dict] = Field(default_factory=dict)
+    status: Optional[str] = None  # Added status field
+    error: Optional[str] = None  # Added error field
+
 
 class SQLOutput(BaseModel):
     sub_master: str
-    queries: List[SQLQueryResult]
-    
+    queries: List[SQLQueryResult] = Field(default_factory=list)
+
+
 class FinalResponse(BaseModel):
     backend_response: QAResponse
-    sql_outputs: Optional[List[SQLOutput]] = []
-    summary_response: Optional[Union[SummaryResponse, dict]] = {}
-    time_taken: Optional[dict] = {}
-
+    sql_outputs: Optional[List[SQLOutput]] = Field(default_factory=list)
+    summary_response: Optional[Union[SummaryResponse, dict]] = Field(
+        default_factory=dict
+    )
+    time_taken: Optional[dict] = Field(default_factory=dict)
