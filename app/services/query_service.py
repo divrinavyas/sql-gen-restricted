@@ -7,7 +7,7 @@ import traceback
 import aiohttp
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
-from app.services.query_llama import PepXLlama
+from app.services.query_llama import PepXLlama, Models
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.keyvault_secrets import get_settings
 
@@ -642,7 +642,7 @@ async def generate_summary_response(
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
         bearer_token=auth_token,
-        model="llama-3.1-70b-instruct",
+        model=Models.LLAMA_INSTRUCT_3_3,
         max_token=500,
         temperature=0.7,
         top_n=1,
@@ -661,7 +661,7 @@ async def generate_summary_response(
         )
         llama = PepXLlama(
             bearer_token=auth_token,
-            model="llama-3.1-70b-instruct",
+            model=Models.LLAMA_INSTRUCT_3_3,
             max_token=500,
             temperature=0.7,
             top_n=1,

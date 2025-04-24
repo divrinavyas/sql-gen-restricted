@@ -3,7 +3,7 @@ import re
 import time
 import numexpr as ne
 import numpy as np
-from app.services.query_llama import PepXLlama
+from app.services.query_llama import PepXLlama, Models
 from typing import Any, Dict, List
 
 
@@ -91,7 +91,7 @@ class UniversalDataAnalyzer:
         try:
             llama = PepXLlama(
                 bearer_token=auth_token,
-                model="llama-3.1-70b-instruct",
+                model=Models.LLAMA_INSTRUCT_3_3,
                 max_token=1000,
                 temperature=0.7,
                 top_n=1,
