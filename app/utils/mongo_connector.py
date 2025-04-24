@@ -1,16 +1,16 @@
+import asyncio
+import logging
+import threading
 import time
 import traceback
 from enum import Enum
-import logging
+from typing import List
+
+from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ASCENDING, DESCENDING
-from pymongo.errors import (
-    ConnectionFailure,
-    ServerSelectionTimeoutError,
-)
-from fastapi import HTTPException
-import asyncio
-import threading
+from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
+
 from app.utils.keyvault_secrets import get_settings
 
 logging.getLogger("pymongo").setLevel(logging.WARNING)
@@ -30,7 +30,7 @@ async def is_connected(client):
         return False
 
 
-class MongoDBDataProvider:
+class MongoAdapter:
     _instance = None
     _client = None
     _sync_lock = threading.Lock()  # For synchronous singleton creation
@@ -39,7 +39,7 @@ class MongoDBDataProvider:
     def __new__(cls, *args, **kwargs):
         with cls._sync_lock:  # Use sync lock for thread-safe instance creation
             if not cls._instance:
-                cls._instance = super(MongoDBDataProvider, cls).__new__(cls)
+                cls._instance = super(MongoAdapter, cls).__new__(cls)
         return cls._instance
 
     def __init__(self, logger, **kwargs):
@@ -48,13 +48,13 @@ class MongoDBDataProvider:
         """
         self.logger = logger  # Assigning logger to the instance
 
-        if not MongoDBDataProvider._client:  # Double-checked locking
+        if not MongoAdapter._client:  # Double-checked locking
             start_time = time.time()
             self.logger.info(f"Initializing new MongoDB connection at {start_time}...")
             secrets = get_settings()
             self.database_name = secrets.mongo_db_name
             self.connection_string = secrets.mongo_connection_string
-            MongoDBDataProvider._client = AsyncIOMotorClient(
+            MongoAdapter._client = AsyncIOMotorClient(
                 self.connection_string,
                 maxPoolSize=kwargs.get("max_pool_size", 100),
                 minPoolSize=kwargs.get("min_pool_size", 1),
@@ -71,15 +71,15 @@ class MongoDBDataProvider:
             self.logger.info(
                 f"MongoDB connection established successfully in {time_taken:.2f} seconds."
             )
-        self.client = MongoDBDataProvider._client
+        self.client = MongoAdapter._client
         self.db = self.client[self.database_name]
 
     async def close_connection(self):
         """Properly closes the MongoDB client connection."""
         try:
-            if MongoDBDataProvider._client:
-                MongoDBDataProvider._client.close()
-                MongoDBDataProvider._client = None
+            if MongoAdapter._client:
+                MongoAdapter._client.close()
+                MongoAdapter._client = None
                 self.logger.info("MongoDB connection closed.")
         except Exception as e:
             self.logger.error(f"Error closing MongoDB connection: {e}")
@@ -131,7 +131,7 @@ class MongoDBDataProvider:
         sort=None,
         limit=None,
         skip=None,
-    ):
+    ) -> List:
         """Execute a query on MongoDB."""
         try:
             collection = self.db[collection_name]
@@ -145,7 +145,7 @@ class MongoDBDataProvider:
                         "Event loop is closed. Creating a new connection."
                     )
                     # Reinitialize the client if the event loop is closed
-                    MongoDBDataProvider._client = None
+                    MongoAdapter._client = None
                     self.__init__(self.logger)
                     collection = self.db[collection_name]
                     cursor = self._get_cursor(

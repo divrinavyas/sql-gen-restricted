@@ -1,30 +1,32 @@
 import json
 import uuid
 from datetime import datetime
-from typing import List, Dict, Optional
+from typing import Dict, List, Optional
+
 import redis.asyncio as redis
 from redis import RedisError
+
+from app.models.chat_history import RedisMessage
 from app.utils.keyvault_secrets import get_settings
 
+# class Message:
+#     def __init__(self, role: str, content: str):
+#         """
+#         Represents a single message in a conversation.
 
-class Message:
-    def __init__(self, role: str, content: str):
-        """
-        Represents a single message in a conversation.
+#         Args:
+#             role (str): The role of the message sender (e.g., "assistant", "user")
+#             content (str): The content of the message
+#         """
+#         self.role = role
+#         self.content = content
 
-        Args:
-            role (str): The role of the message sender (e.g., "assistant", "user")
-            content (str): The content of the message
-        """
-        self.role = role
-        self.content = content
-
-    def to_dict(self) -> Dict[str, str]:
-        """Convert message to dictionary format."""
-        return {"role": self.role, "content": self.content}
+#     def to_dict(self) -> Dict[str, str]:
+#         """Convert message to dictionary format."""
+#         return {"role": self.role, "content": self.content}
 
 
-class ConversationHistoryManager:
+class RedisAdaptor:
     def __init__(self, logger):
         setting = get_settings()
         access_key = setting.redis_access_key
@@ -38,7 +40,7 @@ class ConversationHistoryManager:
             redis_url,
             decode_responses=True,
             socket_timeout=500,
-            socket_connect_timeout=500
+            socket_connect_timeout=500,
         )
         self.max_history_length = max_history
         self.history_expiry = history_expiry
@@ -54,9 +56,9 @@ class ConversationHistoryManager:
             return False
 
     async def create_conversation(
-            self,
-            initial_messages: Optional[List[Dict[str, str]]] = None,
-            conversation_id: Optional[str] = None,
+        self,
+        initial_messages: Optional[List[Dict[str, str]]] = None,
+        conversation_id: Optional[str] = None,
     ) -> str:
         """
         Create a new conversation with optional initial messages.
@@ -88,8 +90,7 @@ class ConversationHistoryManager:
                 # Store messages and set expiry in a pipeline
                 async with self.redis_conn.pipeline() as pipe:
                     await pipe.rpush(
-                        key,
-                        *[json.dumps(msg) for msg in timestamped_messages]
+                        key, *[json.dumps(msg) for msg in timestamped_messages]
                     )
                     await pipe.expire(key, self.history_expiry)
                     await pipe.execute()
@@ -99,7 +100,9 @@ class ConversationHistoryManager:
         except RedisError as e:
             raise RedisError(f"Failed to create conversation: {str(e)}")
 
-    async def add_message(self, conversation_id: str, message_id: str, message: Dict[str, str]) -> None:
+    async def add_message(
+        self, conversation_id: str, message_id: str, message: Dict[str, str]
+    ) -> None:
         """
         Add a message to an existing conversation.
 
@@ -131,7 +134,7 @@ class ConversationHistoryManager:
             raise RedisError(f"Failed to add message: {str(e)}")
 
     async def get_conversation_history(
-            self, conversation_id: str, limit: Optional[int] = None
+        self, conversation_id: str, limit: Optional[int] = None
     ) -> List[Dict[str, str]]:
         """
         Retrieve conversation history.
@@ -157,8 +160,8 @@ class ConversationHistoryManager:
             raise RedisError(f"Failed to get conversation history: {str(e)}")
 
     async def get_conversation_message_objects(
-            self, conversation_id: str
-    ) -> List[Message]:
+        self, conversation_id: str
+    ) -> List[RedisMessage]:
         """
         Retrieve conversation messages formatted as Message objects.
 
@@ -170,7 +173,14 @@ class ConversationHistoryManager:
         """
         try:
             messages = await self.get_conversation_history(conversation_id)
-            return [Message(msg["role"], msg["content"]).__dict__ for msg in messages] if messages else []
+            return (
+                [
+                    RedisMessage(role=msg["role"], content=msg["content"]).__dict__
+                    for msg in messages
+                ]
+                if messages
+                else []
+            )
 
         except RedisError as e:
             raise RedisError(f"Failed to get message objects: {str(e)}")

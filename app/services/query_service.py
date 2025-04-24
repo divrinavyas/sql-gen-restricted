@@ -3,10 +3,13 @@ import json
 import string
 import time
 import traceback
+from enum import Enum
 
 import aiohttp
+
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
+from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.keyvault_secrets import get_settings
@@ -150,6 +153,25 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
     backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
 
     try:
+        # chat history integration
+        chat_history = ChatHistoryManager(
+            userid=user_email,
+            conversation_id=payload.conversation_id,
+            chat_title=payload.chat_title,
+            logger=logger,
+        )
+
+        # persist user message
+        persist_response = await chat_history.persist(
+            role="user",
+            message_id=payload.message_id,
+            content=payload.query,
+            terms=[],
+            intent="",
+            dashboards=[],
+        )
+        logger.debug(f"persist_response: {persist_response}")
+
         backend_response, backend_time = await fetch_backend_response(payload, backend_headers, logger)
         logger.debug(f"execute_query_logic - backend_response is: {backend_response}")
 
@@ -166,6 +188,17 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 "summary_api_time": 0,
                 "summary_sort_api_time": 0
             })
+
+            # persist assistant message
+            persist_response = await chat_history.persist(
+                role="assistant",
+                message_id=payload.message_id,
+                content=backend_response.get("data").get("answer"), # TODO: CONFIRM THIS
+                terms=backend_response.get("data").get("terms"),
+                intent=backend_response.get("data").get("intent"),
+                dashboards=backend_response.get("data").get("dashboards"),
+            )
+
             return build_response(backend_response, [], {}, exec_time)
         
         # Collect all sql_outputs and calculations_results from the groups
@@ -181,7 +214,7 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
                 "sub_master": sub_master_query,
                 "calculation_result": group_calculations_results
             })
-            
+
         summary_response, summary_time, summary_sort_time = await generate_summary_response(
             payload, auth_token, backend_response, sql_outputs, calculations_results, logger
         )
@@ -194,6 +227,24 @@ async def execute_query_logic(payload: QueryPayload, auth_token: str, user_email
             "summary_api_time": summary_time,
             "summary_sort_api_time": summary_sort_time
         })
+
+        ai_response = f"""
+        backend_answer: {backend_response.get("data").get("answer")}
+        
+        summary_response: {summary_response.get("response")}
+        """
+
+        # persist assistant message
+        persist_response = await chat_history.persist(
+            role="assistant",
+            message_id=payload.message_id,
+            content=ai_response, 
+            terms=backend_response.get("data").get("terms"),
+            intent=backend_response.get("data").get("intent"),
+            dashboards=backend_response.get("data").get("dashboards"),
+        )
+        logger.debug(f"persist_response: {persist_response}")
+
         return build_response(backend_response, sql_outputs, summary_response, exec_time)
     except Exception:
         raise
