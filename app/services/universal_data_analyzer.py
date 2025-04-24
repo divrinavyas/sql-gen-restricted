@@ -91,7 +91,7 @@ class UniversalDataAnalyzer:
         try:
             llama = PepXLlama(
                 bearer_token=auth_token,
-                model=Models.LLAMA_INSTRUCT_3_3,
+                model=Models.LLAMA_INSTRUCT_3_3.value,
                 max_token=1000,
                 temperature=0.7,
                 top_n=1,

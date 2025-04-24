@@ -173,7 +173,7 @@ class PepXLlama:
         headers = self.headers
         endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/metallama/generate-response"
         body = {
-            "generation_model": Models.LLAMA_INSTRUCT_3_3,
+            "generation_model": Models.LLAMA_INSTRUCT_3_3.value,
             "max_tokens": 3000,
             "temperature": 0,
             "top_p": 0.01,
