@@ -642,7 +642,7 @@ async def generate_summary_response(
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
         bearer_token=auth_token,
-        model="llama-3.1-70b-instruct",
+        model="llama-3.3-70b-instruct",
         max_token=500,
         temperature=0.7,
         top_n=1,
@@ -661,7 +661,7 @@ async def generate_summary_response(
         )
         llama = PepXLlama(
             bearer_token=auth_token,
-            model="llama-3.1-70b-instruct",
+            model="llama-3.3-70b-instruct",
             max_token=500,
             temperature=0.7,
             top_n=1,

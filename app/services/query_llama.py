@@ -31,7 +31,7 @@ class PepGenAPIVersion(Enum):
 
 
 class Models(Enum):
-    LLAMA_INSTRUCT_3_1 = "llama-3.1-70b-instruct"
+    LLAMA_INSTRUCT_3_3 = "llama-3.3-70b-instruct"
 
 
 def get_headers(bearer_token: str) -> Dict[str, str]:
@@ -124,7 +124,7 @@ class PepXLlama:
         total_tokens = usage.get("total_tokens", 0)
 
         # Calculate cost (example rates - adjust based on your models)
-        cost_rates = {"llama-3.1": {"prompt": 0, "completion": 0}}
+        cost_rates = {"llama-3.3": {"prompt": 0, "completion": 0}}
         model_rates = cost_rates.get(self.model, {"prompt": 0, "completion": 0})
         cost_usd = (prompt_tokens * model_rates["prompt"]) + (
             completion_tokens * model_rates["completion"]
@@ -160,7 +160,7 @@ class PepXLlama:
         Raises:
             ValueError: If the query format is invalid or no prompt is provided
         """
-        if self.model not in [Models.LLAMA_INSTRUCT_3_1.value]:
+        if self.model not in [Models.LLAMA_INSTRUCT_3_3.value]:
             raise ValueError("Model name is incorrect, you can choose only 'llama'")
         api_gateway_hostname = self.api_gateway_hostname
 
@@ -174,7 +174,7 @@ class PepXLlama:
         headers = self.headers
         endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/metallama/generate-response"
         body = {
-            "generation_model": "llama-3.1-70b-instruct",
+            "generation_model": "llama-3.3-70b-instruct",
             "max_tokens": 3000,
             "temperature": 0,
             "top_p": 0.01,
