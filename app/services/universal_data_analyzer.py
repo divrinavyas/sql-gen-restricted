@@ -131,6 +131,14 @@ class UniversalDataAnalyzer:
                 )
                 if single_ticks_match:
                     suggested_expression = single_ticks_match.group(1).strip()
+                else:
+                    # Generic expression pattern to match variety and frequency of ` and *
+                    generic_match = re.search(
+                        r"[`*]{0,3}expression[`*]{0,3}\s*:?\s*\((.*?)\)[`*\n]{1,3}", response_text, re.DOTALL
+                    )
+                    if generic_match:
+                        suggested_expression = generic_match.group(1).strip()
+						
 
             # Prepare local dictionary for NumExpr
             local_dict = {f"val_{i}": val for i, val in enumerate(numeric_values_1)}
@@ -259,6 +267,10 @@ class UniversalDataAnalyzer:
             if not match:
                 pattern = rf"`{key}\(([^)]+)\)`"
                 match = re.search(pattern, text)
+                if not match:
+                    # Try with a generic pattern to match variety and frequency of ` and *
+                    pattern = rf"[`*]{0,3}{key}[`*]{0,3}\s*:?\s*\(([^)]+)\)[`*\n]{1,3}"
+                    match = re.search(pattern, text)
 
         if match:
             values_str = match.group(1).strip()
