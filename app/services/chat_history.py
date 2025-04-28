@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import List, Optional
+from typing import List, Optional, Union
 
 from app.models.chat_history import (MongoDBChatHistory, MongoDBMessage,
                                      PersistResponse, RedisMessage)
@@ -103,7 +103,7 @@ class ChatHistoryManager:
         self,
         role: str,
         message_id: str,
-        content: str,
+        content: Union[str, dict[str, str]],
         terms: Optional[List[str]],
         intent: Optional[str],
         dashboards: Optional[List[dict]],
