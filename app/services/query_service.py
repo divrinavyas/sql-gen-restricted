@@ -793,6 +793,8 @@ def generate_calculation_section(calculations_results, logger):
     # Combine all formatted results into a single string
     return (
         "Additionally, use this calculation value provided based on the SQL outputs:\n\n"
+        " - **Important**: If a calculation section is provided with results, include ALL fields/values mentioned in the calculation section in your response.\n\n "
+
         + "\n\n".join(formatted_results)
         + "\n\n"
     )

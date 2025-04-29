@@ -33,25 +33,32 @@ class UniversalDataAnalyzer:
         ---
 
         **Part 1: Extract Numeric Values**
-        - Identify all **unique keys** that appear in **at least one** of the two objects in `sql_outputs`.
-        - If both objects contain **exactly the same single key**, extract values without adding zero-padding.
+        - Each `sql_outputs` object has a single top-level key (e.g., a question), and its value is a nested dictionary containing key-value pairs.
+        - **ONLY consider the keys inside the nested dictionaries**, not the top-level question strings.
+        - Identify all **unique keys** that appear in at least one of the two nested dictionaries.
+        - If both nested dictionaries contain **exactly the same single key**, extract values directly, without aligning or adding zero-padding.
         - Otherwise, align by the full set of unique keys:
-        - For each unique key, extract the value from both objects.
-        - If a key is **missing in one object**, assign its value as `0` in that object.
-        - Only consider **exact key matches**. For example, `"ABC 1"` and `"ABC 2"` are **distinct**.
-        - **Exclude keys** only if they are **missing in both** objects.
+            - For each unique key, extract the value from both nested dictionaries.
+            - If a key is **missing in one dictionary**, assign its value as `0` in that object.
+            - Only consider **exact key matches** (e.g., "ABC 1" and "ABC 2" are distinct).
+            - **Ignore any key if it is missing from both objects.**
 
         ---
 
         **Part 2: Generate Expression**
         - Based on the `query`, generate a **mathematical expression** using:
-        - `val_0, val_1, ...` for `numeric_values1`
-        - `val2_0, val2_1, ...` for `numeric_values2`
+            - `val_0, val_1, ...` for `numeric_values1`
+            - `val2_0, val2_1, ...` for `numeric_values2`
+        - Use these specific rules for interpreting comparison queries:
+            - For queries with "difference" or "vs." or "compared to" without any mention of percentages: Use ABSOLUTE difference `val_0 - val2_0`
+            - For queries with "percentage difference", "percent difference", "growth", "variance", or "change rate": Use PERCENTAGE formula `((val_0 - val2_0) / val2_0) * 100`
+            - For queries asking for "ratio" or "proportion": Use simple division `val_0 / val2_0`
         - If subtraction or division is needed, the first set (`val_`) is always the **minuend/dividend**.
 
         **Valid Expression Examples:**
-        - `((val_0 - val2_0) / val2_0) * 100`  ← for percentage difference  
-        - `val_0 - val2_0`                     ← for direct difference
+        - `val_0 - val2_0,val_1 - val2_1,..`                     ← for direct/absolute difference
+        - `((val_0 - val2_0) / val2_0) * 100, ((val_1 - val2_1) / val2_1) * 100, ...`  ← for percentage difference/growth/variance
+        - `val_0 / val2_0, val_1 / val2_1, ...`                     ← for ratio
 
         - Avoid using `val2_ - val_` in percentage formulas.
         - Always multiply by 100 explicitly for percentage values.
@@ -62,7 +69,7 @@ class UniversalDataAnalyzer:
 
         **Required Output Format:**
         You must respond with a valid JSON object containing exactly these four keys:
-        1. "common_keys": array of all unique keys used for alignment
+        1. "common_keys": array of all unique keys used for alignment (from the nested dictionaries only)
         2. "numeric_values1": array of values from the first object, aligned by key order
         3. "numeric_values2": array of values from the second object, using the same key order (use 0 for missing keys)
         4. "suggested_expression": array of string containing the NumExpr-compatible expression for every row
