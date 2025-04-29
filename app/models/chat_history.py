@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Union
 
 from pydantic import BaseModel
 
@@ -19,7 +19,7 @@ class DashboardContent(BaseModel):
 class MongoDBMessage(BaseModel):
     message_id: str
     role: str
-    content: str
+    content: Union[str, dict[str, str]]
     terms: Optional[List[str]]
     intent: str
     dashboards: Optional[List[DashboardContent]]

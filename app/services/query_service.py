@@ -305,12 +305,10 @@ async def execute_query_logic(
             }
         )
 
-        ai_response = f"""
-        backend_answer: {backend_response.get("data").get("answer")}
-        
-        summary_response: {summary_response.get("response")}
-        """
-
+        ai_response = {
+            "backend_answer": backend_response.get("data").get("answer"),
+            "summary_response": summary_response.get("response"),
+        }
         # persist assistant message
         persist_response = await chat_history.persist(
             role="assistant",
