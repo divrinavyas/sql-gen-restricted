@@ -13,6 +13,11 @@ class UniversalDataAnalyzer:
         """
         Initialize the Universal Data Analyzer
         """
+    
+    def clean_json_response(self, response):
+        cleaned = re.sub(r'```(?:json)?\s*|\s*```', '', response)
+        cleaned = cleaned.strip()
+        return json.loads(cleaned)
 
     async def analyze_data(
         self, auth_token, sql_outputs: List[Dict[str, Any]], query: str
@@ -111,7 +116,7 @@ class UniversalDataAnalyzer:
             self.logger.debug(f"LLM Math response for query {query}: {response_text}")
 
             # Extract numeric_values_1, numeric_values_2, key_set and suggested expresison from response
-            response_dict = json.loads(response_text)
+            response_dict = self.clean_json_response(response_text)
             numeric_values_1 = response_dict.get("numeric_values1", [])
             numeric_values_2 = response_dict.get("numeric_values2", [])
             keys = response_dict.get("common_keys", [])
