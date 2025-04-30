@@ -12,7 +12,7 @@ settings = get_settings()
 
 MAX_RETRIES = 5  # Max number of retries
 RETRY_DELAY = 10  # Initial delay in seconds before retrying
-INGESTION_HOSTNAME = os.getenv('INGESTION_HOSTNAME') if os.getenv('INGESTION_HOSTNAME') else settings.ingestion_hostname 
+INGESTION_HOSTNAME = os.getenv('KG_HOSTNAME') if os.getenv('KG_HOSTNAME') else settings.kg_hostname 
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 # POST_KG_API_URL = "https://pep-cpgpt-cgf-knowledgegraph.global.gw01.aks01.eus.nonprod.azure.intra.pepsico.com"
 POST_KG_API_URL = os.getenv('KG_HOSTNAME') if os.getenv('KG_HOSTNAME') else settings.kg_hostname 
@@ -573,15 +573,15 @@ class SDVS:
 
                 
 
-                # res = await self.update_table_column_schema(tables,action_ref,list(types), schema,logger,email)
-                # logger.info({
-                #     "before_data": {
-                #         "service_name": constants.SDVS_GET,
-                #         "action_type": f"sdvs_logic_schema_table_col completed for Schema {schema} ",
-                #         "received_input": email
-                #     },
-                #     "after_data":res
-                # })
+                res = await self.update_table_column_schema(tables,action_ref,list(types), schema,logger,email)
+                logger.info({
+                    "before_data": {
+                        "service_name": constants.SDVS_GET,
+                        "action_type": f"sdvs_logic_schema_table_col completed for Schema {schema} ",
+                        "received_input": email
+                    },
+                    "after_data":res
+                })
                
         
 
