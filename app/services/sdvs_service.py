@@ -6,6 +6,7 @@ from app.utils.keyvault_secrets import get_settings
 from app.utils import constants
 import os
 from typing import List, Dict
+from urllib.parse import quote
 settings = get_settings()
 
 
@@ -85,36 +86,74 @@ class SDVS:
                     })
                     await asyncio.sleep(2)
 
-    async def fetch_existing_terms(self, domain_values_list: List[str], logger,user_email):
-        """Fetch existing terms from the glossary."""
+    async def fetch_existing_terms(self, domain_values_list: List[str], logger, user_email):
+        """Fetch existing terms from the glossary in chunks."""
         try:
-            logger.debug({
+            logger.info({
                 "before_data": {
                     "service_name": constants.SDVS_GET,
                     "action_type": "fetch_existing_terms initiated",
-                    "received_input": domain_values_list
+                    "received_input_size": len(domain_values_list),
+                    "endpoint": GET_TERMS_API_URL
                 },
-                "after_data":{
-                }            
+                "after_data": {
+                }
             })
-            terms_response = await timed_request(
-                "POST", GET_TERMS_API_URL, headers={"x-user-email": user_email},
-                payload={"search": domain_values_list, "source_glossary_panel": False},
-                  logger=logger
-            )
-            
-            logger.debug({
+
+            chunk_size = 100
+            combined_response = {}
+            combined_original_case = []
+
+            # Divide the domain_values_list into chunks of size 100
+            for i in range(0, len(domain_values_list), chunk_size):
+                chunk = domain_values_list[i:i + chunk_size]
+                logger.debug({
+                    "before_data": {
+                        "service_name": constants.SDVS_GET,
+                        "action_type": "fetch_existing_terms chunk request initiated",
+                        "chunk_size": len(chunk),
+                        "endpoint": GET_TERMS_API_URL
+                    },
+                    "after_data": {
+                    }
+                })
+
+                terms_response = await timed_request(
+                    "POST", GET_TERMS_API_URL, headers={"x-user-email": user_email},
+                    payload={"search": chunk, "source_glossary_panel": False},
+                    logger=logger
+                )
+
+                logger.debug({
+                    "before_data": {
+                        "service_name": constants.SDVS_GET,
+                        "action_type": "fetch_existing_terms chunk response",
+                        "chunk_size": len(chunk)
+                    },
+                    "after_data": {
+                        "response_size": len(terms_response)
+                    }
+                })
+
+                # Combine the results from each chunk
+                combined_response.update({str(item.get('term')).lower(): item for item in terms_response})
+                combined_original_case.extend([str(item.get('term')) for item in terms_response])
+
+            logger.info({
                 "before_data": {
                     "service_name": constants.SDVS_GET,
-                    "action_type": "fetch_existing_terms response",
-                    "received_input": domain_values_list
+                    "action_type": "fetch_existing_terms completed",
+                    "total_chunks": (len(domain_values_list) + chunk_size - 1) // chunk_size
                 },
-                "after_data":{
-                    "response": {str(item.get('term')).lower(): item for item in terms_response}
-                }            
+                "after_data": {
+                    "total_response_size": len(combined_response)
+                }
             })
-            return {str(item.get('term')).lower(): item for item in terms_response},[str(item.get('term')) for item in terms_response]
+
+            return combined_response, combined_original_case
+
         except Exception as e:
+            logger.error(f"Error in fetch_existing_terms: {e}")
             raise e
 
     async def post_terms(self, batch: List[Dict], logger,user_email) -> Dict:
@@ -227,10 +266,12 @@ class SDVS:
                 "after_data":{
                 }            
             })
+            
+            encoded_glossary_id = quote(glossary_id, safe='')
             response = await timed_request(
-                "DELETE", f"{DELETE_TERMS_API_URL}/{glossary_id}",
+                "DELETE", f"{DELETE_TERMS_API_URL}?name={encoded_glossary_id}",
                 headers={"x-user-email": user_email},
-                  logger=logger
+                logger=logger
             )
             logger.debug({
                 "before_data": {
@@ -451,12 +492,12 @@ class SDVS:
                 
 
                 for item in domain_response:
-                    if action_ref.get(item[2]):
+                    if action_ref.get(item[2]) and item[4] not in [None, 'null']:
                         if domain_ref.get(item[2]):
                             if item[4] not in domain_ref[item[2]]:
                                 domain_ref[item[2]].append(item[4])
                         else:
-                            domain_ref[item[2]]=[item[4]]
+                            domain_ref[item[2]] = [item[4]]
                         
                 # Function to convert 2D array to nested JSON
                 def convert_to_json(data,type_ref,action_ref):
@@ -532,15 +573,15 @@ class SDVS:
 
                 
 
-                res = await self.update_table_column_schema(tables,action_ref,list(types), schema,logger,email)
-                logger.info({
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": f"sdvs_logic_schema_table_col completed for Schema {schema} ",
-                        "received_input": email
-                    },
-                    "after_data":res
-                })
+                # res = await self.update_table_column_schema(tables,action_ref,list(types), schema,logger,email)
+                # logger.info({
+                #     "before_data": {
+                #         "service_name": constants.SDVS_GET,
+                #         "action_type": f"sdvs_logic_schema_table_col completed for Schema {schema} ",
+                #         "received_input": email
+                #     },
+                #     "after_data":res
+                # })
                
         
 
@@ -581,14 +622,15 @@ class SDVS:
                 for row in response_data:
                     if ref_dict.get(row[2]) and ref_dict.get(row[2]) in ['C','CD','CDD']:
                         if existing_terms_dict.get(str(row[4]).lower()):
-                            if (ref_type_dict.get(row[2]) not in existing_terms_dict.get(str(row[4]).lower()).get('businessType') ) :
+                            if (ref_type_dict.get(row[2]) not in existing_terms_dict.get(str(row[4]).lower()).get('business_type') ) :
 
                                 curr_term=existing_terms_dict.get(str(row[4]).lower())
+                                curr_term['businessType']=curr_term.get('business_type',[])
                                 curr_type =str(ref_type_dict.get(row[2]))
-                                curr_id=curr_term.get("_id")
+                                curr_id=curr_term.get("term")
                                 
-                                if update_payload_dict.get(curr_term.get("_id")):
-                                    curr_term=update_payload_dict.get(curr_term.get("_id"))
+                                if update_payload_dict.get(curr_term.get("term")):
+                                    curr_term=update_payload_dict.get(curr_term.get("term"))
 
                                 new_type=[]    
                                 new_type.extend(curr_term["businessType"])
@@ -620,7 +662,7 @@ class SDVS:
                             if str(row[4]) not in existing_terms_original_case:
 
                                 curr_term=existing_terms_dict.get(str(row[4]).lower())
-                                curr_id=curr_term.get("_id")
+                                curr_id=curr_term.get("term")
                             
                             
                                 curr_term_obj = {
@@ -697,14 +739,16 @@ class SDVS:
                 for row in ref_table:
                     sql_dict_type_value[str(row[2]).lower()] = sql_dict.get(row[1], [])
                     #create list of all the domain types in reftable
-                    type_list.append(str(row[2]).lower())
+                    type_list.append(str(row[2]))
 
                 # Fetch terms by business type
+                print('type_list',type_list)
                 terms_for_business_types_response = await timed_request(
                     "POST", GET_TERMS_BY_TYPES_API_URL, headers={"x-user-email": email},
                     payload={"business_types": list(type_list)},
                     logger=logger
                 )
+                terms_for_business_types_response = terms_for_business_types_response[0]
 
                 # Checking for deletion candidates
                 update_payload_for_delete=[]
@@ -712,17 +756,21 @@ class SDVS:
                 delete_payload=[]
 
                 ref_dict1 = {str(item[2]).lower(): item[3] for item in ref_table}
-
+                # print('terms_for_business_types_response',terms_for_business_types_response)
                 for type in type_list:
-                    if ref_dict1.get(type) in ['CDD']:
+                    if ref_dict1.get(type.lower()) in ['CDD']:
                         terms_in_glossary=terms_for_business_types_response.get(type,[])
+                        type=type.lower()
+                        # print(type,'-terms_in_glossary-',terms_in_glossary)
                         terms_in_sql=[str(term).lower() for term in sql_dict_type_value.get(type,[])]
                         for curr_term in terms_in_glossary:
                         
                             if curr_term.get('term').lower() not in terms_in_sql:
-                                curr_id = curr_term.get("_id")
-                                if update_payload_dict_for_delete.get(curr_term.get("_id")):
-                                    curr_term=update_payload_dict_for_delete.get(curr_term.get("_id"))
+                                # print('curr_term',curr_term)
+                                curr_id = curr_term.get("term")
+                                curr_name = curr_term.get("term")
+                                if update_payload_dict_for_delete.get(curr_term.get("term")):
+                                    curr_term=update_payload_dict_for_delete.get(curr_term.get("term"))
 
                                 
                                 businessType = curr_term.get('businessType')
@@ -756,7 +804,7 @@ class SDVS:
                                 else:
                                     if curr_term in update_payload_for_delete:
                                         update_payload_for_delete.remove(curr_term)
-                                    delete_payload.append(curr_id)
+                                    delete_payload.append(curr_name)
 
                 # Removing duplicates for deletion updates
                 unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, 'D')
