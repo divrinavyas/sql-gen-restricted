@@ -31,6 +31,7 @@ class PepGenAPIVersion(Enum):
 
 
 class Models(Enum):
+    LLAMA_INSTRUCT_3_1 = "llama-3.1-70b-instruct"
     LLAMA_INSTRUCT_3_3 = "llama-3.3-70b-instruct"
 
 
@@ -81,7 +82,7 @@ class PepXLlama:
     def __init__(
         self,
         bearer_token: str = "",
-        model: str = "",
+        model: str = "llama-3.1-70b-instruct",
         max_token: int = 500,
         temperature: float = 0,
         top_n: int = 1,
@@ -160,7 +161,10 @@ class PepXLlama:
         Raises:
             ValueError: If the query format is invalid or no prompt is provided
         """
-        if self.model not in [Models.LLAMA_INSTRUCT_3_3.value]:
+        if self.model not in [
+            Models.LLAMA_INSTRUCT_3_1.value,
+            Models.LLAMA_INSTRUCT_3_3.value,
+        ]:
             raise ValueError("Model name is incorrect, you can choose only 'llama'")
         api_gateway_hostname = self.api_gateway_hostname
 
@@ -174,7 +178,7 @@ class PepXLlama:
         headers = self.headers
         endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/metallama/generate-response"
         body = {
-            "generation_model": "llama-3.3-70b-instruct",
+            "generation_model": self.model,
             "max_tokens": 3000,
             "temperature": 0,
             "top_p": 0.01,
