@@ -13,9 +13,9 @@ class UniversalDataAnalyzer:
         """
         Initialize the Universal Data Analyzer
         """
-    
+
     def clean_json_response(self, response):
-        cleaned = re.sub(r'```(?:json)?\s*|\s*```', '', response)
+        cleaned = re.sub(r"```(?:json)?\s*|\s*```", "", response)
         cleaned = cleaned.strip()
         return json.loads(cleaned)
 
@@ -56,9 +56,13 @@ class UniversalDataAnalyzer:
             - `val2_0, val2_1, ...` for `numeric_values2`
         - Use these specific rules for interpreting comparison queries:
             - For queries with "difference" or "vs." or "compared to" without any mention of percentages: Use ABSOLUTE difference `val_0 - val2_0`
-            - For queries with "percentage difference", "percent difference", "growth", "variance", or "change rate": Use PERCENTAGE formula `((val_0 - val2_0) / val2_0) * 100`
+            - For queries with "percentage difference", "percent difference", "growth", "variance", or "change rate": Use PERCENTAGE CHANGE formula `((val_0 - val2_0) / val2_0) * 100`
             - For queries asking for "ratio" or "proportion": Use simple division `val_0 / val2_0`
-        - If subtraction or division is needed, the first set (`val_`) is always the **minuend/dividend**.
+            - For queries with "as a percentage of" or "percent of" or "percentage of": Use PERCENTAGE COMPOSITION formula `(val_0 / val2_0) * 100`
+            - For queries with "percentage" but none of the above specific patterns: Determine if the query is asking about:
+                * How one value compares to another as a portion (use `(val_0 / val2_0) * 100`)
+                * How much one value has changed from another (use `((val_0 - val2_0) / val2_0) * 100`)
+            - If subtraction or division is needed, the first set (`val_`) is always the **minuend/dividend**.
 
         **Valid Expression Examples:**
         - `val_0 - val2_0,val_1 - val2_1,..`                     ← for direct/absolute difference
@@ -89,7 +93,7 @@ class UniversalDataAnalyzer:
         **Query:**  
         {query}
         """
-        
+
         start_time = time.time()
 
         try:
@@ -128,7 +132,6 @@ class UniversalDataAnalyzer:
             # numeric_values_2 = self._extract_values(response_text, "numeric_values_2")
             # keys = self._extract_values(response_text, "key_set", is_numeric=False)
 
-
             # # Extract the suggested expression from the response
             # suggested_expression_match = re.search(
             #     r"```expression\((.*?)\)```", response_text, re.DOTALL
@@ -150,7 +153,6 @@ class UniversalDataAnalyzer:
             #         )
             #         if generic_match:
             #             suggested_expression = generic_match.group(1).strip()
-						
 
             # Prepare local dictionary for NumExpr
             local_dict = {f"val_{i}": val for i, val in enumerate(numeric_values_1)}
@@ -281,7 +283,9 @@ class UniversalDataAnalyzer:
                 match = re.search(pattern, text)
                 if not match:
                     # Try with a generic pattern to match variety and frequency of ` and *
-                    pattern = rf"[`*]{0,3}{key}[`*]{0,3}\s*:?\s*\(([^)]+)\)[`*\n]{1,3}"
+                    pattern = (
+                        rf"[`*]{0, 3}{key}[`*]{0, 3}\s*:?\s*\(([^)]+)\)[`*\n]{1, 3}"
+                    )
                     match = re.search(pattern, text)
 
         if match:
