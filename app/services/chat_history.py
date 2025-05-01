@@ -1,0 +1,139 @@
+from enum import Enum
+from typing import List, Optional, Union
+
+from app.models.chat_history import (MongoDBChatHistory, MongoDBMessage,
+                                     PersistResponse, RedisMessage)
+from app.utils.mongo_connector import (MongoAdapter, MongoCollections,
+                                       QueryBuilder)
+from app.utils.redis_connector import RedisAdaptor
+from app.utils.timestamp import get_timestamp
+
+
+class ChatHistoryManager:
+    class Role(Enum):
+        USER = "user"
+        ASSISTANT = "assistant"
+
+    def __init__(
+        self,
+        userid: str,
+        conversation_id: str,
+        chat_title: str,
+        logger,
+    ):
+        self.userid = userid
+        self.conversation_id = conversation_id
+        self.chat_title = chat_title
+        self.logger = logger
+
+    async def _persist_mongo(self, message: MongoDBMessage):
+        self.logger.debug(
+            f"Persist Chat History for {self.conversation_id}:{message.message_id}"
+        )
+        mongodb_adaptor = MongoAdapter(self.logger)
+
+        # first check if there is a conversation with the same ID
+        query_builder = QueryBuilder()
+        query = query_builder.add_condition(
+            "conversationId", "=", self.conversation_id
+        ).build()
+        projection = {"conversationId", "messages", "CorrectDashboards"}
+        response = await mongodb_adaptor.execute_query(
+            collection_name=MongoCollections.CHAT_HISTORY_COLLECTION.value,
+            projection=projection,
+            query=query,
+        )
+        self.logger.debug(
+            f"Chat history retrieved for conversation: {self.conversation_id}"
+        )
+
+        # if the convesation does not exist
+        if not response:
+            self.logger.warning("The document does not exist.")
+            messages: List[MongoDBMessage] = [message]
+            chat_obj = MongoDBChatHistory(
+                conversationId=self.conversation_id,
+                userId=self.userid,
+                chatTitle=self.chat_title,
+                messages=messages,
+                dateCreated=get_timestamp(string_format="string"),
+                dateModified=get_timestamp(string_format="string"),
+            )
+
+            chat_history_dict = chat_obj.model_dump(by_alias=True)
+
+            try:
+                await mongodb_adaptor.insert_or_update_document(
+                    collection_name=MongoCollections.CHAT_HISTORY_COLLECTION.value,
+                    document=chat_history_dict,
+                    index_fields=[("conversationId", "asc")],
+                )
+            except Exception as e:
+                self.logger.exception(
+                    f"Exception occurred while persisting user's chat to DB: {str(e)}"
+                )
+
+            self.logger.debug(
+                f"Conversation with conversationId: {self.conversation_id} saved in db."
+            )
+        else:
+            self.logger.debug(
+                f"Old Conversation exists with same conversationId: {self.conversation_id}"
+            )
+            prev_msg = response[0]["messages"]
+            prev_msg.append(message.model_dump(by_alias=True))
+
+            update_query = {"conversationId": self.conversation_id}
+            update_operation = {"$set": {"messages": prev_msg}}
+            await mongodb_adaptor.update_document(
+                collection_name=MongoCollections.CHAT_HISTORY_COLLECTION.value,
+                query=update_query,
+                update=update_operation,
+            )
+
+    async def _persist_redis(self, message_id: str, message: dict[str, str]):
+        redis_adaptor = RedisAdaptor(logger=self.logger)
+        await redis_adaptor.add_message(
+            conversation_id=self.conversation_id,
+            message_id=message_id,
+            message=message,
+        )
+
+    async def persist(
+        self,
+        role: str,
+        message_id: str,
+        content: Union[str, dict[str, str]],
+        terms: Optional[List[str]],
+        intent: Optional[str],
+        dashboards: Optional[List[dict]],
+    ) -> PersistResponse:
+        if isinstance(role, str):
+            role = self.Role(role).value
+
+        try:
+            # persist in MongoDB
+            message = MongoDBMessage(
+                user_id=self.userid,
+                conversation_id=self.conversation_id,
+                message_id=message_id,
+                chat_title=self.chat_title,
+                content=content,
+                terms=terms,
+                intent=intent,
+                dashboards=dashboards,
+                role=role,
+                sentAt=get_timestamp(string_format="string"),
+            )
+            await self._persist_mongo(message=message)
+
+            # persist in Redis
+            message = RedisMessage(
+                role=role, content=f"{role}- {content} \n"
+            ).model_dump()
+            await self._persist_redis(message_id=message_id, message=message)
+
+            return PersistResponse(persisted_on_mongo=True, persisted_on_redis=True)
+
+        except Exception as e:
+            raise
