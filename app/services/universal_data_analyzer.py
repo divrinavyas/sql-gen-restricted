@@ -14,6 +14,11 @@ class UniversalDataAnalyzer:
         Initialize the Universal Data Analyzer
         """
 
+    def clean_json_response(self, response):
+        cleaned = re.sub(r"```(?:json)?\s*|\s*```", "", response)
+        cleaned = cleaned.strip()
+        return json.loads(cleaned)
+
     async def analyze_data(
         self, auth_token, sql_outputs: List[Dict[str, Any]], query: str
     ) -> Dict[str, Any]:
@@ -22,76 +27,79 @@ class UniversalDataAnalyzer:
         """
         # Prepare the prompt for extracting numeric values and generating the suggested expression
         prompt = f"""
-        You are an advanced data analyst. Your task is to:
-        1. Extract numeric values from the provided SQL outputs.
-        2. Generate a mathematical expression based on the user query.
+        You are an advanced data analyst.
 
-        **Instructions:**
+        IMPORTANT: First read all instructions completely before generating a response. Your output must be a single valid JSON object without any backticks, commentary, newlines, or tab characters.
 
-        1. **Extract numeric values**:
-            - **Identify common keys** that exist **in both objects** of `sql_outputs`. Any key that is present in only **one** object must be **completely ignored in both objects**. Do not assign zero or placeholder values to missing keys.
-            - **Important:** Keys must have an **exact match** in both objects.  
-                - **Do not** include keys that have partial matches. (For example, `ABC 1` and `ABC 2` are **not** the same key and must be treated as separate keys).
+        **Task Overview:**
+        1. Extract numeric values from `sql_outputs`.
+        2. Generate a NumExpr-compatible expression based on the `query`.
 
-            - Extract numeric values in **two sets**:
-                - **First Set (`numeric_values_1`)**: Extract numeric values from the **first object** of `sql_outputs` using only the identified common keys.
-                - **Second Set (`numeric_values_2`)**: Extract numeric values from the **second object** of `sql_outputs`, and order the values in **exactly the same order** of keys in the first set (`numeric_values_1`).
-                    - **Important**: The values in `numeric_values_2` must correspond to the **same keys** as in `numeric_values_1`, and the order of keys must **exactly match** the order in `numeric_values_1`.
-                    - For example:
-                        - If `numeric_values_1` has keys `[ABC, ABD, DEF, GHI]`, then `numeric_values_2` must have values for  **only matching keys in the exact same order**.
-            - Provide the extracted **key_set** representing the order of numeric values.
-            - **Important**: Return the extracted numeric values, key_set in the following **exact format**:
-            ```numeric_values_1(float_number1, float_number2, ...)```
-            ```numeric_values_2(float_number3, float_number4, ...)```
-            ```key_set(key1, key2, ...)```
+        ---
 
-            - **Strict Exclusion Rule**: If a key does not exist in both objects, it must be **entirely omitted** sets and from the `key_set`.  
-                - Example: If `numeric_values_1` contains `[ABC, ABD, DEF, GHI]`, then `numeric_values_2` must contain values **only for those same keys in the exact same order**.
+        **Part 1: Extract Numeric Values**
+        - Each `sql_outputs` object has a single top-level key (e.g., a question), and its value is a nested dictionary containing key-value pairs.
+        - **ONLY consider the keys inside the nested dictionaries**, not the top-level question strings.
+        - Identify all **unique keys** that appear in at least one of the two nested dictionaries.
+        - If both nested dictionaries contain **exactly the same single key**, extract values directly, without aligning or adding zero-padding.
+        - Otherwise, align by the full set of unique keys:
+            - For each unique key, extract the value from both nested dictionaries.
+            - If a key is **missing in one dictionary**, assign its value as `0` in that object.
+            - Only consider **exact key matches** (e.g., "ABC 1" and "ABC 2" are distinct).
+            - **Ignore any key if it is missing from both objects.**
 
-        2. **Generate the suggested expression**:
-        - Convert the given natural language query into a precise mathematical expression.
-        - Ensure the expression is complete and follows NumExpr-compatible syntax.
-        - Use variable names `val_0, val_1, val_2, ...` to represent the numeric values from `numeric_values_1`.
-        - Use variable names `val2_0, val2_1, val2_2, ...` to represent the numeric values from `numeric_values_2`.
-        - Always ensure that `numeric_values_1` appears first in any operation.
-        - If subtraction or division is involved, `val_0, val_1, ...` (from `numeric_values_1`) must always be the minuend/dividend.
-        - **Correct format**: 
-            - If the query **explicitly** asks for a percentage change or relative difference, use the format:
-                ```expression(((val_0 - val2_0) / val2_0) * 100)```
-            - If the query **only asks for the difference**, use:
-                ```expression(val_0 - val2_0)```
-            - **Do not assume percentage-based calculations unless explicitly stated.**
-        - **Incorrect format (DO NOT USE)**: `((val2_0 - val_0) / val_0) * 100`
-        - For percentage-related operations, include the multiplication by `100` explicitly.
-        - If the query involves multiple comparisons, generate expressions for each valid combination.
-        -  **Important**: Return the suggested expression in the following **exact format**:
-            ```expression(.*?)```
-        - **Do not truncate the expression with ellipsis (`...`)**. Provide the **complete expression** even if it is long.
+        ---
 
-        **Example Queries:**
-        - "What is the sum of these values?"
-        - "Calculate the percentage difference between the first and last value."
-        - "Find the total after increasing the first value by 20%."
+        **Part 2: Generate Expression**
+        - Based on the `query`, generate a **mathematical expression** using:
+            - `val_0, val_1, ...` for `numeric_values1`
+            - `val2_0, val2_1, ...` for `numeric_values2`
+        - Use these specific rules for interpreting comparison queries:
+            - For queries with "difference" or "vs." or "compared to" without any mention of percentages: Use ABSOLUTE difference `val_0 - val2_0`
+            - For queries with "percentage difference", "percent difference", "growth", "variance", or "change rate": Use PERCENTAGE CHANGE formula `((val_0 - val2_0) / val2_0) * 100`
+            - For queries asking for "ratio" or "proportion": Use simple division `val_0 / val2_0`
+            - For queries with "as a percentage of" or "percent of" or "percentage of": Use PERCENTAGE COMPOSITION formula `(val_0 / val2_0) * 100`
+            - For queries with "percentage" but none of the above specific patterns: Determine if the query is asking about:
+                * How one value compares to another as a portion (use `(val_0 / val2_0) * 100`)
+                * How much one value has changed from another (use `((val_0 - val2_0) / val2_0) * 100`)
+            - If subtraction or division is needed, the first set (`val_`) is always the **minuend/dividend**.
 
-        **Provide the results in the following format:**
-        - Numeric Values (First Set): ```numeric_values_1(float_number1, float_number2, ...)```
-        - Numeric Values (Second Set): ```numeric_values_2(float_number3, float_number4, ...)```
-        - Key Set (common for both Numeric Values): ```key_set(key1, key2, ...)```
-        - Suggested Expression: ```expression(.*?)```
+        **Valid Expression Examples:**
+        - `val_0 - val2_0,val_1 - val2_1,..`                     ← for direct/absolute difference
+        - `((val_0 - val2_0) / val2_0) * 100, ((val_1 - val2_1) / val2_1) * 100, ...`  ← for percentage difference/growth/variance
+        - `val_0 / val2_0, val_1 / val2_1, ...`                     ← for ratio
 
-        **Data:**
+        - Avoid using `val2_ - val_` in percentage formulas.
+        - Always multiply by 100 explicitly for percentage values.
+        - If multiple operations are needed, create expressions for each.
+        - Return the **full expression** without truncation.
+
+        ---
+
+        **Required Output Format:**
+        You must respond with a valid JSON object containing exactly these four keys:
+        1. "common_keys": array of all unique keys used for alignment (from the nested dictionaries only)
+        2. "numeric_values1": array of values from the first object, aligned by key order
+        3. "numeric_values2": array of values from the second object, using the same key order (use 0 for missing keys)
+        4. "suggested_expression": array of string containing the NumExpr-compatible expression for every row
+
+        Do NOT add any backticks, JSON formatting characters, or any commentary. The output should be a plain JSON object that can be loaded directly with json.loads() in Python.
+
+        ---
+
+        **Input Data:**  
         {json.dumps(sql_outputs)}
 
-        **Query:**
+        **Query:**  
         {query}
         """
-        
+
         start_time = time.time()
 
         try:
             llama = PepXLlama(
                 bearer_token=auth_token,
-                model="llama-3.1-70b-instruct",
+                model="llama-3.3-70b-instruct",
                 max_token=1000,
                 temperature=0.7,
                 top_n=1,
@@ -111,34 +119,40 @@ class UniversalDataAnalyzer:
             response_text = str(response.get("response", ""))
             self.logger.debug(f"LLM Math response for query {query}: {response_text}")
 
-            # Extract numeric_values_1, numeric_values_2, and key_set using more flexible regex
-            numeric_values_1 = self._extract_values(response_text, "numeric_values_1")
-            numeric_values_2 = self._extract_values(response_text, "numeric_values_2")
-            keys = self._extract_values(response_text, "key_set", is_numeric=False)
+            # Extract numeric_values_1, numeric_values_2, key_set and suggested expresison from response
+            response_dict = self.clean_json_response(response_text)
+            numeric_values_1 = response_dict.get("numeric_values1", [])
+            numeric_values_2 = response_dict.get("numeric_values2", [])
+            keys = response_dict.get("common_keys", [])
+            suggested_expression = response_dict.get("suggested_expression", [])
+            expressions = [expr.strip() for expr in suggested_expression]
 
+            # # Extract numeric_values_1, numeric_values_2, and key_set using more flexible regex
+            # numeric_values_1 = self._extract_values(response_text, "numeric_values_1")
+            # numeric_values_2 = self._extract_values(response_text, "numeric_values_2")
+            # keys = self._extract_values(response_text, "key_set", is_numeric=False)
 
-            # Extract the suggested expression from the response
-            suggested_expression_match = re.search(
-                r"```expression\((.*?)\)```", response_text, re.DOTALL
-            )
-            suggested_expression = ""
-            if suggested_expression_match:
-                suggested_expression = suggested_expression_match.group(1).strip()
-            else:
-                # Try with single backticks if triple backticks pattern doesn't match
-                single_ticks_match = re.search(
-                    r"`expression\((.*?)\)`", response_text, re.DOTALL
-                )
-                if single_ticks_match:
-                    suggested_expression = single_ticks_match.group(1).strip()
-                else:
-                    # Generic expression pattern to match variety and frequency of ` and *
-                    generic_match = re.search(
-                        r"[`*]{0,3}expression[`*]{0,3}\s*:?\s*\((.*?)\)[`*\n]{1,3}", response_text, re.DOTALL
-                    )
-                    if generic_match:
-                        suggested_expression = generic_match.group(1).strip()
-						
+            # # Extract the suggested expression from the response
+            # suggested_expression_match = re.search(
+            #     r"```expression\((.*?)\)```", response_text, re.DOTALL
+            # )
+            # suggested_expression = ""
+            # if suggested_expression_match:
+            #     suggested_expression = suggested_expression_match.group(1).strip()
+            # else:
+            #     # Try with single backticks if triple backticks pattern doesn't match
+            #     single_ticks_match = re.search(
+            #         r"`expression\((.*?)\)`", response_text, re.DOTALL
+            #     )
+            #     if single_ticks_match:
+            #         suggested_expression = single_ticks_match.group(1).strip()
+            #     else:
+            #         # Generic expression pattern to match variety and frequency of ` and *
+            #         generic_match = re.search(
+            #             r"[`*]{0,3}expression[`*]{0,3}\s*:?\s*\((.*?)\)[`*\n]{1,3}", response_text, re.DOTALL
+            #         )
+            #         if generic_match:
+            #             suggested_expression = generic_match.group(1).strip()
 
             # Prepare local dictionary for NumExpr
             local_dict = {f"val_{i}": val for i, val in enumerate(numeric_values_1)}
@@ -164,25 +178,25 @@ class UniversalDataAnalyzer:
                 }
             )
 
-            # Handle tuple case by converting to a string
-            if isinstance(suggested_expression, tuple):
-                suggested_expression = ",".join(suggested_expression)
+            # # Handle tuple case by converting to a string
+            # if isinstance(suggested_expression, tuple):
+            #     suggested_expression = ",".join(suggested_expression)
 
-            # Ensure it's a valid string
-            suggested_expression = str(suggested_expression).strip()
+            # # Ensure it's a valid string
+            # suggested_expression = str(suggested_expression).strip()
 
-            # Remove only the first '(' and the last ')' if they exist
-            if (
-                suggested_expression.startswith("(")
-                and suggested_expression.endswith(")")
-                and suggested_expression.count("(") == 1
-                and suggested_expression.count(")") == 1
-                and "," in suggested_expression
-            ):  # Only if it looks like a tuple
-                suggested_expression = suggested_expression[1:-1]
+            # # Remove only the first '(' and the last ')' if they exist
+            # if (
+            #     suggested_expression.startswith("(")
+            #     and suggested_expression.endswith(")")
+            #     and suggested_expression.count("(") == 1
+            #     and suggested_expression.count(")") == 1
+            #     and "," in suggested_expression
+            # ):  # Only if it looks like a tuple
+            #     suggested_expression = suggested_expression[1:-1]
 
-            # Split expressions while handling spaces
-            expressions = [expr.strip() for expr in suggested_expression.split(",")]
+            # # Split expressions while handling spaces
+            # expressions = [expr.strip() for expr in suggested_expression.split(",")]
 
             # Safely evaluate the suggested expression
             calculations = {}
@@ -269,7 +283,9 @@ class UniversalDataAnalyzer:
                 match = re.search(pattern, text)
                 if not match:
                     # Try with a generic pattern to match variety and frequency of ` and *
-                    pattern = rf"[`*]{0,3}{key}[`*]{0,3}\s*:?\s*\(([^)]+)\)[`*\n]{1,3}"
+                    pattern = (
+                        rf"[`*]{0, 3}{key}[`*]{0, 3}\s*:?\s*\(([^)]+)\)[`*\n]{1, 3}"
+                    )
                     match = re.search(pattern, text)
 
         if match:

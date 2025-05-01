@@ -3,10 +3,13 @@ import json
 import string
 import time
 import traceback
+from enum import Enum
 
 import aiohttp
+
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
+from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.keyvault_secrets import get_settings
@@ -92,17 +95,27 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
                             numeric_field_index = idx
                             break
                         else:
-                            numeric_field_index = None  # fallback if no numeric field is found
+                            numeric_field_index = (
+                                None  # fallback if no numeric field is found
+                            )
 
                     if numeric_field_index is not None:
                         keys = [
-                            tuple(entry[:numeric_field_index] + entry[numeric_field_index+1:])
+                            tuple(
+                                entry[:numeric_field_index]
+                                + entry[numeric_field_index + 1 :]
+                            )
                             for entry in response_data
                         ]
-                        numeric_values = [entry[numeric_field_index] for entry in response_data]
+                        numeric_values = [
+                            entry[numeric_field_index] for entry in response_data
+                        ]
 
                         # Convert keys to strings (e.g., ("UKI", "UK") -> "UKI, UK")
-                        keys = [" - ".join(map(str, key)) if isinstance(key, tuple) else key for key in keys]
+                        keys = [
+                            " - ".join(map(str, key)) if isinstance(key, tuple) else key
+                            for key in keys
+                        ]
 
                         processed_output = dict(zip(keys, numeric_values))
                     else:
@@ -192,10 +205,37 @@ async def execute_query_logic(
     backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
 
     try:
+        use_conversation_persistence = False
+        if use_conversation_persistence:
+            convhistory_time = time.time()
+            # chat history integration
+            chat_history = ChatHistoryManager(
+                userid=user_email,
+                conversation_id=payload.conversation_id,
+                chat_title=payload.chat_title,
+                logger=logger,
+            )
+
+            # persist user message
+            persist_response = await chat_history.persist(
+                role="user",
+                message_id=payload.message_id,
+                content=payload.query,
+                terms=[],
+                intent="",
+                dashboards=[],
+            )
+            convhistory_time = time.time() - convhistory_time
+            logger.debug(
+                f"persist_response finished in {convhistory_time:.2f}s : {persist_response}"
+            )
+
         backend_response, backend_time = await fetch_backend_response(
             payload, backend_headers, logger
         )
-        logger.debug(f"execute_query_logic - backend_response is: {backend_response}")
+        logger.debug(
+            f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
+        )
         narrative_summary = False
 
         # Only get narrative_summary from backend_response if show_summary is True
@@ -223,6 +263,20 @@ async def execute_query_logic(
                     "summary_sort_api_time": 0,
                 }
             )
+
+            if use_conversation_persistence:
+                # persist assistant message
+                persist_response = await chat_history.persist(
+                    role="assistant",
+                    message_id=payload.message_id,
+                    content=backend_response.get("data").get(
+                        "answer"
+                    ),  # TODO: CONFIRM THIS
+                    terms=backend_response.get("data").get("terms"),
+                    intent=backend_response.get("data").get("intent"),
+                    dashboards=backend_response.get("data").get("dashboards"),
+                )
+
             return build_response(backend_response, [], {}, exec_time)
 
         # Collect all sql_outputs and calculations_results from the groups
@@ -275,6 +329,23 @@ async def execute_query_logic(
                 "summary_sort_api_time": summary_sort_time,
             }
         )
+
+        if use_conversation_persistence:
+            ai_response = {
+                "backend_answer": backend_response.get("data").get("answer"),
+                "summary_response": summary_response.get("response"),
+            }
+            # persist assistant message
+            persist_response = await chat_history.persist(
+                role="assistant",
+                message_id=payload.message_id,
+                content=ai_response,
+                terms=backend_response.get("data").get("terms"),
+                intent=backend_response.get("data").get("intent"),
+                dashboards=backend_response.get("data").get("dashboards"),
+            )
+            logger.debug(f"persist_response: {persist_response}")
+
         return build_response(
             backend_response, sql_outputs, summary_response, exec_time
         )
@@ -642,7 +713,6 @@ async def generate_summary_response(
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
         bearer_token=auth_token,
-        model="llama-3.1-70b-instruct",
         max_token=500,
         temperature=0.7,
         top_n=1,
@@ -661,7 +731,6 @@ async def generate_summary_response(
         )
         llama = PepXLlama(
             bearer_token=auth_token,
-            model="llama-3.1-70b-instruct",
             max_token=500,
             temperature=0.7,
             top_n=1,
@@ -746,6 +815,7 @@ def generate_calculation_section(calculations_results, logger):
     # Combine all formatted results into a single string
     return (
         "Additionally, use this calculation value provided based on the SQL outputs:\n\n"
+        " - **Important**: If a calculation section is provided with results, include ALL fields/values mentioned in the calculation section in your response.\n\n "
         + "\n\n".join(formatted_results)
         + "\n\n"
     )
@@ -805,20 +875,34 @@ def create_summary_prompt(
 
     if narrative_summary:
         prompt = (
-            f"You are an advanced financial analyst for a large manufacturing firm in the united states. You have \n"
-            f"financial information about the company and you are being asked to infer basic financial insights from \n"
-            f"that data, and then provide a cogent summarization of those insights. You can only use the data from \n"
-            f"the metrics provide to create that summary.\n\n"
-            f"Your output can include:\n"
-            f"- Overall assessment for each market/region/sector\n"
-            f"- Year-over-year comparisons\n"
-            f"- Actual vs. planned growth insights\n"
-            f"- Anomalies or outliers with hypotheses or recommendations\n"
-            f"- Strategic or operational factors that might explain performance (e.g., market expansion, restructuring, M&A)\n\n"
-            f"The tone should be clear, executive-level, and insight-driven, suitable for inclusion in a board meeting \n"
-            f"presentation or an investor update.\n"
-            f"Below is the detailed information provided for generating the best possible answer. Use this information "
-            f"to craft a well-organized, clear, and comprehensive response in Markdown format. Be specific and base your response strictly "
+            f"You are an elite business performance analyst and strategic advisor for a global manufacturing firm.\n"
+            f"Your expertise combines quantitative analysis with strategic business acumen, allowing you to "
+            f"translate raw financial data into actionable executive insights. You're preparing a comprehensive, "
+            f"strategic, financial briefing that will directly influence resource allocation, market expansion "
+            f"strategies, and investor communications.\n"
+            f"### Analysis Requirements:  \n"
+            f"**Performance Assessment:** Evaluate each market/region/sector's performance, highlighting trends and growth potential\n"
+            f"**Comparative Analysis:** Provide meaningful year-over-year comparisons and plan variance analysis\n"
+            f"**Efficiency Metrics:** Analyze how metrics reflect organizational efficiency and strategic implementation\n"
+            f"**Performance Drivers:** Identify key factors driving changes across different regions and business units\n"
+            f"**Strategic Context:** Connect metrics to broader initiatives (market expansion, restructuring, etc.)\n\n"
+            f"### Advanced Analysis Expected:  \n"
+            f"* Correlate different metrics to reveal interdependencies and relationships.\n"
+            f"* Calculate relevant performance ratios appropriate to the query type.\n"
+            f"* Identify potential leading indicators of future performance.\n"
+            f"* Highlight anomalies with hypotheses or recommendations.\n"
+            f"* Assess operational factors that might explain performance variations.\n\n"
+            f"### Response Structure:  \n"
+            f"* **Executive Summary:** Key insights in 2-3 concise bullets.\n"
+            f"* **Key Performance Indicators:** Core metrics with comparative analysis.\n"
+            f"* **Regional Analysis:** Detailed breakdown with narrative explanation.\n"
+            f"* **Strategic Implications:** Business impact and future considerations.\n"
+            f"* **Insights:** Data-driven insights based on the analysis.\n"
+            f"Your output should tell a cohesive, data-driven story suitable for senior leadership. "
+            f"Use specific data points shared below to support all insights and focus on actionable "
+            f"implications rather than just reporting numbers.\n\nBelow is the detailed information "
+            f"provided for generating your analysis. Use this information to craft a well-organized "
+            f"response in Markdown format.Be specific and base your response strictly "
             f"on the provided details without introducing any additional information.\n\n"
             f"### User Query\n"
             f"{payload.query}\n\n"
@@ -840,7 +924,7 @@ def create_summary_prompt(
             f"1. Generate your response strictly in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
             f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-            f"   - Ensure all numeric values are displayed in the correct unit.\n"
+            f"   - **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M\n"
             f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
             f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
             f"3. When SQL results contain multiple values or units:\n"
@@ -856,7 +940,7 @@ def create_summary_prompt(
             f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
             f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
             f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"8. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"8. Use **tables** if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
             f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
             f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
@@ -888,7 +972,7 @@ def create_summary_prompt(
             f"1. Generate your response strictly in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
             f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-            f"   - Ensure all numeric values are displayed in the correct unit.\n"
+            f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M\n"
             f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
             f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
             f"3. When SQL results contain multiple values or units:\n"
@@ -904,7 +988,7 @@ def create_summary_prompt(
             f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
             f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
             f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"8. Use **tables** only if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"8. Use **tables** if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
             f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
             f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"

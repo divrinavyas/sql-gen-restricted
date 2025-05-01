@@ -3,8 +3,9 @@ from functools import lru_cache
 from typing import Optional
 
 from dotenv import load_dotenv
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 from app.utils.keyvault_connector import KeyvaultConnector
 from app.utils.logger import get_logger
 
@@ -33,6 +34,15 @@ class Settings(BaseSettings):
     pepgenx_api_key: Optional[str] = Field(default=None, validation_alias=f"{ENV}PEPGENEX-API-KEY")
     project_id: Optional[str] = Field(default=None, validation_alias=f"{ENV}PEPGENEX-PROJECTID")
 
+    mongo_db_name: Optional[str] = Field(default=None, validation_alias=f"{ENV}MONGO-DB-NAME-R")
+    mongo_connection_string: Optional[str] = Field(default=None, validation_alias=f"{ENV}MONGO-CONNECTION-STRING-R")
+
+    redis_access_key: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-ACCESS-KEY-R")
+    redis_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-HOSTNAME-R")
+    redis_port: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-PORT-R")
+    redis_max_history_length: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-MAX-HISTORY-LENGTH-R")
+    redis_history_expiry: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-HISTORY-EXPIRY-R")
+
     def __init__(self, **kwargs):
         logger.info("Initializing Settings configuration")
 
@@ -55,7 +65,14 @@ class Settings(BaseSettings):
             "user_id": os.getenv(f"{ENV}PEPGENEX-USERID"),
             "pepgenx_api_key": os.getenv(f"{ENV}PEPGENEX-API-KEY"),
             "project_id": os.getenv(f"{ENV}PEPGENEX-PROJECTID"),
-            "query_gateway_hostname": os.getenv(f"{ENV}QUERY-GATEWAY-HOSTNAME")
+            "query_gateway_hostname": os.getenv(f"{ENV}QUERY-GATEWAY-HOSTNAME"),
+            "mongo_db_name": os.getenv(f"{ENV}MONGO-DB-NAME-R"),
+            "mongo_connection_string": os.getenv(f"{ENV}MONGO-CONNECTION-STRING-R"),
+            "redis_access_key": os.getenv(f"{ENV}REDIS-ACCESS-KEY-R"),
+            "redis_hostname": os.getenv(f"{ENV}REDIS-HOSTNAME-R"),
+            "redis_port": os.getenv(f"{ENV}REDIS-PORT-R"),
+            "redis_max_history_length": os.getenv(f"{ENV}REDIS-MAX-HISTORY-LENGTH-R"),
+            "redis_history_expiry": os.getenv(f"{ENV}REDIS-HISTORY-EXPIRY-R"),
         }
 
         # Merge configuration sources
@@ -92,6 +109,13 @@ class Settings(BaseSettings):
                 "PEPGENEX-USERID": "user_id",
                 "PEPGENEX-API-KEY": "pepgenx_api_key",
                 "PEPGENEX-PROJECTID": "project_id",
+                "MONGO-DB-NAME-R": "mongo_db_name",
+                "MONGO-CONNECTION-STRING-R": "mongo_connection_string",
+                "REDIS-ACCESS-KEY-R": "redis_access_key",
+                "REDIS-HOSTNAME-R": "redis_hostname",
+                "REDIS-PORT-R": "redis_port",
+                "REDIS-MAX-HISTORY-LENGTH-R": "redis_max_history_length",
+                "REDIS-HISTORY-EXPIRY-R": "redis_history_expiry"
             }
 
             # Fetch and override with Azure Key Vault secrets if they exist
