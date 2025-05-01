@@ -264,17 +264,18 @@ async def execute_query_logic(
                 }
             )
 
-            # persist assistant message
-            persist_response = await chat_history.persist(
-                role="assistant",
-                message_id=payload.message_id,
-                content=backend_response.get("data").get(
-                    "answer"
-                ),  # TODO: CONFIRM THIS
-                terms=backend_response.get("data").get("terms"),
-                intent=backend_response.get("data").get("intent"),
-                dashboards=backend_response.get("data").get("dashboards"),
-            )
+            if use_conversation_persistence:
+                # persist assistant message
+                persist_response = await chat_history.persist(
+                    role="assistant",
+                    message_id=payload.message_id,
+                    content=backend_response.get("data").get(
+                        "answer"
+                    ),  # TODO: CONFIRM THIS
+                    terms=backend_response.get("data").get("terms"),
+                    intent=backend_response.get("data").get("intent"),
+                    dashboards=backend_response.get("data").get("dashboards"),
+                )
 
             return build_response(backend_response, [], {}, exec_time)
 
