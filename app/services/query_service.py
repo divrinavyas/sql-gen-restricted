@@ -944,6 +944,8 @@ def create_summary_prompt(
             f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
             f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+            f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
+            f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
             + additional_instructions
         )
     else:
@@ -992,6 +994,8 @@ def create_summary_prompt(
             f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
             f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+            f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
+            f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
             + additional_instructions
         )
 
