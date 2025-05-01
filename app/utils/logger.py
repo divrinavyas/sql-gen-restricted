@@ -1,4 +1,6 @@
 import sys
+import os
+import threading
 from loguru import logger as loguru_logger
 from contextvars import ContextVar
 from dotenv import load_dotenv
@@ -18,7 +20,7 @@ class ContextPreservingLogger:
         self._logger = logger
 
     def _wrap_with_context(self, level: str, *args, **kwargs):
-        # Get request context with safe defaults
+        # Capture context variables at call time, not when thread runs
         try:
             transaction_id = transaction_context.get()
             user_id = user_context.get()
@@ -39,19 +41,35 @@ class ContextPreservingLogger:
             message = ""
 
         # Process structured logging data efficiently
-        extra_data = kwargs.pop("extra", {})
+        extra_data = kwargs.pop("extra", {}) if "extra" in kwargs else {}
+        team_id = kwargs.pop("team_id", "") if "team_id" in kwargs else ""
 
-        # Create a new bound logger with all context
-        contextual_logger = self._logger.bind(
-            transaction_id=transaction_id,
-            user_id=user_id,
-            team_id=kwargs.pop("team_id", ""),
-            **extra_data,
-        )
+        # Create a copy of kwargs to avoid thread safety issues
+        kwargs_copy = kwargs.copy() if kwargs else {}
 
-        # Get and call the appropriate logging method
-        log_method = getattr(contextual_logger, level.lower())
-        log_method(message, **kwargs)
+        # Define the actual logging function to run in a thread
+        def do_logging():
+            try:
+                # Create a new bound logger with all context
+                contextual_logger = self._logger.bind(
+                    transaction_id=transaction_id,
+                    user_id=user_id,
+                    team_id=team_id,
+                    **extra_data,
+                )
+
+                # Get and call the appropriate logging method
+                log_method = getattr(contextual_logger, level.lower())
+                log_method(message, **kwargs_copy)
+            except Exception as e:
+                # Failsafe for any errors in the logging thread
+                # Print to stderr directly as a last resort
+                print(f"Error in logging thread: {e}", file=sys.stderr)
+
+        # Start a daemon thread for logging
+        # Daemon threads don't prevent the program from exiting
+        thread = threading.Thread(target=do_logging, daemon=True)
+        thread.start()
 
     def info(self, *args, **kwargs):
         self._wrap_with_context("INFO", *args, **kwargs)
@@ -81,11 +99,15 @@ class LoggerManager:
             LoggerManager._initialized = True
 
     @staticmethod
-    def _setup_logger(initial_level="INFO"):
+    def _setup_logger(initial_level=None):
+        # Use LOG_LEVEL environment variable if available, otherwise default to INFO
+        if initial_level is None:
+            initial_level = os.getenv("LOG_LEVEL", "INFO")
+
         my_format = (
             "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
             "<level>{level: <8}</level> | "
-            "Microservice: <cyan>Cockpit-GenAI-Query</cyan> | "
+            "Microservice: <cyan>Cockpit-GenAI-Restrc-Query</cyan> | "
             "Transaction ID: <cyan>{extra[transaction_id]}</cyan> | "
             "User ID: <cyan>{extra[user_id]}</cyan> | "
             "Team ID: <cyan>{extra[team_id]}</cyan> | "
@@ -96,19 +118,22 @@ class LoggerManager:
         # Remove default logger
         loguru_logger.remove()
 
-        # Add file handler with both time and size based rotation
-        loguru_logger.add(
-            "logs/app_{time:YYYY-MM-DD}.log",
-            rotation="50 MB",  # Rotate at 50MB
-            retention="10 days",
-            level=initial_level,
-            format=my_format,
-            serialize=True,
-            enqueue=True,  # Thread-safe logging
-            backtrace=True,
-            diagnose=True,
-            catch=True,  # Catch errors within logging to prevent app crashes
-        )
+        # Only add file handler if KEYVAULT_ENV is not an empty string
+        keyvault_env = os.getenv("KEYVAULT_ENV", "")
+        if keyvault_env != "":
+            # Add file handler with both time and size based rotation
+            loguru_logger.add(
+                "logs/app_{time:YYYY-MM-DD}.log",
+                rotation="50 MB",  # Rotate at 50MB
+                retention="10 days",
+                level=initial_level,
+                format=my_format,
+                serialize=True,
+                enqueue=True,  # Thread-safe logging
+                backtrace=True,
+                diagnose=True,
+                catch=True,  # Catch errors within logging to prevent app crashes
+            )
 
         # Add console handler
         loguru_logger.add(
