@@ -110,6 +110,8 @@ class ChatHistoryManager:
     ) -> PersistResponse:
         if isinstance(role, str):
             role = self.Role(role).value
+        
+        response = PersistResponse(persisted_on_mongo=False, persisted_on_redis=False)
 
         try:
             # persist in MongoDB
@@ -126,14 +128,21 @@ class ChatHistoryManager:
                 sentAt=get_timestamp(string_format="string"),
             )
             await self._persist_mongo(message=message)
+            response.persisted_on_mongo = True
+        
+        except Exception as e:
+            self.logger.error(f"Failed to persist MongoDB: {e}")
 
+
+        try:
             # persist in Redis
             message = RedisMessage(
                 role=role, content=f"{role}- {content} \n"
             ).model_dump()
             await self._persist_redis(message_id=message_id, message=message)
-
-            return PersistResponse(persisted_on_mongo=True, persisted_on_redis=True)
+            response.persisted_on_redis = True
 
         except Exception as e:
-            raise
+            self.logger.error(f"Failed to persist Redis: {e}")
+
+        return response
