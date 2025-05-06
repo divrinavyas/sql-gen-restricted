@@ -32,6 +32,7 @@ class PepGenAPIVersion(Enum):
 
 class Models(Enum):
     LLAMA_INSTRUCT_3_1 = "llama-3.1-70b-instruct"
+    LLAMA_INSTRUCT_3_3 = "llama-3.3-70b-instruct"
 
 
 def get_headers(bearer_token: str) -> Dict[str, str]:
@@ -81,7 +82,7 @@ class PepXLlama:
     def __init__(
         self,
         bearer_token: str = "",
-        model: str = "",
+        model: str = "llama-3.3-70b-instruct",
         max_token: int = 500,
         temperature: float = 0,
         top_n: int = 1,
@@ -124,7 +125,7 @@ class PepXLlama:
         total_tokens = usage.get("total_tokens", 0)
 
         # Calculate cost (example rates - adjust based on your models)
-        cost_rates = {"llama-3.1": {"prompt": 0, "completion": 0}}
+        cost_rates = {"llama-3.3": {"prompt": 0, "completion": 0}}
         model_rates = cost_rates.get(self.model, {"prompt": 0, "completion": 0})
         cost_usd = (prompt_tokens * model_rates["prompt"]) + (
             completion_tokens * model_rates["completion"]
@@ -160,7 +161,10 @@ class PepXLlama:
         Raises:
             ValueError: If the query format is invalid or no prompt is provided
         """
-        if self.model not in [Models.LLAMA_INSTRUCT_3_1.value]:
+        if self.model not in [
+            Models.LLAMA_INSTRUCT_3_1.value,
+            Models.LLAMA_INSTRUCT_3_3.value,
+        ]:
             raise ValueError("Model name is incorrect, you can choose only 'llama'")
         api_gateway_hostname = self.api_gateway_hostname
 
@@ -173,19 +177,39 @@ class PepXLlama:
 
         headers = self.headers
         endpoint = f"{api_gateway_hostname}/{PepGenAPIVersion.V2.value}/llm/metallama/generate-response"
+
+        # Create a sanitized version of the prompt for the request
+        sanitized_prompt = prompt
+
+        # Special handling for complex prompts with JSON structures
+        try:
+            # Check if there are JSON-like structures in the prompt that may need special handling
+            if '"infM"' in sanitized_prompt or '"-infM"' in sanitized_prompt:
+                self.logger.info("Detected potential problematic values in JSON (infM)")
+                # Replace problematic values with string representations
+                sanitized_prompt = sanitized_prompt.replace('"infM"', '"Infinity"')
+                sanitized_prompt = sanitized_prompt.replace('"-infM"', '"-Infinity"')
+
+        except Exception as e:
+            # If any errors occur during sanitization, log them and continue with original prompt
+            self.logger.warning(
+                f"Error during prompt sanitization: {e}. Using original prompt."
+            )
+            sanitized_prompt = prompt
+
         body = {
-            "generation_model": "llama-3.1-70b-instruct",
+            "generation_model": self.model,
             "max_tokens": 3000,
             "temperature": 0,
             "top_p": 0.01,
             "presence_penalty": 0,
             "frequency_penalty": 0,
             "tools_choice": "auto",
-            "custom_prompt": prompt,
+            "custom_prompt": sanitized_prompt,
             "raw_response": True,
         }
         try:
-            self.logger.info("Invoking Llama model")
+            self.logger.info(f"Invoking Llama model: {self.model}")
             start_time = time.time()
             async with aiohttp.ClientSession() as session:
                 async with session.post(
@@ -198,8 +222,11 @@ class PepXLlama:
                         )
                         return formatted_res
                     else:
-                        res = response.json()
-                        self.logger.debug(f"Error in Llama invoke. Reason {res}")
+                        # Properly await the json response
+                        res = await response.text()
+                        self.logger.error(
+                            f"Error in Llama invoke. Status: {response.status}, Reason: {res}"
+                        )
                         response.raise_for_status()
         except Exception as e:
             self.logger.error(f"Failed generating response. Reason: {e}")

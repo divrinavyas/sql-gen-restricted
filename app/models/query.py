@@ -1,12 +1,14 @@
 from typing import List, Any, Optional, Union, Dict
 from pydantic import BaseModel, Field
 
+
 # Input payload for /process_query
 class QueryPayload(BaseModel):
     query: str
     chat_title: str
     conversation_id: str
     message_id: str
+    show_summary: bool = False
 
 
 class ErrorResponse(BaseModel):
@@ -29,9 +31,11 @@ class QAResponseData(BaseModel):
     dashboards: Optional[List[dict]] = Field(default_factory=list)
     total_dashboards: int = 0
 
+
 class QAResponse(BaseModel):
     status: str
     data: QAResponseData
+
 
 class SQLExecData(BaseModel):
     data: List[List[int]]
@@ -48,13 +52,17 @@ class SQLQueryResult(BaseModel):
     assumptions: Optional[Dict] = Field(default_factory=dict)
     status: Optional[str] = None  # Added status field
     error: Optional[str] = None  # Added error field
-    
+
+
 class SQLOutput(BaseModel):
     sub_master: str
     queries: List[SQLQueryResult] = Field(default_factory=list)
-    
+
+
 class FinalResponse(BaseModel):
     backend_response: QAResponse
     sql_outputs: Optional[List[SQLOutput]] = Field(default_factory=list)
-    summary_response: Optional[Union[SummaryResponse, dict]] = Field(default_factory=dict)
+    summary_response: Optional[Union[SummaryResponse, dict]] = Field(
+        default_factory=dict
+    )
     time_taken: Optional[dict] = Field(default_factory=dict)
