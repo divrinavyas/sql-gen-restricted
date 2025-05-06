@@ -129,6 +129,7 @@ class ChatHistoryManager:
             )
             await self._persist_mongo(message=message)
             response.persisted_on_mongo = True
+            self.logger.error(f"Successfully persisted on MongoDB")
         
         except Exception as e:
             self.logger.error(f"Failed to persist MongoDB: {e}")
@@ -141,6 +142,7 @@ class ChatHistoryManager:
             ).model_dump()
             await self._persist_redis(message_id=message_id, message=message)
             response.persisted_on_redis = True
+            self.logger.error(f"Successfully persisted on Redis")
 
         except Exception as e:
             self.logger.error(f"Failed to persist Redis: {e}")
