@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     # Application-specific variables
     qa_backend_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QA-BACKEND-HOSTNAME")
     ingestion_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}TLM")
+    cfg_schema: Optional[str] = Field(default=None, validation_alias=f"{ENV}CFG-SCHEMA")
     kg_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}KNOWLEDGE-GRAPH-HOSTNAME")
     sql_exec_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SQL-EXEC-HOSTNAME")
     summary_service_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SUMMARY-SERVICE-HOSTNAME")
@@ -47,6 +48,7 @@ class Settings(BaseSettings):
         env_kwargs = {
             "qa_backend_hostname": os.getenv(f"{ENV}QA-BACKEND-HOSTNAME"),
             "ingestion_hostname": os.getenv(f"{ENV}TLM"),
+            "cfg_schema": os.getenv(f"{ENV}CFG-SCHEMA"),
             "kg_hostname": os.getenv(f"{ENV}KNOWLEDGE-GRAPH-HOSTNAME"),
             "sql_exec_hostname": os.getenv(f"{ENV}SQL-EXEC-HOSTNAME"),
             "summary_service_hostname": os.getenv(f"{ENV}SUMMARY-SERVICE-HOSTNAME"),
@@ -83,6 +85,7 @@ class Settings(BaseSettings):
             secrets_to_fetch = {
                 "QA-BACKEND-HOSTNAME": "qa_backend_hostname",
                 "TLM": "ingestion_hostname",
+                "CFG-SCHEMA": "cfg_schema",
                 "KNOWLEDGE-GRAPH-HOSTNAME": "kg_hostname",
                 "SQL-EXEC-HOSTNAME": "sql_exec_hostname",
                 "SUMMARY-SERVICE-HOSTNAME": "summary_service_hostname",
