@@ -457,13 +457,13 @@ class SDVS:
             
             #sync domain values for domain types
             schemas=  await self.get_schema(logger)
-            print(schemas)
+            # print(schemas)
             # schema="sem_glbl_fincl_cpgpt_cfg"
             for schema in schemas.get('schemas'):
                 logger.info({
                     "before_data": {
                         "service_name": constants.SDVS_GET,
-                        "action_type": f"sdvs_logic_schema_table_col initiated for Schema {schema} ",
+                        "action_type": f"sdvs_logic_schema_table_col initiated for Schema {schema} , {CFG_SCHEMA}",
                         "received_input": email
                     },
                     "after_data":{
