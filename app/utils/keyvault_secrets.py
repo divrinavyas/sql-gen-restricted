@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     qa_backend_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QA-BACKEND-HOSTNAME")
     ingestion_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}TLM")
     cfg_schema: Optional[str] = Field(default=None, validation_alias=f"{ENV}CFG-SCHEMA")
+    catalog_name: Optional[str] = Field(default=None, validation_alias=f"{ENV}CATALOG-NAME")
     kg_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}KNOWLEDGE-GRAPH-HOSTNAME")
     sql_exec_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SQL-EXEC-HOSTNAME")
     summary_service_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SUMMARY-SERVICE-HOSTNAME")
@@ -59,6 +60,7 @@ class Settings(BaseSettings):
             "qa_backend_hostname": os.getenv(f"{ENV}QA-BACKEND-HOSTNAME"),
             "ingestion_hostname": os.getenv(f"{ENV}TLM"),
             "cfg_schema": os.getenv(f"{ENV}CFG-SCHEMA"),
+            "catalog_name": os.getenv(f"{ENV}CATALOG-NAME"),
             "kg_hostname": os.getenv(f"{ENV}KNOWLEDGE-GRAPH-HOSTNAME"),
             "sql_exec_hostname": os.getenv(f"{ENV}SQL-EXEC-HOSTNAME"),
             "summary_service_hostname": os.getenv(f"{ENV}SUMMARY-SERVICE-HOSTNAME"),
@@ -103,6 +105,7 @@ class Settings(BaseSettings):
                 "QA-BACKEND-HOSTNAME": "qa_backend_hostname",
                 "TLM": "ingestion_hostname",
                 "CFG-SCHEMA": "cfg_schema",
+                "CATALOG-NAME": "catalog_name",
                 "KNOWLEDGE-GRAPH-HOSTNAME": "kg_hostname",
                 "SQL-EXEC-HOSTNAME": "sql_exec_hostname",
                 "SUMMARY-SERVICE-HOSTNAME": "summary_service_hostname",
