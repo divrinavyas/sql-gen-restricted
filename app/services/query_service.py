@@ -924,7 +924,7 @@ def create_summary_prompt(
             f"1. Generate your response strictly in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
             f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-            f"   - **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M\n"
+            f"   - **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
             f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
             f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
             f"3. When SQL results contain multiple values or units:\n"
@@ -944,6 +944,8 @@ def create_summary_prompt(
             f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
             f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+            f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
+            f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
             + additional_instructions
         )
     else:
@@ -972,7 +974,7 @@ def create_summary_prompt(
             f"1. Generate your response strictly in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
             f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-            f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M\n"
+            f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
             f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
             f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
             f"3. When SQL results contain multiple values or units:\n"
@@ -992,6 +994,8 @@ def create_summary_prompt(
             f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
             f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+            f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
+            f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
             + additional_instructions
         )
 
