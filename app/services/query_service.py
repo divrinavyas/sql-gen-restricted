@@ -205,7 +205,7 @@ async def execute_query_logic(
     backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
 
     try:
-        use_conversation_persistence = False
+        use_conversation_persistence = True
         if use_conversation_persistence:
             convhistory_time = time.time()
             # chat history integration
