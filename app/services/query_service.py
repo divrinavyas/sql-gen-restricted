@@ -1002,26 +1002,24 @@ def create_summary_prompt(
     return prompt
 
 
-def create_summary_sort_prompt(
-    query: str, summary_response: str, hint_sort: str
-) -> str:
+def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
-        f"You are given a response to a query. This response may contain numeric values along with their corresponding keys. "
-        f"Your task is to **only sort the numeric values** based on the hint provided, **without altering any other part of the response**. "
-        f"Do not modify, add, or remove any text outside of the sorting operation. "
-        f"Here are the details:\n\n"
-        f"### Query\n{query}\n\n"
-        f"### Original Response\n{summary_response}\n\n"
-        f"### Hint for Sorting\n{hint_sort}\n\n"
-        f"### Instructions\n"
-        f"1. Identify the numeric values and their corresponding keys in the response.\n"
-        f"2. Sort the numeric values **strictly based on the hint provided**.\n"
-        f"3. Ensure that the rest of the response remains **unchanged**.\n"
-        f"4. Do not add, remove, or modify any text outside of the sorting operation.\n"
-        f"5. Return the response with **only the numeric values sorted** as per the hint.\n\n"
-        f"### Important Notes\n"
-        f"- If the hint does not apply to the response (e.g., no numeric values to sort), return the original response as-is.\n"
-        f"- Preserve the formatting of the response, including Markdown, tables, or any other structures.\n"
-        f"- Do not introduce any additional explanations or comments in the response.\n"
-        + f"{negative_format}"
+        "You are a data transformation assistant. You are given a structured text response that contains a list of bullet-point items, each with a numeric value (e.g., in dollars).\n\n"
+        "Your ONLY task is to:\n"
+        "- Extract all bullet items that contain numeric values.\n"
+        "- Parse each numeric value into a float, ignoring currency symbols like `$`, suffixes like `M` or `K`, and treating values in parentheses (e.g., `$(500.0)`) as negative.\n"
+        "- Sort the bullet items by the extracted float value in the direction specified in the hint.\n"
+        "- Replace the original bullet list in the text with the sorted version, keeping the same bullet formatting and indentation.\n"
+        "- Do NOT modify any other text in the response.\n\n"
+        "### Response to Sort:\n"
+        f"{summary_response}\n\n"
+        "### Sorting Hint:\n"
+        f"{hint_sort}\n\n"
+        "### Rules:\n"
+        "1. Extract the numeric value from each bullet item. Ignore dollar signs, commas, 'M' or 'K' suffixes.\n"
+        "2. Convert parentheses around dollar values (e.g., `$(144.78)M`) into negative numbers.\n"
+        "3. Sort the list numerically using the sort order from the hint.\n"
+        "4. Format negative values using parentheses in the final output (e.g., `$-144.78M` becomes `$(144.78)M`).\n"
+        "5. Do not alter any non-bullet sections of the text (headings, explanations, glossary, etc.).\n"
+        "6. Do not repeat the hint, query, or provide any extra commentary.\n"
     )
