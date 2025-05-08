@@ -1022,4 +1022,5 @@ def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str
         "4. Format negative values using parentheses in the final output (e.g., `$-144.78M` becomes `$(144.78)M`).\n"
         "5. Do not alter any non-bullet sections of the text (headings, explanations, glossary, etc.).\n"
         "6. Do not repeat the hint, query, or provide any extra commentary.\n"
+        "7. Return ONLY the sorted response, without any additional information."
     )
