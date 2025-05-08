@@ -16,6 +16,8 @@ INGESTION_HOSTNAME = os.getenv('KG_HOSTNAME') if os.getenv('KG_HOSTNAME') else s
 SQL_EXEC_API_URL = settings.sql_exec_hostname + '/api/v2/query'
 # POST_KG_API_URL = "https://pep-cpgpt-cgf-knowledgegraph.global.gw01.aks01.eus.nonprod.azure.intra.pepsico.com"
 POST_KG_API_URL = os.getenv('KG_HOSTNAME') if os.getenv('KG_HOSTNAME') else settings.kg_hostname 
+CFG_SCHEMA =  settings.cfg_schema 
+CATALOG_NAME =  settings.catalog_name 
 
 GET_TERMS_BY_TYPES_API_URL = INGESTION_HOSTNAME + '/api/v1/tlm/terms_for_business_types'
 GET_TERMS_API_URL = INGESTION_HOSTNAME + '/api/v1/tlm/terms'
@@ -456,13 +458,13 @@ class SDVS:
             
             #sync domain values for domain types
             schemas=  await self.get_schema(logger)
-            print(schemas)
+            # print(schemas)
             # schema="sem_glbl_fincl_cpgpt_cfg"
             for schema in schemas.get('schemas'):
                 logger.info({
                     "before_data": {
                         "service_name": constants.SDVS_GET,
-                        "action_type": f"sdvs_logic_schema_table_col initiated for Schema {schema} ",
+                        "action_type": f"sdvs_logic_schema_table_col initiated for Schema {schema} , {CATALOG_NAME}.{CFG_SCHEMA}",
                         "received_input": email
                     },
                     "after_data":{
@@ -470,15 +472,15 @@ class SDVS:
                 })
            
                 sql_query = f"""select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
-                            from uc_dev_cgf_mdip_01.{schema}.attributedomains;"""
+                            from {CATALOG_NAME}.{schema}.attributedomains;"""
            
                 domain_response = await self.fetch_sql_data_domain(sql_query, logger,email)
 
                 ref_table_query = f"""select TABLE_NM, COLUMN_NM, TYPE_NM as Type, TYPE_ACTION as Action
-                                from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg_dev.attributedomaintypes;"""
+                                from {CATALOG_NAME}.{CFG_SCHEMA}.attributedomaintypes;"""
                 ref_response= await self.fetch_sql_data(ref_table_query, logger,email)
 
-                schema_ref_query = f"""select * from uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_cfg_dev.schemametadata;"""
+                schema_ref_query = f"""select * from {CATALOG_NAME}.{CFG_SCHEMA}.schemametadata;"""
                 response = await self.fetch_sql_data(schema_ref_query, logger,email)
                 # print(response)
                 data = response
