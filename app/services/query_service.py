@@ -765,32 +765,41 @@ def generate_calculation_section(calculations_results, logger):
         return ""
 
     formatted_results = []
-
     for item in calculations_results:
         if (
             item
-            and isinstance(item, dict)
             and "calculation_result" in item
             and isinstance(item["calculation_result"], list)
         ):
             for calculation in item["calculation_result"]:
-                math_analysis = calculation.get("mathematical_analysis", {})
-                calc_block = math_analysis.get("calculations", {})
-                expr_values = calc_block.get("custom_expression", [])
+                if (
+                    "mathematical_analysis" in calculation
+                    and "calculations" in calculation["mathematical_analysis"]
+                    and "custom_expression"
+                    in calculation["mathematical_analysis"]["calculations"]
+                ):
+                    logger.info(
+                        f"The Suggested expressions for the query: {calculation['query']}: {calculation['mathematical_analysis']['suggested_expression']}"
+                    )
+                    expr_values = calculation["mathematical_analysis"]["calculations"][
+                        "custom_expression"
+                    ]
 
-                if expr_values and isinstance(expr_values, list):
-                    # Optional logging
-                    if "query" in calculation and "suggested_expression" in math_analysis:
-                        logger.info(
-                            f"The Suggested expressions for the query: {calculation['query']}: {math_analysis['suggested_expression']}"
-                        )
-
+                    # Extract key-result pairs
                     key_result_pairs = {}
-                    for val in expr_values:
-                        if isinstance(val, dict) and "key" in val and "result" in val:
-                            key_result_pairs[val["key"]] = format_large_number(val["result"])
+                    if isinstance(expr_values, list):
+                        for val in expr_values:
+                            if (
+                                isinstance(val, dict)
+                                and "key" in val
+                                and "result" in val
+                            ):
+                                key_result_pairs[val["key"]] = format_large_number(
+                                    val["result"]
+                                )
 
-                    result_string = f"Sub-master query: {item.get('sub_master', 'N/A')}\n"
+                    # Format the sub_master query and key-result pairs into a string
+                    result_string = f"Sub-master query: {item['sub_master']}\n"
                     result_string += "Calculation results:\n"
                     for key, result in key_result_pairs.items():
                         result_string += f"  - {key}: {result}\n"
@@ -800,9 +809,10 @@ def generate_calculation_section(calculations_results, logger):
     if not formatted_results:
         return ""
 
+    # Combine all formatted results into a single string
     return (
         "Additionally, use this calculation value provided based on the SQL outputs:\n\n"
-        " - **Important**: If a calculation section is provided with results, include ALL fields/values mentioned in the calculation section in your response.\n\n"
+        " - **Important**: If a calculation section is provided with results, include ALL fields/values mentioned in the calculation section in your response.\n\n "
         + "\n\n".join(formatted_results)
         + "\n\n"
     )
