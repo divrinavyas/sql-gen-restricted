@@ -188,15 +188,26 @@ async def timed_request(method, url, headers=None, payload=None, logger=None):
         return response_json
 
 
-def format_large_number(num):
-    # if abs(num) >= 1_000_000_000:
-    #     return f"{round(num / 1_000_000_000, 3):.2f}B"  # Round after dividing by a billion
-    if abs(num) >= 1_000_000:
-        return f"{round(num / 1_000_000, 3):,.2f}M"  # Round after dividing by a million
-    elif abs(num) >= 1_000:
-        return f"{round(num / 1_000, 3):,.2f}K"  # Round after dividing by a thousand
-    else:
-        return f"{round(num, 3):,.2f}"  # Round to 2 decimal points for smaller numbers
+def format_large_number(num, scale=None):
+    """
+    Formats a number into a human-readable string.
+
+    If scale == 'Thousands', divide by 1000 and return result with 'K'.
+    If scale is None, auto-scale using M/K logic.
+    """
+    try:
+        if scale == "Thousands":
+            num_in_thousands = num / 1000
+            return f"{round(num_in_thousands, 3):,.2f}K"
+        elif abs(num) >= 1_000_000:
+            return f"{round(num / 1_000_000, 3):,.2f}M"
+        elif abs(num) >= 1_000:
+            return f"{round(num / 1_000, 3):,.2f}K"
+        else:
+            return f"{round(num, 3):,.2f}"
+    except Exception:
+        return str(num)
+
 
 
 async def execute_query_logic(
@@ -629,75 +640,74 @@ async def generate_summary_response(
     response_prefix = generate_response_prefix(
         payload.query, backend_response.get("data", {}).get("framed_question", "")
     )
-    # Create a formatted version of sql_outputs for the prompt
+
     formatted_sql_outputs = []
 
     for group in sql_outputs:
-        if not group.get("queries"):  # Skip groups with no queries
+        if not group.get("queries"):
             continue
 
         formatted_queries = []
         for query in group["queries"]:
-            # Safely get response with default empty dict if None
-            response = query.get("response")
-            if response is None:
-                response = {}
+            response = query.get("response") or {}
 
-            # Create a copy if it's a dict/list, otherwise use as-is
             try:
-                formatted_response = (
-                    response.copy() if hasattr(response, "copy") else response
-                )
+                formatted_response = response.copy() if hasattr(response, "copy") else response
             except AttributeError:
                 formatted_response = response
 
             formatted_response_scaled = {}
 
-            # Format numeric values in the response
+            glossary = backend_response.get("data", {}).get("glossary", [])
+            # Extract scale information from glossary if available
+            scale = "Thousands" if any(
+                item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", [])
+                for item in glossary
+            ) else None
+
             if isinstance(formatted_response, dict):
                 for key, value in formatted_response.items():
-                    # New logic: Check if key is numeric (could be string representation of number)
-                    try:
-                        # Try to convert key to float
-                        num_key = float(key)
-                        # Format the numeric key
-                        formatted_key = format_large_number(num_key)
-                        # Handle the value
-                        if isinstance(value, (int, float)):
-                            formatted_response_scaled[formatted_key] = (
-                                format_large_number(value)
-                            )
-                        else:
-                            formatted_response_scaled[formatted_key] = value
-                    except (ValueError, TypeError):
-                        # Key is not numeric, use original key and handle value normally
+                    # Special case for 'values' key (list of numbers)
+                    if key == "values" and isinstance(value, list):
+                        scaled_values = []
+                        for item in value:
+                            if isinstance(item, (int, float)):
+                                scaled_values.append(format_large_number(item, scale))
+                            else:
+                                scaled_values.append(item)
+                        formatted_response_scaled[key] = scaled_values
+                    else:
+                        try:
+                            # Try to convert numeric key
+                            num_key = float(key)
+                            formatted_key = format_large_number(num_key, scale)
+                        except (ValueError, TypeError):
+                            formatted_key = key
+
                         if isinstance(value, list):
-                            formatted_response_scaled[key] = [
-                                format_large_number(item)
-                                if isinstance(item, (int, float))
-                                else item
+                            formatted_response_scaled[formatted_key] = [
+                                format_large_number(item, scale)
+                                if isinstance(item, (int, float)) else item
                                 for item in value
                             ]
                         elif isinstance(value, (int, float)):
-                            formatted_response_scaled[key] = format_large_number(value)
+                            if scale == "Thousands":
+                                value /= 1000
+                            formatted_response_scaled[formatted_key] = format_large_number(value, scale)
                         else:
-                            formatted_response_scaled[key] = value
+                            formatted_response_scaled[formatted_key] = value
+
             elif isinstance(formatted_response, list):
                 formatted_response_scaled = [
-                    format_large_number(item)
-                    if isinstance(item, (int, float))
-                    else item
+                    format_large_number(item, scale)
+                    if isinstance(item, (int, float)) else item
                     for item in formatted_response
                 ]
 
-            formatted_queries.append(
-                {
-                    **query,
-                    "response": formatted_response_scaled
-                    if formatted_response_scaled
-                    else formatted_response,
-                }
-            )
+            formatted_queries.append({
+                **query,
+                "response": formatted_response_scaled if formatted_response_scaled else formatted_response,
+            })
 
         formatted_sql_outputs.append({**group, "queries": formatted_queries})
 
@@ -724,29 +734,16 @@ async def generate_summary_response(
 
     if backend_response.get("data", {}).get("sort_on", False):
         start_time = time.time()
-        prompt = create_summary_sort_prompt(
+        sort_prompt = create_summary_sort_prompt(
             payload.query,
             summary_response.get("response", ""),
             str(backend_response["data"].get("sort_on")),
         )
-        llama = PepXLlama(
-            bearer_token=auth_token,
-            max_token=500,
-            temperature=0.7,
-            top_n=1,
-            logger=logger,
-        )
-        summary_sorted_response = await llama.invoke(prompt)
-
+        summary_sorted_response = await llama.invoke(sort_prompt)
         summary_sort_time = time.time() - start_time
         return summary_sorted_response, summary_time, summary_sort_time
     else:
-        return (
-            summary_response,
-            summary_time,
-            0,
-        )  # 0 is for summary_sort_time for case when no sorting is required
-
+        return summary_response, summary_time, 0
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
@@ -768,41 +765,32 @@ def generate_calculation_section(calculations_results, logger):
         return ""
 
     formatted_results = []
+
     for item in calculations_results:
         if (
             item
+            and isinstance(item, dict)
             and "calculation_result" in item
             and isinstance(item["calculation_result"], list)
         ):
             for calculation in item["calculation_result"]:
-                if (
-                    "mathematical_analysis" in calculation
-                    and "calculations" in calculation["mathematical_analysis"]
-                    and "custom_expression"
-                    in calculation["mathematical_analysis"]["calculations"]
-                ):
-                    logger.info(
-                        f"The Suggested expressions for the query: {calculation['query']}: {calculation['mathematical_analysis']['suggested_expression']}"
-                    )
-                    expr_values = calculation["mathematical_analysis"]["calculations"][
-                        "custom_expression"
-                    ]
+                math_analysis = calculation.get("mathematical_analysis", {})
+                calc_block = math_analysis.get("calculations", {})
+                expr_values = calc_block.get("custom_expression", [])
 
-                    # Extract key-result pairs
+                if expr_values and isinstance(expr_values, list):
+                    # Optional logging
+                    if "query" in calculation and "suggested_expression" in math_analysis:
+                        logger.info(
+                            f"The Suggested expressions for the query: {calculation['query']}: {math_analysis['suggested_expression']}"
+                        )
+
                     key_result_pairs = {}
-                    if isinstance(expr_values, list):
-                        for val in expr_values:
-                            if (
-                                isinstance(val, dict)
-                                and "key" in val
-                                and "result" in val
-                            ):
-                                key_result_pairs[val["key"]] = format_large_number(
-                                    val["result"]
-                                )
+                    for val in expr_values:
+                        if isinstance(val, dict) and "key" in val and "result" in val:
+                            key_result_pairs[val["key"]] = format_large_number(val["result"])
 
-                    # Format the sub_master query and key-result pairs into a string
-                    result_string = f"Sub-master query: {item['sub_master']}\n"
+                    result_string = f"Sub-master query: {item.get('sub_master', 'N/A')}\n"
                     result_string += "Calculation results:\n"
                     for key, result in key_result_pairs.items():
                         result_string += f"  - {key}: {result}\n"
@@ -812,14 +800,12 @@ def generate_calculation_section(calculations_results, logger):
     if not formatted_results:
         return ""
 
-    # Combine all formatted results into a single string
     return (
         "Additionally, use this calculation value provided based on the SQL outputs:\n\n"
-        " - **Important**: If a calculation section is provided with results, include ALL fields/values mentioned in the calculation section in your response.\n\n "
+        " - **Important**: If a calculation section is provided with results, include ALL fields/values mentioned in the calculation section in your response.\n\n"
         + "\n\n".join(formatted_results)
         + "\n\n"
     )
-
 
 def generate_response_prefix(user_query, framed_query):
     if user_query.strip().lower().rstrip(
