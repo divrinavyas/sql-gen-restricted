@@ -20,6 +20,88 @@ class UniversalDataAnalyzer:
         cleaned = cleaned.strip()
         return json.loads(cleaned)
 
+    async def get_final_answer(self, calculation_results, calculation_steps, auth_token):
+        lines = []
+        for item in calculation_results:
+            group_label = item.get("group_label", "N/A")
+            calc_result = item.get("calculation_result", {})
+            values = calc_result.get("numeric_values_1", [])
+
+            # Use first value in numeric_values_1 as group value
+            group_value = values[0] if values else "N/A"
+
+            # Optional: Format with commas and 2 decimal places
+            try:
+                group_value_formatted = f"{float(group_value):,.2f}"
+            except Exception:
+                group_value_formatted = str(group_value)
+
+            lines.append(f"Group {group_label}: {group_value_formatted}")
+
+        data = "\n".join(lines)
+
+        prompt = f"""
+        You are a skilled data analyst.
+
+        IMPORTANT: Read all instructions before generating your response. Your output must be a **single valid JSON object** without any markdown, commentary, or newlines.
+
+        **Input Overview:**
+        - You are given:
+          1. `group_results`: contains the final numeric values from previous calculations (already aggregated per group).
+          2. `calculation_steps`: a list of mathematical formulas referencing these group values using their group labels (e.g., Group 1, Group 2, etc.).
+
+        ---
+
+        **Task Objective:**
+        Using the `group_results` and `calculation_steps`, perform the following:
+
+        **Part 1: Normalize Input**
+        - For each item in `group_results`, extract:
+            - The `group_label` (e.g., "1", "2", etc.)
+            - The numeric value to be used from the `calculation_result` → `numeric_values_1` (this is the **evaluated result of prior calculation**).
+        - Assign these to variables like `group_1`, `group_2`, etc. based on their labels.
+
+        **Part 2: Apply Expressions**
+        - For each string in `calculation_steps`, which will look like:
+            - `group_1 - group_2`
+            - `((group_1 - group_2) / group_2) * 100`
+            - or similar Python math syntax
+        - Compute the result.
+        - If a referenced group is **missing** from the result, use `0` for that variable.
+
+        ---
+
+        **Output Format:**
+        Return a JSON object with:
+        1. `"group_keys"`: list of all variable names used in the expressions (e.g., ["group_1", "group_2"])
+        2. `"group_values"`: their corresponding numeric values (aligned by order)
+        3. `"calculation_expressions"`: the expressions from `calculation_steps` (unaltered)
+        4. `"results"`: the evaluated results of each expression (in same order)
+
+        ONLY return the JSON object. No markdown or explanation.
+
+        ---
+
+        **Input Data:**
+        group_results = {data}
+        calculation_steps = {calculation_steps}
+        """
+        llama = PepXLlama(
+            bearer_token=auth_token,
+            model="llama-3.3-70b-instruct",
+            max_token=1000,
+            temperature=0.7,
+            top_n=1,
+            logger=self.logger,
+        )
+        # Call Llama to get both numeric values and suggested expression
+        self.logger.debug("**************")
+        self.logger.debug(f"LLM Math prompt: {prompt}")
+        response = await llama.invoke(prompt)
+        response_text = str(response.get("response", ""))
+        response_dict = self.clean_json_response(response_text)
+        return response_dict
+
     async def analyze_data(self, auth_token: str, sql_outputs:str) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.

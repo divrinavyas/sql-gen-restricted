@@ -294,7 +294,8 @@ async def execute_query_logic(
             sql_outputs,
             calculations_results,
             logger,
-            narrative_summary
+            narrative_summary,
+            group_calculation
         )
         logger.debug("generated summary response")
 
@@ -357,7 +358,7 @@ async def process_groups(
     sql_response = backend_response.get("data", {}).get("sql_query", {})
 
     if not sql_response or ("code" in sql_response and sql_response["code"] != 200):
-        return [], 0, 0  # Return SQL time and LLM time as 0
+        return [], 0, 0, []  # Return SQL time and LLM time as 0
 
     sql_queries_groups = sql_response.get("response", [])
     tasks = []
@@ -384,7 +385,7 @@ async def process_groups(
                     group_calculation.append(cal)
 
     if not tasks:
-        return {}, 0, 0  # Return empty dict and time as 0
+        return {}, 0, 0, []  # Return empty dict and time as 0
 
     # Gather results
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -500,13 +501,14 @@ async def generate_summary_response(
     sql_outputs: list,
     calculations_results: list,
     logger,
-    narrative_summary: bool = False
+    narrative_summary: bool = False,
+    group_calculations: list = []
 ):
     if not sql_outputs:
         return {}, 0, 0
 
     start_time = time.time()
-    calculation_section = generate_calculation_section(calculations_results, logger)
+    calculation_section = generate_calculation_section(calculations_results, sql_outputs, group_calculations, logger)
     response_prefix = generate_response_prefix(
         payload.query, backend_response.get("data", {}).get("framed_question", "")
     )
@@ -643,50 +645,83 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
         "time_taken": exec_time,
     }
 
+def generate_calculation_section(sql_outputs, calculations_results, group_calculation, logger):
+    hierarchical_summary = []
 
-def generate_calculation_section(calculations_results, logger):
-    if not calculations_results:
-        return ""
+    for group in sql_outputs:
+        group_label = group.get("group_label", "Unnamed Group")
+        group_summary = f"Group Label: {group_label}\n"
+        queries_summary = []
 
-    formatted_results = []
+        for query_index, query in enumerate(group.get("queries", []), 1):
+            query_label = query.get("sql_query_label", f"Query {query_index}")
+            user_query = query.get("user_query", "")
+            assumptions = query.get("assumptions", {})
+            response = query.get("response", {})
+
+            query_details = f"  Query Label: {query_label}\n"
+            query_details += f"  User Query: {user_query}\n"
+
+            # Add assumptions
+            query_details += "  Assumptions:\n"
+            for key, value in assumptions.items():
+                query_details += f"    - {key}: {value}\n"
+
+            # Add values
+            if 'values' in response:
+                values = response['values']
+                formatted_values = [format_large_number(v) for v in values if isinstance(v, (int, float))]
+                query_details += f"  Values: {formatted_values}\n"
+
+            queries_summary.append(query_details)
+
+        full_group_summary = group_summary + "\n".join(queries_summary)
+        hierarchical_summary.append(full_group_summary)
+
+    groups_info = "\n\n".join(hierarchical_summary)
+
+    formatted_custom_results = []
 
     for item in calculations_results:
-        calculation = item["calculation_result"]
+        group_label = item.get('group_label', 'Unnamed Group')
+        calculation = item.get("calculation_result", {})
+        math_analysis = calculation.get("mathematical_analysis", {})
 
-        if (
-                "mathematical_analysis" in calculation
-                and "calculations" in calculation["mathematical_analysis"]
-                and "custom_expression" in calculation["mathematical_analysis"]["calculations"]
-        ):
-            logger.info(
-                f"The Suggested expressions: {calculation['mathematical_analysis']['suggested_expression']}"
-            )
-            expr_values = calculation["mathematical_analysis"]["calculations"]["custom_expression"]
+        # Extract suggested expressions and calculation results
+        suggested_expressions = math_analysis.get("suggested_expression", [])
+        custom_expressions = math_analysis.get("calculations", {}).get("custom_expression", [])
 
-            key_result_pairs = {}
-            if isinstance(expr_values, list):
-                for val in expr_values:
-                    if isinstance(val, dict) and "key" in val and "result" in val:
-                        key_result_pairs[val["key"]] = format_large_number(val["result"])
+        # Build formatted result string
+        result_string = f"Group {group_label}:\n"
 
-            result_string = f"Group {item['group_label']}:\n"
-            result_string += "Calculation results:\n"
-            for key, result in key_result_pairs.items():
-                result_string += f"  - {key}: {result}\n"
+        if suggested_expressions:
+            result_string += "Suggested Expression(s):\n"
+            for expr in suggested_expressions:
+                result_string += f"  - {expr}\n"
 
-            formatted_results.append(result_string)
+        if custom_expressions:
+            result_string += "Calculation Result(s):\n"
+            for val in custom_expressions:
+                if isinstance(val, dict) and "key" in val and "result" in val:
+                    result_string += f"  - {val['key']}: {format_large_number(val['result'])}\n"
 
-    if not formatted_results:
-        return ""
+        if suggested_expressions or custom_expressions:
+            formatted_custom_results.append(result_string)
 
-    # Combine all formatted results into a single string
-    return (
-        "Additionally, use this calculation value provided based on the SQL outputs:\n\n"
-        " - **Important**: If a calculation section is provided with results, include ALL fields/values mentioned in the calculation section in your response.\n\n "
-        + "\n\n".join(formatted_results)
-        + "\n\n"
+    res =  (
+        "To fully understand the execution, review the hierarchical breakdown of the query:\n\n"
+        + groups_info
+        + "\n\nAdditionally, consider the calculation results derived from the SQL outputs:\n\n"
+        " - **Important**: If a calculation section is provided with results, make sure to include **all** relevant fields and values in your response.\n\n"
+        + "\n".join(formatted_custom_results)
+        + "\n"
     )
-
+    if len(group_calculation):
+        res += (
+                "Use the provided reference calculation step to help construct or validate the final answer to the user's query:\n"
+                + "\n".join(group_calculation)
+        )
+    return res
 
 def generate_response_prefix(user_query, framed_query):
     if user_query.strip().lower().rstrip(
