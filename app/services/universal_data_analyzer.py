@@ -14,14 +14,13 @@ class UniversalDataAnalyzer:
         Initialize the Universal Data Analyzer
         """
 
-    def clean_json_response(self, response):
+    @staticmethod
+    def clean_json_response(response):
         cleaned = re.sub(r"```(?:json)?\s*|\s*```", "", response)
         cleaned = cleaned.strip()
         return json.loads(cleaned)
 
-    async def analyze_data(
-        self, auth_token, sql_outputs: List[Dict[str, Any]], query: str
-    ) -> Dict[str, Any]:
+    async def analyze_data(self, auth_token: str, sql_outputs:str) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
         """
@@ -30,10 +29,15 @@ class UniversalDataAnalyzer:
         You are an advanced data analyst.
 
         IMPORTANT: First read all instructions completely before generating a response. Your output must be a single valid JSON object without any backticks, commentary, newlines, or tab characters.
+        
+        **Input Format:**
+        - `sql_outputs` contains sections labeled with "### Query Label: X" where X is a letter (A, B, etc.)
+        - Each section has a Question and a Response containing answer of the question
+        - `calculation_steps` is a list of mathematical expressions using these labels as variables for your reference
 
         **Task Overview:**
-        1. Extract numeric values from `sql_outputs`.
-        2. Generate a NumExpr-compatible expression based on the `query`.
+        1. Extract numeric values from sub_query answer.
+        2. Understand the sub_query and reference calculation provided and generate a NumExpr-compatible expression.
 
         ---
 
@@ -88,10 +92,7 @@ class UniversalDataAnalyzer:
         ---
 
         **Input Data:**  
-        {json.dumps(sql_outputs)}
-
-        **Query:**  
-        {query}
+        {sql_outputs}
         """
 
         start_time = time.time()
@@ -110,14 +111,12 @@ class UniversalDataAnalyzer:
 
             # Call Llama to get both numeric values and suggested expression
             self.logger.debug("**************")
-            self.logger.debug(f"LLM Math query: {query}")
             self.logger.debug(f"LLM Math prompt: {prompt}")
             response = await llama.invoke(prompt)
             llm_math_pepgenx_call_time = time.time() - start_time
 
             # Ensure the response is a string
             response_text = str(response.get("response", ""))
-            self.logger.debug(f"LLM Math response for query {query}: {response_text}")
 
             # Extract numeric_values_1, numeric_values_2, key_set and suggested expresison from response
             response_dict = self.clean_json_response(response_text)
@@ -237,15 +236,10 @@ class UniversalDataAnalyzer:
                 )
                 calculations["custom_expression_error"] = str(e)
 
-            self.logger.info(
-                f"suggested_expression for query {query} is: {suggested_expression}"
-            )
-
             self.logger.debug("^^^^^^^^^^^^")
             # Combine the response with the evaluated calculations
             return {
                 "original_data": sql_outputs,
-                "query": query,
                 "numeric_values_1": numeric_values_1,
                 "numeric_values_2": numeric_values_2,
                 "mathematical_analysis": {
