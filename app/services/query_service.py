@@ -20,6 +20,9 @@ SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
 WAREHOUSE_STATE_POLL_API = settings.sql_exec_hostname + "/api/get_warehouse_state"
 WAREHOUSE_START_API = settings.sql_exec_hostname + "/api/start_warehouse"
 
+class Scale(Enum):
+    THOUSANDS = "Thousands"
+    NONE = None
 
 async def get_warehouse_state():
     ssl_context = get_ssl_context()
@@ -188,7 +191,7 @@ async def timed_request(method, url, headers=None, payload=None, logger=None):
         return response_json
 
 
-def format_large_number(num, scale=None):
+def format_large_number(num, scale: Scale = Scale.NONE):
     """
     Formats a number into a human-readable string.
 
@@ -196,7 +199,7 @@ def format_large_number(num, scale=None):
     If scale is None, auto-scale using M/K logic.
     """
     try:
-        if scale == "Thousands":
+        if scale == Scale.THOUSANDS:
             num_in_thousands = num / 1000
             return f"{round(num_in_thousands, 3):,.2f}K"
         elif abs(num) >= 1_000_000:
