@@ -719,7 +719,7 @@ def generate_calculation_section(sql_outputs, calculations_results, group_calcul
     if len(group_calculation):
         res += (
                 "Use the provided reference calculation step to help construct or validate the final answer to the user's query:\n"
-                + "\n".join(group_calculation)
+                + "\n".join(str(item) for item in group_calculation)  # Ensures each item is a string
         )
     return res
 
