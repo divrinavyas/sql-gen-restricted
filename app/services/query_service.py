@@ -224,17 +224,13 @@ async def execute_query_logic(
                 f"persist_response finished in {convhistory_time:.2f}s : {persist_response}"
             )
 
-        # --- Use static backend_response.json instead of fetch_backend_response ---
-        backend_response_path = os.path.join(os.path.dirname(__file__), '../utils/backend_response.json')
-        with open(backend_response_path, 'r') as f:
-            import json as _json
-            backend_response = _json.load(f)
-        backend_time = 0.01  # dummy static time
+        backend_response, backend_time = await fetch_backend_response(
+            payload, backend_headers, logger
+        )
         logger.debug(
             f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
         )
         narrative_summary = False
-        print('bacekend response', backend_response)
         # Only get narrative_summary from backend_response if show_summary is True
         if payload.show_summary:
             narrative_summary = backend_response.get("data", {}).get(
@@ -429,7 +425,6 @@ async def process_groups(
     false_group_calc_result = None
     group_calculation = []
     if false_group_info and calculation_results_for_false_group:
-        print('in false_group_info',calculation_results_for_false_group)
         # Prepare the data string for the calculation
         prompt_parts = []
         for item in calculation_results_for_false_group:
@@ -563,7 +558,6 @@ async def generate_summary_response(
     if not sql_outputs:
         return {}, 0, 0
 
-    print('all_calculations', group_calculations)
     start_time = time.time()
     calculation_section = generate_calculation_section(calculations_results, sql_outputs, group_calculations, logger)
     response_prefix = generate_response_prefix(
