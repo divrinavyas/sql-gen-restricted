@@ -223,11 +223,11 @@ async def execute_query_logic(
             logger.debug(
                 f"persist_response finished in {convhistory_time:.2f}s : {persist_response}"
             )
-        backend_response, backend_time = await fetch_backend_response(
+        backend_response = await fetch_backend_response(
             payload, backend_headers, logger
         )
         logger.debug(
-            f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
+            f"execute_query_logic completed - backend_response is: {backend_response}"
         )
         narrative_summary = False
         # Only get narrative_summary from backend_response if show_summary is True
@@ -249,7 +249,6 @@ async def execute_query_logic(
             exec_time = backend_response.get("data").get("exec_time", {})
             exec_time.update(
                 {
-                    "total_backend_time": backend_time,
                     "sql_exec_time": 0,
                     "summary_api_time": 0,
                     "summary_sort_api_time": 0,
@@ -308,7 +307,6 @@ async def execute_query_logic(
         exec_time = backend_response.get("data").get("exec_time", {})
         exec_time.update(
             {
-                "total_backend_time": backend_time,
                 "sql_exec_time": sql_time_total,
                 "summary_api_time": total_summary_time,  # Include LLM time from calculations
                 "summary_sort_api_time": summary_sort_time,
@@ -339,7 +337,6 @@ async def execute_query_logic(
 
 
 async def fetch_backend_response(payload: QueryPayload, backend_headers: dict, logger):
-    start_time = time.time()
     backend_response = await timed_request(
         "POST",
         BACKEND_API_URL,
@@ -347,8 +344,7 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict, l
         payload=payload.dict(),
         logger=logger,
     )
-    backend_time = time.time() - start_time
-    return backend_response.get("response"), backend_time
+    return backend_response.get("response")
 
 
 async def process_groups(
