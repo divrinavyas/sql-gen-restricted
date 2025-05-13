@@ -4,6 +4,7 @@ import string
 import time
 import traceback
 import aiohttp
+import os
 
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
@@ -223,14 +224,17 @@ async def execute_query_logic(
                 f"persist_response finished in {convhistory_time:.2f}s : {persist_response}"
             )
 
-        backend_response, backend_time = await fetch_backend_response(
-            payload, backend_headers, logger
-        )
+        # --- Use static backend_response.json instead of fetch_backend_response ---
+        backend_response_path = os.path.join(os.path.dirname(__file__), '../utils/backend_response.json')
+        with open(backend_response_path, 'r') as f:
+            import json as _json
+            backend_response = _json.load(f)
+        backend_time = 0.01  # dummy static time
         logger.debug(
             f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
         )
         narrative_summary = False
-
+        print('bacekend response', backend_response)
         # Only get narrative_summary from backend_response if show_summary is True
         if payload.show_summary:
             narrative_summary = backend_response.get("data", {}).get(
@@ -239,7 +243,7 @@ async def execute_query_logic(
             logger.debug(f"Narrative summary: {narrative_summary}")
 
         # Process groups with needs_data_retrieval=True
-        group_results, sql_time_total, llm_time_total, group_calculation = await process_groups(
+        group_results, sql_time_total, llm_time_total, group_calculation, all_calculation = await process_groups(
             backend_response=backend_response,
             user_id=user_email,
             conversation_id=payload.conversation_id,
@@ -295,7 +299,7 @@ async def execute_query_logic(
             calculations_results,
             logger,
             narrative_summary,
-            group_calculation
+            all_calculation
         )
         logger.debug("generated summary response")
 
@@ -358,7 +362,7 @@ async def process_groups(
     sql_response = backend_response.get("data", {}).get("sql_query", {})
 
     if not sql_response or ("code" in sql_response and sql_response["code"] != 200):
-        return [], 0, 0, []  # Return SQL time and LLM time as 0
+        return [], 0, 0, []  # Return SQL time and LLM time as 0, and empty group_calculation
 
     sql_queries_groups = sql_response.get("response", [])
     tasks = []
@@ -366,7 +370,10 @@ async def process_groups(
     llm_time_total = 0  # Initialize LLM time accumulator
 
     task_to_label = {}
-    group_calculation = []
+    false_group_label = None
+    false_group_info = None
+    false_group_calculation_expr = None
+
     # Process groups with needs_data_retrieval=True
     for group, group_info in sql_queries_groups.items():
         if group_info.get("status", 500) == 200:
@@ -379,13 +386,13 @@ async def process_groups(
                 task_to_label[task] = group
                 tasks.append(task)
         else:
-            if not group_info.get("needs_data_retrieval", True):
-                cal = group_info.get("calculation")
-                if cal:
-                    group_calculation.append(cal)
+            # Save the label, info, and calculation for the 'False' group
+            false_group_label = group
+            false_group_info = group_info
+            false_group_calculation_expr = group_info.get("calculation")
 
     if not tasks:
-        return {}, 0, 0, []  # Return empty dict and time as 0
+        return {}, 0, 0, []  # Return empty dict and time as 0, and empty group_calculation
 
     # Gather results
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -398,21 +405,70 @@ async def process_groups(
 
     # Process the results, handling any exceptions
     processed_results = []
+    calculation_results_for_false_group = []
     for group_label, group_result in labeled_results.items():
         if isinstance(group_result, Exception):
             logger.error(f"Error processing group: {group_result}")
             traceback.print_exc()
             # Create an empty result for failed groups to continue processing
-            processed_results.append(([], [], 0, 0))
+            processed_results.append((group_label, [], []))
         else:
             sql_outputs, calc_results, sql_time, llm_time = group_result
             # Append the relevant parts to the processed results
             processed_results.append((group_label, sql_outputs, calc_results))
+            # Collect calculation results for the 'False' group
+            calculation_results_for_false_group.append({
+                "group_label": group_label,
+                "calculation_result": calc_results,
+            })
             # Accumulate times
             sql_time_total += sql_time
             llm_time_total += llm_time
-    return processed_results, sql_time_total, llm_time_total, group_calculation
 
+    # Now, for the 'False' group, run process_calculations_for_group on the above calculation results
+    false_group_calc_result = None
+    group_calculation = []
+    if false_group_info and calculation_results_for_false_group:
+        print('in false_group_info',calculation_results_for_false_group)
+        # Prepare the data string for the calculation
+        prompt_parts = []
+        for item in calculation_results_for_false_group:
+            label = item["group_label"]
+            calc_result = item["calculation_result"]
+            # Safely extract the result value from custom_expression
+            result_value = None
+            if (
+                isinstance(calc_result, dict)
+                and "mathematical_analysis" in calc_result
+                and "calculations" in calc_result["mathematical_analysis"]
+                and "custom_expression" in calc_result["mathematical_analysis"]["calculations"]
+            ):
+                custom_expr = calc_result["mathematical_analysis"]["calculations"]["custom_expression"]
+                if isinstance(custom_expr, list) and len(custom_expr) > 0 and "result" in custom_expr[0]:
+                    result_value = custom_expr[0]["result"]
+            prompt_parts.append(
+                f"### group_label: {label}\n"
+                f"- calculation_result: {result_value}\n"
+            )
+        data = "\n".join(prompt_parts)
+        data = data + f"\n reference calculation expression: {false_group_calculation_expr}"
+        false_group_calc_result, false_group_llm_time = await process_calculations_for_group(
+            auth_token, data, logger
+        )
+        llm_time_total += false_group_llm_time
+        # Add to processed_results as a new group
+        processed_results.append((false_group_label, [], false_group_calc_result))
+        # Add to group_calculation for downstream use
+        group_calculation.append({
+            "group_label": false_group_label,
+            "calculation_result": false_group_calc_result
+        })
+        calculation_results_for_false_group.append({
+            "group_label": false_group_label,
+            "calculation_result": false_group_calc_result
+        })
+
+    return processed_results, sql_time_total, llm_time_total, group_calculation, calculation_results_for_false_group
 
 async def process_group(group_obj, user_id, conversation_id, auth_token, logger):
     sql_queries = group_obj.get("sql_response", [])
@@ -507,6 +563,7 @@ async def generate_summary_response(
     if not sql_outputs:
         return {}, 0, 0
 
+    print('all_calculations', group_calculations)
     start_time = time.time()
     calculation_section = generate_calculation_section(calculations_results, sql_outputs, group_calculations, logger)
     response_prefix = generate_response_prefix(
