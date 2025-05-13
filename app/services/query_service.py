@@ -199,7 +199,7 @@ def format_large_number(num, scale: Scale = Scale.NONE):
     If scale is None, auto-scale using M/K logic.
     """
     try:
-        if scale == Scale.THOUSANDS:
+        if scale == 'Thousands':
             num_in_thousands = num / 1000
             return f"{round(num_in_thousands, 3):,.2f}K"
         elif abs(num) >= 1_000_000:
