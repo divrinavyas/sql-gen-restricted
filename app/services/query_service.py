@@ -223,7 +223,9 @@ async def execute_query_logic(
             logger.debug(
                 f"persist_response finished in {convhistory_time:.2f}s : {persist_response}"
             )
-
+        backend_response, backend_time = await fetch_backend_response(
+            payload, backend_headers, logger
+        )
         # --- Use static backend_response.json instead of fetch_backend_response ---
         backend_response_path = os.path.join(os.path.dirname(__file__), '../utils/backend_response.json')
         with open(backend_response_path, 'r') as f:
