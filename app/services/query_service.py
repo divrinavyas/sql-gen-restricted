@@ -20,6 +20,9 @@ SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
 WAREHOUSE_STATE_POLL_API = settings.sql_exec_hostname + "/api/get_warehouse_state"
 WAREHOUSE_START_API = settings.sql_exec_hostname + "/api/start_warehouse"
 
+class Scale(Enum):
+    THOUSANDS = "Thousands"
+    NONE = None
 
 async def get_warehouse_state():
     ssl_context = get_ssl_context()
@@ -188,15 +191,26 @@ async def timed_request(method, url, headers=None, payload=None, logger=None):
         return response_json
 
 
-def format_large_number(num):
-    # if abs(num) >= 1_000_000_000:
-    #     return f"{round(num / 1_000_000_000, 3):.2f}B"  # Round after dividing by a billion
-    if abs(num) >= 1_000_000:
-        return f"{round(num / 1_000_000, 3):,.2f}M"  # Round after dividing by a million
-    elif abs(num) >= 1_000:
-        return f"{round(num / 1_000, 3):,.2f}K"  # Round after dividing by a thousand
-    else:
-        return f"{round(num, 3):,.2f}"  # Round to 2 decimal points for smaller numbers
+def format_large_number(num, scale: Scale = Scale.NONE):
+    """
+    Formats a number into a human-readable string.
+
+    If scale == 'Thousands', divide by 1000 and return result with 'K'.
+    If scale is None, auto-scale using M/K logic.
+    """
+    try:
+        if scale == 'Thousands':
+            num_in_thousands = num / 1000
+            return f"{round(num_in_thousands, 3):,.2f}K"
+        elif abs(num) >= 1_000_000:
+            return f"{round(num / 1_000_000, 3):,.2f}M"
+        elif abs(num) >= 1_000:
+            return f"{round(num / 1_000, 3):,.2f}K"
+        else:
+            return f"{round(num, 3):,.2f}"
+    except Exception:
+        return str(num)
+
 
 
 async def execute_query_logic(
@@ -629,75 +643,74 @@ async def generate_summary_response(
     response_prefix = generate_response_prefix(
         payload.query, backend_response.get("data", {}).get("framed_question", "")
     )
-    # Create a formatted version of sql_outputs for the prompt
+
     formatted_sql_outputs = []
 
     for group in sql_outputs:
-        if not group.get("queries"):  # Skip groups with no queries
+        if not group.get("queries"):
             continue
 
         formatted_queries = []
         for query in group["queries"]:
-            # Safely get response with default empty dict if None
-            response = query.get("response")
-            if response is None:
-                response = {}
+            response = query.get("response") or {}
 
-            # Create a copy if it's a dict/list, otherwise use as-is
             try:
-                formatted_response = (
-                    response.copy() if hasattr(response, "copy") else response
-                )
+                formatted_response = response.copy() if hasattr(response, "copy") else response
             except AttributeError:
                 formatted_response = response
 
             formatted_response_scaled = {}
 
-            # Format numeric values in the response
+            glossary = backend_response.get("data", {}).get("glossary", [])
+            # Extract scale information from glossary if available
+            scale = "Thousands" if any(
+                item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", [])
+                for item in glossary
+            ) else None
+
             if isinstance(formatted_response, dict):
                 for key, value in formatted_response.items():
-                    # New logic: Check if key is numeric (could be string representation of number)
-                    try:
-                        # Try to convert key to float
-                        num_key = float(key)
-                        # Format the numeric key
-                        formatted_key = format_large_number(num_key)
-                        # Handle the value
-                        if isinstance(value, (int, float)):
-                            formatted_response_scaled[formatted_key] = (
-                                format_large_number(value)
-                            )
-                        else:
-                            formatted_response_scaled[formatted_key] = value
-                    except (ValueError, TypeError):
-                        # Key is not numeric, use original key and handle value normally
+                    # Special case for 'values' key (list of numbers)
+                    if key == "values" and isinstance(value, list):
+                        scaled_values = []
+                        for item in value:
+                            if isinstance(item, (int, float)):
+                                scaled_values.append(format_large_number(item, scale))
+                            else:
+                                scaled_values.append(item)
+                        formatted_response_scaled[key] = scaled_values
+                    else:
+                        try:
+                            # Try to convert numeric key
+                            num_key = float(key)
+                            formatted_key = format_large_number(num_key, scale)
+                        except (ValueError, TypeError):
+                            formatted_key = key
+
                         if isinstance(value, list):
-                            formatted_response_scaled[key] = [
-                                format_large_number(item)
-                                if isinstance(item, (int, float))
-                                else item
+                            formatted_response_scaled[formatted_key] = [
+                                format_large_number(item, scale)
+                                if isinstance(item, (int, float)) else item
                                 for item in value
                             ]
                         elif isinstance(value, (int, float)):
-                            formatted_response_scaled[key] = format_large_number(value)
+                            if scale == "Thousands":
+                                value /= 1000
+                            formatted_response_scaled[formatted_key] = format_large_number(value, scale)
                         else:
-                            formatted_response_scaled[key] = value
+                            formatted_response_scaled[formatted_key] = value
+
             elif isinstance(formatted_response, list):
                 formatted_response_scaled = [
-                    format_large_number(item)
-                    if isinstance(item, (int, float))
-                    else item
+                    format_large_number(item, scale)
+                    if isinstance(item, (int, float)) else item
                     for item in formatted_response
                 ]
 
-            formatted_queries.append(
-                {
-                    **query,
-                    "response": formatted_response_scaled
-                    if formatted_response_scaled
-                    else formatted_response,
-                }
-            )
+            formatted_queries.append({
+                **query,
+                "response": formatted_response_scaled if formatted_response_scaled else formatted_response,
+            })
 
         formatted_sql_outputs.append({**group, "queries": formatted_queries})
 
@@ -724,29 +737,16 @@ async def generate_summary_response(
 
     if backend_response.get("data", {}).get("sort_on", False):
         start_time = time.time()
-        prompt = create_summary_sort_prompt(
+        sort_prompt = create_summary_sort_prompt(
             payload.query,
             summary_response.get("response", ""),
             str(backend_response["data"].get("sort_on")),
         )
-        llama = PepXLlama(
-            bearer_token=auth_token,
-            max_token=500,
-            temperature=0.7,
-            top_n=1,
-            logger=logger,
-        )
-        summary_sorted_response = await llama.invoke(prompt)
-
+        summary_sorted_response = await llama.invoke(sort_prompt)
         summary_sort_time = time.time() - start_time
         return summary_sorted_response, summary_time, summary_sort_time
     else:
-        return (
-            summary_response,
-            summary_time,
-            0,
-        )  # 0 is for summary_sort_time for case when no sorting is required
-
+        return summary_response, summary_time, 0
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
@@ -819,7 +819,6 @@ def generate_calculation_section(calculations_results, logger):
         + "\n\n".join(formatted_results)
         + "\n\n"
     )
-
 
 def generate_response_prefix(user_query, framed_query):
     if user_query.strip().lower().rstrip(
@@ -929,7 +928,7 @@ def create_summary_prompt(
             f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
             f"3. When SQL results contain multiple values or units:\n"
             f"     - Display all values with their corresponding units\n"
-            f"     - Format as a clear table or list that shows each value-unit pair\n"
+            f"     - Format as a table that shows each value-unit pair\n"
             f"     - Do not combine or aggregate these values unless specifically requested\n"
             + f"{response_prefix if response_prefix else ''}"
             f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
@@ -990,7 +989,7 @@ def create_summary_prompt(
             f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
             f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
             f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"8. Use **tables** if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"8. Use **tables** when necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
             f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
             f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
@@ -1002,26 +1001,26 @@ def create_summary_prompt(
     return prompt
 
 
-def create_summary_sort_prompt(
-    query: str, summary_response: str, hint_sort: str
-) -> str:
+def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
-        f"You are given a response to a query. This response may contain numeric values along with their corresponding keys. "
-        f"Your task is to **only sort the numeric values** based on the hint provided, **without altering any other part of the response**. "
-        f"Do not modify, add, or remove any text outside of the sorting operation. "
-        f"Here are the details:\n\n"
-        f"### Query\n{query}\n\n"
-        f"### Original Response\n{summary_response}\n\n"
-        f"### Hint for Sorting\n{hint_sort}\n\n"
-        f"### Instructions\n"
-        f"1. Identify the numeric values and their corresponding keys in the response.\n"
-        f"2. Sort the numeric values **strictly based on the hint provided**.\n"
-        f"3. Ensure that the rest of the response remains **unchanged**.\n"
-        f"4. Do not add, remove, or modify any text outside of the sorting operation.\n"
-        f"5. Return the response with **only the numeric values sorted** as per the hint.\n\n"
-        f"### Important Notes\n"
-        f"- If the hint does not apply to the response (e.g., no numeric values to sort), return the original response as-is.\n"
-        f"- Preserve the formatting of the response, including Markdown, tables, or any other structures.\n"
-        f"- Do not introduce any additional explanations or comments in the response.\n"
-        + f"{negative_format}"
+        "You are a data transformation assistant. You are given a structured text response that contains a list of items, each with a numeric value (e.g., in dollars).\n\n"
+        "Your ONLY task is to:\n"
+        "- Extract all items that contain numeric values.\n"
+        "- Parse each numeric value into a float, ignoring currency symbols like `$`, suffixes like `M` or `K`, and treating values in parentheses (e.g., `$(500.0)`) as negative.\n"
+        "- Sort the items by the extracted float value in the direction specified in the hint.\n"
+        "- Replace the original list in the text with a Markdown table containing the sorted items. The table should have appropriate headers and align data for easy readability.\n"
+        "- Do NOT modify any other text in the response.\n\n"
+        "### Response to Sort:\n"
+        f"{summary_response}\n\n"
+        "### Sorting Hint:\n"
+        f"{hint_sort}\n\n"
+        "### Rules:\n"
+        "1. Extract the numeric value from each item. Ignore dollar signs, commas, 'M' or 'K' suffixes.\n"
+        "2. Convert parentheses around dollar values (e.g., `$(144.78)M`) into negative numbers.\n"
+        "3. Sort the list numerically using the sort order from the hint.\n"
+        "4. Format negative values using parentheses in the final output (e.g., `$-144.78M` becomes `$(144.78)M`).\n"
+        "5. Present the sorted items as a Markdown table with headers, not as a bullet list.\n"
+        "6. Do not alter any non-list sections of the text (headings, explanations, glossary, etc.).\n"
+        "7. Do not repeat the hint, query, or provide any extra commentary.\n"
+        "8. Return ONLY the sorted response as a table, without any additional information."
     )
