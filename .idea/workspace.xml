@@ -4,7 +4,9 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="01e71e91-29b2-4be0-96c1-ca5d476c7d98" name="Changes" comment="" />
+    <list default="true" id="01e71e91-29b2-4be0-96c1-ca5d476c7d98" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/app/services/query_service.py" beforeDir="false" afterPath="$PROJECT_DIR$/app/services/query_service.py" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -30,7 +32,7 @@
     "Python.run.executor": "Debug",
     "RunOnceActivity.ShowReadmeOnStart": "true",
     "SHARE_PROJECT_CONFIGURATION_FILES": "true",
-    "git-widget-placeholder": "f/query__decmop",
+    "git-widget-placeholder": "bug-fix/tabular__output",
     "ignore.virus.scanning.warn.message": "true",
     "last_opened_file_path": "C:/Users/VanshikaSoni/Documents/PepsiCo-cgpt/Pepsi-repos/pep-fpa-cockpit-genai-rstrct-query",
     "settings.editor.selected.configurable": "preferences.keymap"
