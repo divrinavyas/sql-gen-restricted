@@ -20,9 +20,12 @@ SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
 WAREHOUSE_STATE_POLL_API = settings.sql_exec_hostname + "/api/get_warehouse_state"
 WAREHOUSE_START_API = settings.sql_exec_hostname + "/api/start_warehouse"
 
-class Scale(Enum):
+class Scale(str, Enum):
+    NONE = "None"
     THOUSANDS = "Thousands"
-    NONE = None
+    MILLIONS = "Millions"
+    BILLIONS = "Billions"
+    ABSOLUTE = "Absolute"
 
 async def get_warehouse_state():
     ssl_context = get_ssl_context()
@@ -190,28 +193,37 @@ async def timed_request(method, url, headers=None, payload=None, logger=None):
                 raise Exception(status_code, message, tb)
         return response_json
 
-
-def format_large_number(num, scale: Scale = Scale.NONE):
+def format_large_number(num, scale = Scale.NONE):
     """
     Formats a number into a human-readable string.
 
-    If scale == 'Thousands', divide by 1000 and return result with 'K'.
-    If scale is None, auto-scale using M/K logic.
+    - If scale == 'Thousands', divide by 1,000 and return with 'K'
+    - If scale == 'Millions', divide by 1,000,000 and return with 'M'
+    - If scale == 'Billions', divide by 1,000,000,000 and return with 'B'
+    - If scale == 'Absolute', return rounded number without any suffix
+    - If scale == 'None' or unspecified, auto-scale using M/K logic
     """
     try:
-        if scale == 'Thousands':
-            num_in_thousands = num / 1000
-            return f"{round(num_in_thousands, 3):,.2f}K"
-        elif abs(num) >= 1_000_000:
-            return f"{round(num / 1_000_000, 3):,.2f}M"
-        elif abs(num) >= 1_000:
+        if scale == Scale.THOUSANDS:
             return f"{round(num / 1_000, 3):,.2f}K"
-        else:
+        elif scale == Scale.MILLIONS:
+            return f"{round(num / 1_000_000, 3):,.2f}M"
+        elif scale == Scale.BILLIONS:
+            return f"{round(num / 1_000_000_000, 3):,.2f}B"
+        elif scale == Scale.ABSOLUTE:
             return f"{round(num, 3):,.2f}"
+        else:
+            # Auto-scale
+            if abs(num) >= 1_000_000_000:
+                return f"{round(num / 1_000_000_000, 3):,.2f}B"
+            elif abs(num) >= 1_000_000:
+                return f"{round(num / 1_000_000, 3):,.2f}M"
+            elif abs(num) >= 1_000:
+                return f"{round(num / 1_000, 3):,.2f}K"
+            else:
+                return f"{round(num, 3):,.2f}"
     except Exception:
         return str(num)
-
-
 
 async def execute_query_logic(
     payload: QueryPayload, auth_token: str, user_email: str, logger
