@@ -675,13 +675,31 @@ async def generate_summary_response(
 
             glossary = backend_response.get("data", {}).get("glossary", [])
             # Extract scale information from glossary if available
+            is_thousands = any(
+                item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", [])
+                for item in glossary
+            )
+            is_millions = any(
+                item.get("term", "").lower() == "millions" and "Scale" in item.get("business_type", [])
+                for item in glossary
+            )
+            is_billions = any(
+                item.get("term", "").lower() == "billions" and "Scale" in item.get("business_type", [])
+                for item in glossary
+            )
+            is_absolute = any(
+                item.get("term", "").lower() == "absolute" and "Scale" in item.get("business_type", [])
+                for item in glossary
+            )
+
             scale = (
-                "Thousands" if any(item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", []) for item in glossary)
-                else "Millions" if any(item.get("term", "").lower() == "millions" and "Scale" in item.get("business_type", []) for item in glossary)
-                else "Billions" if any(item.get("term", "").lower() == "billions" and "Scale" in item.get("business_type", []) for item in glossary)
-                else "Absolute" if any(item.get("term", "").lower() == "absolute" and "Scale" in item.get("business_type", []) for item in glossary)
+                "Thousands" if is_thousands
+                else "Millions" if is_millions
+                else "Billions" if is_billions
+                else "Absolute" if is_absolute
                 else None
-)
+            )
+
             if isinstance(formatted_response, dict):
                 for key, value in formatted_response.items():
                     # Special case for 'values' key (list of numbers)
@@ -708,8 +726,6 @@ async def generate_summary_response(
                                 for item in value
                             ]
                         elif isinstance(value, (int, float)):
-                            if scale == "Thousands":
-                                value /= 1000
                             formatted_response_scaled[formatted_key] = format_large_number(value, scale)
                         else:
                             formatted_response_scaled[formatted_key] = value
