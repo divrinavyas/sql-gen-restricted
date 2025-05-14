@@ -653,8 +653,6 @@ def generate_group_info(groups_info, glossary, logger):
                             format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in value
                         ]
                     elif isinstance(value, (int, float)):
-                        if scale == "Thousands":
-                            value /= 1000
                         formatted_response_scaled[formatted_key] = format_large_number(value, scale)
                     else:
                         formatted_response_scaled[formatted_key] = value
