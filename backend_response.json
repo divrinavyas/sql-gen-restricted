@@ -1,0 +1,741 @@
+{
+    "status": "success",
+    "data": {
+        "message_id": "cf00efd5-e0fc-47bb-9c3c-433c889b110a",
+        "question": "What is the NR growth by sector in 2024 and is it better or worse than the planned growth?",
+        "framed_question": "What is the Net Revenue growth by sector in 2024 and is it better or worse than the planned growth?",
+        "intent": "comparison",
+        "scenario": "Plan_LY",
+        "sort_on": [],
+        "terms": [
+            "NR",
+            "growth",
+            "sector",
+            "planned growth",
+            "2024",
+            "growth"
+        ],
+        "glossary": [
+            {
+                "term": "Net Revenue",
+                "synonyms": [
+                    "NET REV",
+                    "Net Sales",
+                    "Revenue",
+                    "NR"
+                ],
+                "business_type": [
+                    "metric"
+                ],
+                "definition": "Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples"
+            },
+            {
+                "term": "Growth (%)",
+                "synonyms": [
+                    "Growth(%)",
+                    "Growth",
+                    "vs. PY (%)",
+                    "% Growth",
+                    "Growth %",
+                    "YoY%",
+                    "%",
+                    "% vs PY"
+                ],
+                "business_type": [
+                    "Expression"
+                ],
+                "definition": "Metric variation expressed in % compared to previous year"
+            },
+            {
+                "term": "Growth",
+                "synonyms": [
+                    "Increase",
+                    "Expansion"
+                ],
+                "business_type": [],
+                "definition": "Growth refers to the increase in Pepsico's business metrics such as revenue, volume, or market share."
+            },
+            {
+                "term": "Sector",
+                "synonyms": [],
+                "business_type": [
+                    "Table dimensions"
+                ],
+                "definition": "PepsiCo is organized into seven reportable segments also referred to as Sectors"
+            },
+            {
+                "term": "2024",
+                "synonyms": [],
+                "business_type": [
+                    "Year"
+                ],
+                "definition": ""
+            }
+        ],
+        "answer": "The dashboards provide insights into P&L metrics and trends, which are relevant to understanding NR growth by sector. The P&L/NOPBT CoC dashboard offers a comprehensive view of the full P&L and % of NR, making it highly relevant for comparing actual growth against planned growth. The P&L/SoG dashboard also provides detailed P&L insights, including % of NR and per volume analysis. The P&L Algorithm and Multi-YearTrend dashboards offer additional perspectives on P&L metrics and trends over time.",
+        "dashboards": [
+            {
+                "dashboardName": "P&L/NOPBT CoC",
+                "dashboardDescription": "This dashboard allows to see in the same place the \"full P&L\" and the \"% of NR\" of each P&L line alongside the NOPBT CoC (vs. PY, vs. Plan, vs.Fcst)",
+                "dashboardURL": "https://cockpit.mypepsico.com/#views/FinancialsAnalyzerCore/PLNOPBTCoC?ParamDS_Year=2024",
+                "dashboardId": "9c3c7a02-c352-4447-8f1d-651ab1eeabed",
+                "workbookName": "",
+                "cockpitVersion": ""
+            },
+            {
+                "dashboardName": "P&L/SoG",
+                "dashboardDescription": "This dashboard allows to see in the same place the \"full P&L\" and the \"% of NR\" and the \"per volume\" of each P&L line. Contains also a graph to understand  SoG of each P&L line ",
+                "dashboardURL": "https://cockpit.mypepsico.com/#views/FinancialsAnalyzerCore/PLSoG?ParamDS_Year=2024&Param_Entity_%28DB4%29=Sector&Param_Accounts%20%28DB4%29=Net%20Revenue",
+                "dashboardId": "66c8edc8-b47d-4102-a7cf-2d1075438e43",
+                "workbookName": "",
+                "cockpitVersion": ""
+            },
+            {
+                "dashboardName": "P&L Algorithm",
+                "dashboardDescription": "This dashboard allows to see two P&L metrics side by side and the split of these metrics by Geography,  Category,  Timing. You can also review %NR, % GS,  /Vol and CAGR",
+                "dashboardURL": "https://cockpit.mypepsico.com/#views/FinancialsAnalyzerCore/PLAlgorithm?Param_Entity_1%28DB1%29%20%28DB2%29%20%28DB5%29%20%28DB7%29%20%28DB8%29=Sector&ParamDS_Year=2024&Param_Accounts_2%28DB2%29=Net%20Revenue&Param_Growth/CAGR%20%28DB2%29=Growth",
+                "dashboardId": "0897b951-dbed-4968-8269-1db8452511c8",
+                "workbookName": "",
+                "cockpitVersion": ""
+            },
+            {
+                "dashboardName": "Multi-YearTrend",
+                "dashboardDescription": "This dashboard allows to quickly visualize \"P&L trends\" by month, quarter or year. At the same time a table let you to analyze the trend by Geography, Category",
+                "dashboardURL": "https://cockpit.mypepsico.com/#views/FinancialsAnalyzerCore/Multi-YearTrend?Param_Entity_1%28DB1%29%20%28DB2%29%20%28DB5%29%20%28DB7%29%20%28DB8%29=Sector&ParamDS_Year=2024&PPT%20Msr%20%28DB8%29=Growth%20%28%25%29&Param_Accounts%20%28DB8%29=Net%20Revenue",
+                "dashboardId": "e130e421-a5c0-4435-b2b4-3260dc88707a",
+                "workbookName": "",
+                "cockpitVersion": ""
+            }
+        ],
+        "total_dashboards": 4,
+        "terms_and_types": {
+            "Net Revenue": [
+                "metric"
+            ],
+            "Growth (%)": [
+                "Expression"
+            ],
+            "Growth": [],
+            "Sector": [
+                "Table dimensions"
+            ],
+            "2024": [
+                "Year"
+            ]
+        },
+        "terms_missing_in_glossary": [
+            "planned growth"
+        ],
+        "narrative_summary": false,
+        "sql_query": {
+            "code": 200,
+            "message": "success",
+            "response": {
+                "2": {
+                    "status": 200,
+                    "message": "success",
+                    "error": "",
+                    "sql_response": [
+                        {
+                            "filled_in_prompt": "Today's date is 2025-05-13\nYou are a highly intelligent assistant specialized in generating databricks SQL queries. Your role is to analyze the user query and generate a correct and optimized SQL query based on the provided database information. \nThe output should follow standard SQL syntax and consider all constraints, table relationships, and requirements mentioned in the input.\n---\n#### Inputs Provided\n1. User Query: Retrieve Net Revenue from Plan ledger by sector for 2024\n2. Database Information:\nBased on the User's query, the following schema data was retrieved. **Carefully consider this schema data when generating SQL**. Do not forget to include all assumptions in the prompt when generating your well-formed SQL statement, which are **NOT** included in this schema data.\nThe fact table hfm_pl_glbl_fct contains measurements which represent the actual values being analyzed. Measurements are qualified by their relationship to dimension tables. Dimension tables contain attributes that describe and categorize the measurements. Measurements (usually numeric values) should be selected from the fact table while attributes (text, categories, names) should be selected from dimension tables. The format of the dimension and fact table is:\n- `term_name`: This is the value to use when creating a WHERE clause in the SQL\n- `table_name`: The Database Table that the term_name appears in\n- `column_name`: The column name for the column within the Table\nSchema for Dimension Tables: [{'term_name': 'Net Revenue', 'term_type': 'metric', 'table_name': 'plmetric_dim', 'column_name': 'METRIC_NM'}, {'term_name': '2024', 'term_type': 'Year', 'table_name': 'period_dim', 'column_name': 'YEAR_SCENRO_VRSN'}, {'term_name': 'Plan (vs LY)', 'term_type': 'Scenario', 'table_name': 'scenarioref_dim', 'column_name': 'SCENARIO'}, {'term_name': 'CC - LFL', 'term_type': 'Reporting', 'table_name': 'scenarioref_dim', 'column_name': 'REPORT_TYPE'}, {'term_name': '', 'term_type': 'Sector', 'table_name': 'market_dim', 'column_name': 'SECTOR'}, {'term_name': '', 'term_type': 'Unit', 'table_name': 'scenarioref_dim', 'column_name': 'UNIT'}]\nSchema for Fact Table hfm_pl_glbl_fct: [{'term_name': '', 'term_type': 'UNIT', 'table_name': 'hfm_pl_glbl_fct', 'column_name': 'UNIT'}, {'term_name': '', 'term_type': 'AMT', 'table_name': 'hfm_pl_glbl_fct', 'column_name': 'AMT'}]\n3. Relationships: Foreign Key List for Joins\nHere is the list of foreign keys for `hfm_pl_glbl_fct`, which is the Fact Table for the star schema and **all applicable** dimension tables must join with.\n. **Note that the foreign keys listed have the exact same name in the Fact table and the dimension tables**. Use this data along with the provided Extracted Schema Data to help with the SQL Generation. \nThe format of this list is: 'dimension table name':'foreign key name':\n[{'period_dim': 'SK_PERIOD_ID'}, {'entity_dim': 'SK_ENTITY_ID'}, {'scenario_dim': 'SK_SCENARIO_ID'}, {'country_dim': 'SK_CNTRY_ID'}, {'market_dim': 'SK_MRKT_ID'}, {'prodctgygrp_dim': 'SK_PRODCTGY_ID'}, {'account_dim': 'SK_ACC_ID'}, {'rules_dim': 'SK_RULES_ID'}, {'scenarioref_dim': 'SK_SCENARIO_ID'}, {'plmetric_dim': 'SK_ACC_ID'}]\n4.Glossary: When parsing the user's natural language question always normalize the terms by replacing any synonym in the question with its canonical term from the glossary.\nDo not generate SQL using the synonym; always use the term in glossary to reference the correct column/table.\n{'Sector': {'term': 'Sector', 'synonyms': [], 'business_type': ['Table dimensions'], 'definition': 'PepsiCo is organized into seven reportable segments also referred to as Sectors'}, 'Net Revenue': {'term': 'Net Revenue', 'synonyms': ['NET REV', 'Net Sales', 'Revenue', 'NR'], 'business_type': ['metric'], 'definition': 'Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples'}, '2024': {'term': '2024', 'synonyms': [], 'business_type': ['Year'], 'definition': ''}, 'Plan (vs LY)': {'business_type': ['Scenario'], 'synonyms': [], 'term': 'Plan (vs LY)'}, 'CC - LFL': {'business_type': ['Reporting'], 'synonyms': [], 'term': 'CC - LFL'}, 'Unit': {'business_type': ['Table dimensions'], 'synonyms': [], 'term': 'Unit'}}\n5.Naming Format:\nAlways use fully qualified column names in the format:\n`Database_name.Schema_name.Table_name.Column_name` where:\n- Database_name: uc_dev_cgf_mdip_01\n- Schema: sem_glbl_fincl_cpgpt_dev\n- `'table_name'`: The Database Table name as documented in the provided schema metadata.\n- `'column_name'`: The column name for the column within the Table. FOr the correct table name you need to refer to the schema metadata.\nAlways use the EXACT SAME database and schema path for ALL table references. Never abbreviate, modify, or rearrange any part of the path.\nBefore finalizing the query, verify that every database reference is exactly uc_dev_cgf_mdip_01 and every schema reference is exactly sem_glbl_fincl_cpgpt_dev.No references use abbreviated or modified versions.\n#### Instructions for SQL Query Generation\n1. Understand the User Query: Parse the query to identify the required data. \n2. Analyze Table Information: Identify the relevant tables, columns, and relationships needed to construct the query from the database information.\n3. Generate the Query:\n- Use appropriate SQL commands (Always use `SELECT`).\n- Include filters, joins, grouping, or sorting as needed.\n- Ensure the query adheres to the schema and data types.\n4. Validate Query Structure:\n- Ensure the SQL query is syntactically correct.\n- Optimize for performance by minimizing unnecessary joins and filters.\n5. Apply all the specific business rules and conditions detailed below.\n6. Critical Output Rule\nWhen generating the \"SQL query\" field in the JSON:\nDO NOT wrap the SQL query in any Markdown formatting like ```sql or ```json. Return it as a single-line string with no newline (\\n), tab (\\t), or code block markers.\nSQL query must be valid inside a JSON string and safely usable by downstream parsers.\n7. Always fully qualify column names with table names or aliases in all clauses (SELECT, WHERE, GROUP BY, HAVING, ORDER BY). When using derived columns or expressions in SELECT, use the same exact expression in GROUP BY rather than just the column alias.\n8. Do not apply numeric scaling directly in the SQL query. Always return raw values as stored in the database. Any formatting, rounding, or scaling (such as converting to thousands, millions, or percentages) should be handled outside the SQL layer, by the application or reporting logic.\n### Output Format\nYour response should be in the valid JSON format compatible with `json.loads`:\n{\n  \"SQL query\": \"<single string, no markdown block>\",\n  \"Assumptions\": {dict}\n}\n**Remember to provide your answer as instructed and avoid any markers like ` ```json ` in the response.**\n\n####Business Rules for SQL Construction:\n\nThe fact table hfm_pl_glbl_fct contains measurements in the AMT column which represent the actual values being analyzed. \n- YTD Condition:\nIf a question includes 'YTD' (e.g., P3 YTD, Q2 YTD, November YTD) then:\n- If the query includes a period and YTD like P2 YTD, set the SQL query to include all periods in the range starting from P1 up to and including the specified period (Pn). For e.g. if the Period specified is P4 YTD then PERIOD should be in (P1,P2,P3,P4)\n- If the query includes a quarter and YTD like Q3 YTD, then set the SQL query to include all quarters up to and including the specified quarter (Qn). For e.g. if the quarter specified is Q2 YTD then QTR should be in (1, 2)\n- If the question specifies a month with YTD (e.g., December YTD), ensure that the MNTH column in the PERIOD_DIM table includes all months from 0 up to and including the specified month. For December YTD, the condition should be MNTH IN (0,1,2,3,4,5,6,7,8,9,10,11,12).\n- Exclusions:\n- Exclusions (e.g., 'excluding XYZ') must be enforced using != rather than = in WHERE conditions.\n- Report Type Condition:\n- Set the REPORT_TYPE column in SCENARIO_REF_DIM table to CC - LFL but use the table name and column name in the given schema to set its value.\n- This should be set in assumptions as well.\n- REPORT_TYPE column can have values in 'CC - LFL', 'CC - Reported', or 'USD - Reported'. If a question explicitly asks for any of these, then set the REPORT_TYPE to it.\n- Scenario Condition:\n- Set the Scenario as Plan (vs LY), but use the table name and column name in the given schema to set its value.\n- Output Assumptions:\nThe `assumptions` dictionary should include key-value pairs where the keys are column names in the SQL query and the values are those that must be set but are not explicitly mentioned in the user question.\n- If there is not enough information to write a SQL query, respond with 'NOT_ENOUGH_INFO'.\n- Assumptions should only contain SCENARIO_VERSION, REPORT_TYPE, nothing else.\n- Always ensure scenarioref_dim.UNIT = hfm_pl_glbl_fct.UNIT is in the WHERE clause\n- When retrieving financial metrics from fact tables, apply appropriate aggregation functions (typically SUM) to measurement columns.",
+                            "subquery": "Retrieve Net Revenue from Plan ledger by sector for 2024",
+                            "sql": "SELECT market_dim.SECTOR, SUM(hfm_pl_glbl_fct.AMT) AS Net_Revenue FROM uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.hfm_pl_glbl_fct JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.plmetric_dim ON hfm_pl_glbl_fct.SK_ACC_ID = plmetric_dim.SK_ACC_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.period_dim ON hfm_pl_glbl_fct.SK_PERIOD_ID = period_dim.SK_PERIOD_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.scenarioref_dim ON hfm_pl_glbl_fct.SK_SCENARIO_ID = scenarioref_dim.SK_SCENARIO_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.market_dim ON hfm_pl_glbl_fct.SK_MRKT_ID = market_dim.SK_MRKT_ID WHERE plmetric_dim.METRIC_NM = 'Net Revenue' AND period_dim.YEAR_SCENRO_VRSN = '2024' AND scenarioref_dim.SCENARIO = 'Plan (vs LY)' AND scenarioref_dim.REPORT_TYPE = 'CC - LFL' AND scenarioref_dim.UNIT = hfm_pl_glbl_fct.UNIT GROUP BY market_dim.SECTOR",
+                            "assumptions": {
+                                "SCENARIO": "Plan (vs LY)",
+                                "REPORT_TYPE": "CC - LFL"
+                            },
+                            "type": "sql",
+                            "catalog_name": "uc_dev_cgf_mdip_01",
+                            "glossary": {
+                                "Sector": {
+                                    "term": "Sector",
+                                    "synonyms": [],
+                                    "business_type": [
+                                        "Table dimensions"
+                                    ],
+                                    "definition": "PepsiCo is organized into seven reportable segments also referred to as Sectors"
+                                },
+                                "Net Revenue": {
+                                    "term": "Net Revenue",
+                                    "synonyms": [
+                                        "NET REV",
+                                        "Net Sales",
+                                        "Revenue",
+                                        "NR"
+                                    ],
+                                    "business_type": [
+                                        "metric"
+                                    ],
+                                    "definition": "Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples"
+                                },
+                                "2024": {
+                                    "term": "2024",
+                                    "synonyms": [],
+                                    "business_type": [
+                                        "Year"
+                                    ],
+                                    "definition": ""
+                                },
+                                "Plan (vs LY)": {
+                                    "business_type": [
+                                        "Scenario"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "Plan (vs LY)"
+                                },
+                                "CC - LFL": {
+                                    "business_type": [
+                                        "Reporting"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "CC - LFL"
+                                },
+                                "Unit": {
+                                    "business_type": [
+                                        "Table dimensions"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "Unit"
+                                }
+                            },
+                            "scenario": "Plan (vs LY)",
+                            "relevant_tables": [
+                                {
+                                    "term_name": "Net Revenue",
+                                    "term_type": "metric",
+                                    "table_name": "plmetric_dim",
+                                    "column_name": "METRIC_NM"
+                                },
+                                {
+                                    "term_name": "2024",
+                                    "term_type": "Year",
+                                    "table_name": "period_dim",
+                                    "column_name": "YEAR_SCENRO_VRSN"
+                                },
+                                {
+                                    "term_name": "Plan (vs LY)",
+                                    "term_type": "Scenario",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "SCENARIO"
+                                },
+                                {
+                                    "term_name": "CC - LFL",
+                                    "term_type": "Reporting",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "REPORT_TYPE"
+                                },
+                                {
+                                    "term_name": "",
+                                    "term_type": "Sector",
+                                    "table_name": "market_dim",
+                                    "column_name": "SECTOR"
+                                },
+                                {
+                                    "term_name": "",
+                                    "term_type": "Unit",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "UNIT"
+                                }
+                            ],
+                            "report_type": "CC - LFL",
+                            "schema_name": "sem_glbl_fincl_cpgpt_dev",
+                            "relations": [
+                                {
+                                    "period_dim": "SK_PERIOD_ID"
+                                },
+                                {
+                                    "entity_dim": "SK_ENTITY_ID"
+                                },
+                                {
+                                    "scenario_dim": "SK_SCENARIO_ID"
+                                },
+                                {
+                                    "country_dim": "SK_CNTRY_ID"
+                                },
+                                {
+                                    "market_dim": "SK_MRKT_ID"
+                                },
+                                {
+                                    "prodctgygrp_dim": "SK_PRODCTGY_ID"
+                                },
+                                {
+                                    "account_dim": "SK_ACC_ID"
+                                },
+                                {
+                                    "rules_dim": "SK_RULES_ID"
+                                },
+                                {
+                                    "scenarioref_dim": "SK_SCENARIO_ID"
+                                },
+                                {
+                                    "plmetric_dim": "SK_ACC_ID"
+                                }
+                            ],
+                            "label": "C"
+                        },
+                        {
+                            "filled_in_prompt": "Today's date is 2025-05-13\nYou are a highly intelligent assistant specialized in generating databricks SQL queries. Your role is to analyze the user query and generate a correct and optimized SQL query based on the provided database information. \nThe output should follow standard SQL syntax and consider all constraints, table relationships, and requirements mentioned in the input.\n---\n#### Inputs Provided\n1. User Query: Retrieve Net Revenue from Prior Year ledger by sector for 2024 for Plan\n2. Database Information:\nBased on the User's query, the following schema data was retrieved. **Carefully consider this schema data when generating SQL**. Do not forget to include all assumptions in the prompt when generating your well-formed SQL statement, which are **NOT** included in this schema data.\nThe fact table hfm_pl_glbl_fct contains measurements which represent the actual values being analyzed. Measurements are qualified by their relationship to dimension tables. Dimension tables contain attributes that describe and categorize the measurements. Measurements (usually numeric values) should be selected from the fact table while attributes (text, categories, names) should be selected from dimension tables. The format of the dimension and fact table is:\n- `term_name`: This is the value to use when creating a WHERE clause in the SQL\n- `table_name`: The Database Table that the term_name appears in\n- `column_name`: The column name for the column within the Table\nSchema for Dimension Tables: [{'term_name': 'Net Revenue', 'term_type': 'metric', 'table_name': 'plmetric_dim', 'column_name': 'METRIC_NM'}, {'term_name': '2024', 'term_type': 'Year', 'table_name': 'period_dim', 'column_name': 'YEAR_SCENRO_VRSN'}, {'term_name': 'LY_AOP', 'term_type': 'Scenario', 'table_name': 'scenarioref_dim', 'column_name': 'SCENARIO'}, {'term_name': 'CC - LFL', 'term_type': 'Reporting', 'table_name': 'scenarioref_dim', 'column_name': 'REPORT_TYPE'}, {'term_name': '', 'term_type': 'Sector', 'table_name': 'market_dim', 'column_name': 'SECTOR'}, {'term_name': '', 'term_type': 'Unit', 'table_name': 'scenarioref_dim', 'column_name': 'UNIT'}]\nSchema for Fact Table hfm_pl_glbl_fct: [{'term_name': '', 'term_type': 'UNIT', 'table_name': 'hfm_pl_glbl_fct', 'column_name': 'UNIT'}, {'term_name': '', 'term_type': 'AMT', 'table_name': 'hfm_pl_glbl_fct', 'column_name': 'AMT'}]\n3. Relationships: Foreign Key List for Joins\nHere is the list of foreign keys for `hfm_pl_glbl_fct`, which is the Fact Table for the star schema and **all applicable** dimension tables must join with.\n. **Note that the foreign keys listed have the exact same name in the Fact table and the dimension tables**. Use this data along with the provided Extracted Schema Data to help with the SQL Generation. \nThe format of this list is: 'dimension table name':'foreign key name':\n[{'period_dim': 'SK_PERIOD_ID'}, {'entity_dim': 'SK_ENTITY_ID'}, {'scenario_dim': 'SK_SCENARIO_ID'}, {'country_dim': 'SK_CNTRY_ID'}, {'market_dim': 'SK_MRKT_ID'}, {'prodctgygrp_dim': 'SK_PRODCTGY_ID'}, {'account_dim': 'SK_ACC_ID'}, {'rules_dim': 'SK_RULES_ID'}, {'scenarioref_dim': 'SK_SCENARIO_ID'}, {'plmetric_dim': 'SK_ACC_ID'}]\n4.Glossary: When parsing the user's natural language question always normalize the terms by replacing any synonym in the question with its canonical term from the glossary.\nDo not generate SQL using the synonym; always use the term in glossary to reference the correct column/table.\n{'Sector': {'term': 'Sector', 'synonyms': [], 'business_type': ['Table dimensions'], 'definition': 'PepsiCo is organized into seven reportable segments also referred to as Sectors'}, 'Net Revenue': {'term': 'Net Revenue', 'synonyms': ['NET REV', 'Net Sales', 'Revenue', 'NR'], 'business_type': ['metric'], 'definition': 'Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples'}, '2024': {'term': '2024', 'synonyms': [], 'business_type': ['Year'], 'definition': ''}, 'LY_AOP': {'business_type': ['Scenario'], 'synonyms': [], 'term': 'LY_AOP'}, 'CC - LFL': {'business_type': ['Reporting'], 'synonyms': [], 'term': 'CC - LFL'}, 'Unit': {'business_type': ['Table dimensions'], 'synonyms': [], 'term': 'Unit'}}\n5.Naming Format:\nAlways use fully qualified column names in the format:\n`Database_name.Schema_name.Table_name.Column_name` where:\n- Database_name: uc_dev_cgf_mdip_01\n- Schema: sem_glbl_fincl_cpgpt_dev\n- `'table_name'`: The Database Table name as documented in the provided schema metadata.\n- `'column_name'`: The column name for the column within the Table. FOr the correct table name you need to refer to the schema metadata.\nAlways use the EXACT SAME database and schema path for ALL table references. Never abbreviate, modify, or rearrange any part of the path.\nBefore finalizing the query, verify that every database reference is exactly uc_dev_cgf_mdip_01 and every schema reference is exactly sem_glbl_fincl_cpgpt_dev.No references use abbreviated or modified versions.\n#### Instructions for SQL Query Generation\n1. Understand the User Query: Parse the query to identify the required data. \n2. Analyze Table Information: Identify the relevant tables, columns, and relationships needed to construct the query from the database information.\n3. Generate the Query:\n- Use appropriate SQL commands (Always use `SELECT`).\n- Include filters, joins, grouping, or sorting as needed.\n- Ensure the query adheres to the schema and data types.\n4. Validate Query Structure:\n- Ensure the SQL query is syntactically correct.\n- Optimize for performance by minimizing unnecessary joins and filters.\n5. Apply all the specific business rules and conditions detailed below.\n6. Critical Output Rule\nWhen generating the \"SQL query\" field in the JSON:\nDO NOT wrap the SQL query in any Markdown formatting like ```sql or ```json. Return it as a single-line string with no newline (\\n), tab (\\t), or code block markers.\nSQL query must be valid inside a JSON string and safely usable by downstream parsers.\n7. Always fully qualify column names with table names or aliases in all clauses (SELECT, WHERE, GROUP BY, HAVING, ORDER BY). When using derived columns or expressions in SELECT, use the same exact expression in GROUP BY rather than just the column alias.\n8. Do not apply numeric scaling directly in the SQL query. Always return raw values as stored in the database. Any formatting, rounding, or scaling (such as converting to thousands, millions, or percentages) should be handled outside the SQL layer, by the application or reporting logic.\n### Output Format\nYour response should be in the valid JSON format compatible with `json.loads`:\n{\n  \"SQL query\": \"<single string, no markdown block>\",\n  \"Assumptions\": {dict}\n}\n**Remember to provide your answer as instructed and avoid any markers like ` ```json ` in the response.**\n\n####Business Rules for SQL Construction:\n\nThe fact table hfm_pl_glbl_fct contains measurements in the AMT column which represent the actual values being analyzed. \n- YTD Condition:\nIf a question includes 'YTD' (e.g., P3 YTD, Q2 YTD, November YTD) then:\n- If the query includes a period and YTD like P2 YTD, set the SQL query to include all periods in the range starting from P1 up to and including the specified period (Pn). For e.g. if the Period specified is P4 YTD then PERIOD should be in (P1,P2,P3,P4)\n- If the query includes a quarter and YTD like Q3 YTD, then set the SQL query to include all quarters up to and including the specified quarter (Qn). For e.g. if the quarter specified is Q2 YTD then QTR should be in (1, 2)\n- If the question specifies a month with YTD (e.g., December YTD), ensure that the MNTH column in the PERIOD_DIM table includes all months from 0 up to and including the specified month. For December YTD, the condition should be MNTH IN (0,1,2,3,4,5,6,7,8,9,10,11,12).\n- Exclusions:\n- Exclusions (e.g., 'excluding XYZ') must be enforced using != rather than = in WHERE conditions.\n- Report Type Condition:\n- Set the REPORT_TYPE column in SCENARIO_REF_DIM table to CC - LFL but use the table name and column name in the given schema to set its value.\n- This should be set in assumptions as well.\n- REPORT_TYPE column can have values in 'CC - LFL', 'CC - Reported', or 'USD - Reported'. If a question explicitly asks for any of these, then set the REPORT_TYPE to it.\n- Scenario Condition:\n- Set the Scenario as LY_AOP, but use the table name and column name in the given schema to set its value.\n- Output Assumptions:\nThe `assumptions` dictionary should include key-value pairs where the keys are column names in the SQL query and the values are those that must be set but are not explicitly mentioned in the user question.\n- If there is not enough information to write a SQL query, respond with 'NOT_ENOUGH_INFO'.\n- Assumptions should only contain SCENARIO_VERSION, REPORT_TYPE, nothing else.\n- Always ensure scenarioref_dim.UNIT = hfm_pl_glbl_fct.UNIT is in the WHERE clause\n- When retrieving financial metrics from fact tables, apply appropriate aggregation functions (typically SUM) to measurement columns.",
+                            "subquery": "Retrieve Net Revenue from Prior Year ledger by sector for 2024 for Plan",
+                            "sql": "SELECT market_dim.SECTOR, SUM(hfm_pl_glbl_fct.AMT) AS Net_Revenue FROM uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.hfm_pl_glbl_fct JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.plmetric_dim ON hfm_pl_glbl_fct.SK_ACC_ID = plmetric_dim.SK_ACC_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.period_dim ON hfm_pl_glbl_fct.SK_PERIOD_ID = period_dim.SK_PERIOD_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.scenarioref_dim ON hfm_pl_glbl_fct.SK_SCENARIO_ID = scenarioref_dim.SK_SCENARIO_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.market_dim ON hfm_pl_glbl_fct.SK_MRKT_ID = market_dim.SK_MRKT_ID WHERE plmetric_dim.METRIC_NM = 'Net Revenue' AND period_dim.YEAR_SCENRO_VRSN = '2024' AND scenarioref_dim.SCENARIO = 'LY_AOP' AND scenarioref_dim.REPORT_TYPE = 'CC - LFL' AND scenarioref_dim.UNIT = hfm_pl_glbl_fct.UNIT GROUP BY market_dim.SECTOR",
+                            "assumptions": {
+                                "SCENARIO": "LY_AOP",
+                                "REPORT_TYPE": "CC - LFL"
+                            },
+                            "type": "sql",
+                            "catalog_name": "uc_dev_cgf_mdip_01",
+                            "glossary": {
+                                "Sector": {
+                                    "term": "Sector",
+                                    "synonyms": [],
+                                    "business_type": [
+                                        "Table dimensions"
+                                    ],
+                                    "definition": "PepsiCo is organized into seven reportable segments also referred to as Sectors"
+                                },
+                                "Net Revenue": {
+                                    "term": "Net Revenue",
+                                    "synonyms": [
+                                        "NET REV",
+                                        "Net Sales",
+                                        "Revenue",
+                                        "NR"
+                                    ],
+                                    "business_type": [
+                                        "metric"
+                                    ],
+                                    "definition": "Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples"
+                                },
+                                "2024": {
+                                    "term": "2024",
+                                    "synonyms": [],
+                                    "business_type": [
+                                        "Year"
+                                    ],
+                                    "definition": ""
+                                },
+                                "LY_AOP": {
+                                    "business_type": [
+                                        "Scenario"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "LY_AOP"
+                                },
+                                "CC - LFL": {
+                                    "business_type": [
+                                        "Reporting"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "CC - LFL"
+                                },
+                                "Unit": {
+                                    "business_type": [
+                                        "Table dimensions"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "Unit"
+                                }
+                            },
+                            "scenario": "LY_AOP",
+                            "relevant_tables": [
+                                {
+                                    "term_name": "Net Revenue",
+                                    "term_type": "metric",
+                                    "table_name": "plmetric_dim",
+                                    "column_name": "METRIC_NM"
+                                },
+                                {
+                                    "term_name": "2024",
+                                    "term_type": "Year",
+                                    "table_name": "period_dim",
+                                    "column_name": "YEAR_SCENRO_VRSN"
+                                },
+                                {
+                                    "term_name": "LY_AOP",
+                                    "term_type": "Scenario",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "SCENARIO"
+                                },
+                                {
+                                    "term_name": "CC - LFL",
+                                    "term_type": "Reporting",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "REPORT_TYPE"
+                                },
+                                {
+                                    "term_name": "",
+                                    "term_type": "Sector",
+                                    "table_name": "market_dim",
+                                    "column_name": "SECTOR"
+                                },
+                                {
+                                    "term_name": "",
+                                    "term_type": "Unit",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "UNIT"
+                                }
+                            ],
+                            "report_type": "CC - LFL",
+                            "schema_name": "sem_glbl_fincl_cpgpt_dev",
+                            "relations": [
+                                {
+                                    "period_dim": "SK_PERIOD_ID"
+                                },
+                                {
+                                    "entity_dim": "SK_ENTITY_ID"
+                                },
+                                {
+                                    "scenario_dim": "SK_SCENARIO_ID"
+                                },
+                                {
+                                    "country_dim": "SK_CNTRY_ID"
+                                },
+                                {
+                                    "market_dim": "SK_MRKT_ID"
+                                },
+                                {
+                                    "prodctgygrp_dim": "SK_PRODCTGY_ID"
+                                },
+                                {
+                                    "account_dim": "SK_ACC_ID"
+                                },
+                                {
+                                    "rules_dim": "SK_RULES_ID"
+                                },
+                                {
+                                    "scenarioref_dim": "SK_SCENARIO_ID"
+                                },
+                                {
+                                    "plmetric_dim": "SK_ACC_ID"
+                                }
+                            ],
+                            "label": "D"
+                        }
+                    ],
+                    "needs_data_retrieval": true,
+                    "calculation": [
+                        "(C - D) / D * 100"
+                    ]
+                },
+                "1": {
+                    "status": 200,
+                    "message": "success",
+                    "error": "",
+                    "sql_response": [
+                        {
+                            "filled_in_prompt": "Today's date is 2025-05-13\nYou are a highly intelligent assistant specialized in generating databricks SQL queries. Your role is to analyze the user query and generate a correct and optimized SQL query based on the provided database information. \nThe output should follow standard SQL syntax and consider all constraints, table relationships, and requirements mentioned in the input.\n---\n#### Inputs Provided\n1. User Query: Retrieve Net Revenue from Actuals ledger by sector for 2024\n2. Database Information:\nBased on the User's query, the following schema data was retrieved. **Carefully consider this schema data when generating SQL**. Do not forget to include all assumptions in the prompt when generating your well-formed SQL statement, which are **NOT** included in this schema data.\nThe fact table hfm_pl_glbl_fct contains measurements which represent the actual values being analyzed. Measurements are qualified by their relationship to dimension tables. Dimension tables contain attributes that describe and categorize the measurements. Measurements (usually numeric values) should be selected from the fact table while attributes (text, categories, names) should be selected from dimension tables. The format of the dimension and fact table is:\n- `term_name`: This is the value to use when creating a WHERE clause in the SQL\n- `table_name`: The Database Table that the term_name appears in\n- `column_name`: The column name for the column within the Table\nSchema for Dimension Tables: [{'term_name': 'Net Revenue', 'term_type': 'metric', 'table_name': 'plmetric_dim', 'column_name': 'METRIC_NM'}, {'term_name': '2024', 'term_type': 'Year', 'table_name': 'period_dim', 'column_name': 'YEAR_SCENRO_VRSN'}, {'term_name': 'Actual (vs LY)', 'term_type': 'Scenario', 'table_name': 'scenarioref_dim', 'column_name': 'SCENARIO'}, {'term_name': 'CC - LFL', 'term_type': 'Reporting', 'table_name': 'scenarioref_dim', 'column_name': 'REPORT_TYPE'}, {'term_name': '', 'term_type': 'Sector', 'table_name': 'market_dim', 'column_name': 'SECTOR'}, {'term_name': '', 'term_type': 'Unit', 'table_name': 'scenarioref_dim', 'column_name': 'UNIT'}]\nSchema for Fact Table hfm_pl_glbl_fct: [{'term_name': '', 'term_type': 'UNIT', 'table_name': 'hfm_pl_glbl_fct', 'column_name': 'UNIT'}, {'term_name': '', 'term_type': 'AMT', 'table_name': 'hfm_pl_glbl_fct', 'column_name': 'AMT'}]\n3. Relationships: Foreign Key List for Joins\nHere is the list of foreign keys for `hfm_pl_glbl_fct`, which is the Fact Table for the star schema and **all applicable** dimension tables must join with.\n. **Note that the foreign keys listed have the exact same name in the Fact table and the dimension tables**. Use this data along with the provided Extracted Schema Data to help with the SQL Generation. \nThe format of this list is: 'dimension table name':'foreign key name':\n[{'period_dim': 'SK_PERIOD_ID'}, {'entity_dim': 'SK_ENTITY_ID'}, {'scenario_dim': 'SK_SCENARIO_ID'}, {'country_dim': 'SK_CNTRY_ID'}, {'market_dim': 'SK_MRKT_ID'}, {'prodctgygrp_dim': 'SK_PRODCTGY_ID'}, {'account_dim': 'SK_ACC_ID'}, {'rules_dim': 'SK_RULES_ID'}, {'scenarioref_dim': 'SK_SCENARIO_ID'}, {'plmetric_dim': 'SK_ACC_ID'}]\n4.Glossary: When parsing the user's natural language question always normalize the terms by replacing any synonym in the question with its canonical term from the glossary.\nDo not generate SQL using the synonym; always use the term in glossary to reference the correct column/table.\n{'Sector': {'term': 'Sector', 'synonyms': [], 'business_type': ['Table dimensions'], 'definition': 'PepsiCo is organized into seven reportable segments also referred to as Sectors'}, 'Net Revenue': {'term': 'Net Revenue', 'synonyms': ['NET REV', 'Net Sales', 'Revenue', 'NR'], 'business_type': ['metric'], 'definition': 'Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples'}, '2024': {'term': '2024', 'synonyms': [], 'business_type': ['Year'], 'definition': ''}, 'Actual (vs LY)': {'business_type': ['Scenario'], 'synonyms': [], 'term': 'Actual (vs LY)'}, 'CC - LFL': {'business_type': ['Reporting'], 'synonyms': [], 'term': 'CC - LFL'}, 'Unit': {'business_type': ['Table dimensions'], 'synonyms': [], 'term': 'Unit'}}\n5.Naming Format:\nAlways use fully qualified column names in the format:\n`Database_name.Schema_name.Table_name.Column_name` where:\n- Database_name: uc_dev_cgf_mdip_01\n- Schema: sem_glbl_fincl_cpgpt_dev\n- `'table_name'`: The Database Table name as documented in the provided schema metadata.\n- `'column_name'`: The column name for the column within the Table. FOr the correct table name you need to refer to the schema metadata.\nAlways use the EXACT SAME database and schema path for ALL table references. Never abbreviate, modify, or rearrange any part of the path.\nBefore finalizing the query, verify that every database reference is exactly uc_dev_cgf_mdip_01 and every schema reference is exactly sem_glbl_fincl_cpgpt_dev.No references use abbreviated or modified versions.\n#### Instructions for SQL Query Generation\n1. Understand the User Query: Parse the query to identify the required data. \n2. Analyze Table Information: Identify the relevant tables, columns, and relationships needed to construct the query from the database information.\n3. Generate the Query:\n- Use appropriate SQL commands (Always use `SELECT`).\n- Include filters, joins, grouping, or sorting as needed.\n- Ensure the query adheres to the schema and data types.\n4. Validate Query Structure:\n- Ensure the SQL query is syntactically correct.\n- Optimize for performance by minimizing unnecessary joins and filters.\n5. Apply all the specific business rules and conditions detailed below.\n6. Critical Output Rule\nWhen generating the \"SQL query\" field in the JSON:\nDO NOT wrap the SQL query in any Markdown formatting like ```sql or ```json. Return it as a single-line string with no newline (\\n), tab (\\t), or code block markers.\nSQL query must be valid inside a JSON string and safely usable by downstream parsers.\n7. Always fully qualify column names with table names or aliases in all clauses (SELECT, WHERE, GROUP BY, HAVING, ORDER BY). When using derived columns or expressions in SELECT, use the same exact expression in GROUP BY rather than just the column alias.\n8. Do not apply numeric scaling directly in the SQL query. Always return raw values as stored in the database. Any formatting, rounding, or scaling (such as converting to thousands, millions, or percentages) should be handled outside the SQL layer, by the application or reporting logic.\n### Output Format\nYour response should be in the valid JSON format compatible with `json.loads`:\n{\n  \"SQL query\": \"<single string, no markdown block>\",\n  \"Assumptions\": {dict}\n}\n**Remember to provide your answer as instructed and avoid any markers like ` ```json ` in the response.**\n\n####Business Rules for SQL Construction:\n\nThe fact table hfm_pl_glbl_fct contains measurements in the AMT column which represent the actual values being analyzed. \n- YTD Condition:\nIf a question includes 'YTD' (e.g., P3 YTD, Q2 YTD, November YTD) then:\n- If the query includes a period and YTD like P2 YTD, set the SQL query to include all periods in the range starting from P1 up to and including the specified period (Pn). For e.g. if the Period specified is P4 YTD then PERIOD should be in (P1,P2,P3,P4)\n- If the query includes a quarter and YTD like Q3 YTD, then set the SQL query to include all quarters up to and including the specified quarter (Qn). For e.g. if the quarter specified is Q2 YTD then QTR should be in (1, 2)\n- If the question specifies a month with YTD (e.g., December YTD), ensure that the MNTH column in the PERIOD_DIM table includes all months from 0 up to and including the specified month. For December YTD, the condition should be MNTH IN (0,1,2,3,4,5,6,7,8,9,10,11,12).\n- Exclusions:\n- Exclusions (e.g., 'excluding XYZ') must be enforced using != rather than = in WHERE conditions.\n- Report Type Condition:\n- Set the REPORT_TYPE column in SCENARIO_REF_DIM table to CC - LFL but use the table name and column name in the given schema to set its value.\n- This should be set in assumptions as well.\n- REPORT_TYPE column can have values in 'CC - LFL', 'CC - Reported', or 'USD - Reported'. If a question explicitly asks for any of these, then set the REPORT_TYPE to it.\n- Scenario Condition:\n- Set the Scenario as Actual (vs LY), but use the table name and column name in the given schema to set its value.\n- Output Assumptions:\nThe `assumptions` dictionary should include key-value pairs where the keys are column names in the SQL query and the values are those that must be set but are not explicitly mentioned in the user question.\n- If there is not enough information to write a SQL query, respond with 'NOT_ENOUGH_INFO'.\n- Assumptions should only contain SCENARIO_VERSION, REPORT_TYPE, nothing else.\n- Always ensure scenarioref_dim.UNIT = hfm_pl_glbl_fct.UNIT is in the WHERE clause\n- When retrieving financial metrics from fact tables, apply appropriate aggregation functions (typically SUM) to measurement columns.",
+                            "subquery": "Retrieve Net Revenue from Actuals ledger by sector for 2024",
+                            "sql": "SELECT market_dim.SECTOR, SUM(hfm_pl_glbl_fct.AMT) AS Net_Revenue FROM uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.hfm_pl_glbl_fct JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.plmetric_dim ON hfm_pl_glbl_fct.SK_ACC_ID = plmetric_dim.SK_ACC_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.period_dim ON hfm_pl_glbl_fct.SK_PERIOD_ID = period_dim.SK_PERIOD_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.scenarioref_dim ON hfm_pl_glbl_fct.SK_SCENARIO_ID = scenarioref_dim.SK_SCENARIO_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.market_dim ON hfm_pl_glbl_fct.SK_MRKT_ID = market_dim.SK_MRKT_ID WHERE plmetric_dim.METRIC_NM = 'Net Revenue' AND period_dim.YEAR_SCENRO_VRSN = '2024' AND scenarioref_dim.SCENARIO = 'Actual (vs LY)' AND scenarioref_dim.REPORT_TYPE = 'CC - LFL' AND scenarioref_dim.UNIT = hfm_pl_glbl_fct.UNIT GROUP BY market_dim.SECTOR",
+                            "assumptions": {
+                                "SCENARIO_VERSION": "Actual (vs LY)",
+                                "REPORT_TYPE": "CC - LFL"
+                            },
+                            "type": "sql",
+                            "catalog_name": "uc_dev_cgf_mdip_01",
+                            "glossary": {
+                                "Sector": {
+                                    "term": "Sector",
+                                    "synonyms": [],
+                                    "business_type": [
+                                        "Table dimensions"
+                                    ],
+                                    "definition": "PepsiCo is organized into seven reportable segments also referred to as Sectors"
+                                },
+                                "Net Revenue": {
+                                    "term": "Net Revenue",
+                                    "synonyms": [
+                                        "NET REV",
+                                        "Net Sales",
+                                        "Revenue",
+                                        "NR"
+                                    ],
+                                    "business_type": [
+                                        "metric"
+                                    ],
+                                    "definition": "Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples"
+                                },
+                                "2024": {
+                                    "term": "2024",
+                                    "synonyms": [],
+                                    "business_type": [
+                                        "Year"
+                                    ],
+                                    "definition": ""
+                                },
+                                "Actual (vs LY)": {
+                                    "business_type": [
+                                        "Scenario"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "Actual (vs LY)"
+                                },
+                                "CC - LFL": {
+                                    "business_type": [
+                                        "Reporting"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "CC - LFL"
+                                },
+                                "Unit": {
+                                    "business_type": [
+                                        "Table dimensions"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "Unit"
+                                }
+                            },
+                            "scenario": "Actual (vs LY)",
+                            "relevant_tables": [
+                                {
+                                    "term_name": "Net Revenue",
+                                    "term_type": "metric",
+                                    "table_name": "plmetric_dim",
+                                    "column_name": "METRIC_NM"
+                                },
+                                {
+                                    "term_name": "2024",
+                                    "term_type": "Year",
+                                    "table_name": "period_dim",
+                                    "column_name": "YEAR_SCENRO_VRSN"
+                                },
+                                {
+                                    "term_name": "Actual (vs LY)",
+                                    "term_type": "Scenario",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "SCENARIO"
+                                },
+                                {
+                                    "term_name": "CC - LFL",
+                                    "term_type": "Reporting",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "REPORT_TYPE"
+                                },
+                                {
+                                    "term_name": "",
+                                    "term_type": "Sector",
+                                    "table_name": "market_dim",
+                                    "column_name": "SECTOR"
+                                },
+                                {
+                                    "term_name": "",
+                                    "term_type": "Unit",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "UNIT"
+                                }
+                            ],
+                            "report_type": "CC - LFL",
+                            "schema_name": "sem_glbl_fincl_cpgpt_dev",
+                            "relations": [
+                                {
+                                    "period_dim": "SK_PERIOD_ID"
+                                },
+                                {
+                                    "entity_dim": "SK_ENTITY_ID"
+                                },
+                                {
+                                    "scenario_dim": "SK_SCENARIO_ID"
+                                },
+                                {
+                                    "country_dim": "SK_CNTRY_ID"
+                                },
+                                {
+                                    "market_dim": "SK_MRKT_ID"
+                                },
+                                {
+                                    "prodctgygrp_dim": "SK_PRODCTGY_ID"
+                                },
+                                {
+                                    "account_dim": "SK_ACC_ID"
+                                },
+                                {
+                                    "rules_dim": "SK_RULES_ID"
+                                },
+                                {
+                                    "scenarioref_dim": "SK_SCENARIO_ID"
+                                },
+                                {
+                                    "plmetric_dim": "SK_ACC_ID"
+                                }
+                            ],
+                            "label": "A"
+                        },
+                        {
+                            "filled_in_prompt": "Today's date is 2025-05-13\nYou are a highly intelligent assistant specialized in generating databricks SQL queries. Your role is to analyze the user query and generate a correct and optimized SQL query based on the provided database information. \nThe output should follow standard SQL syntax and consider all constraints, table relationships, and requirements mentioned in the input.\n---\n#### Inputs Provided\n1. User Query: Retrieve Net Revenue from Prior Year ledger by sector for 2024\n2. Database Information:\nBased on the User's query, the following schema data was retrieved. **Carefully consider this schema data when generating SQL**. Do not forget to include all assumptions in the prompt when generating your well-formed SQL statement, which are **NOT** included in this schema data.\nThe fact table hfm_pl_glbl_fct contains measurements which represent the actual values being analyzed. Measurements are qualified by their relationship to dimension tables. Dimension tables contain attributes that describe and categorize the measurements. Measurements (usually numeric values) should be selected from the fact table while attributes (text, categories, names) should be selected from dimension tables. The format of the dimension and fact table is:\n- `term_name`: This is the value to use when creating a WHERE clause in the SQL\n- `table_name`: The Database Table that the term_name appears in\n- `column_name`: The column name for the column within the Table\nSchema for Dimension Tables: [{'term_name': 'Net Revenue', 'term_type': 'metric', 'table_name': 'plmetric_dim', 'column_name': 'METRIC_NM'}, {'term_name': '2024', 'term_type': 'Year', 'table_name': 'period_dim', 'column_name': 'YEAR_SCENRO_VRSN'}, {'term_name': 'LY', 'term_type': 'Scenario', 'table_name': 'scenarioref_dim', 'column_name': 'SCENARIO'}, {'term_name': 'CC - LFL', 'term_type': 'Reporting', 'table_name': 'scenarioref_dim', 'column_name': 'REPORT_TYPE'}, {'term_name': '', 'term_type': 'Sector', 'table_name': 'market_dim', 'column_name': 'SECTOR'}, {'term_name': '', 'term_type': 'Unit', 'table_name': 'scenarioref_dim', 'column_name': 'UNIT'}]\nSchema for Fact Table hfm_pl_glbl_fct: [{'term_name': '', 'term_type': 'UNIT', 'table_name': 'hfm_pl_glbl_fct', 'column_name': 'UNIT'}, {'term_name': '', 'term_type': 'AMT', 'table_name': 'hfm_pl_glbl_fct', 'column_name': 'AMT'}]\n3. Relationships: Foreign Key List for Joins\nHere is the list of foreign keys for `hfm_pl_glbl_fct`, which is the Fact Table for the star schema and **all applicable** dimension tables must join with.\n. **Note that the foreign keys listed have the exact same name in the Fact table and the dimension tables**. Use this data along with the provided Extracted Schema Data to help with the SQL Generation. \nThe format of this list is: 'dimension table name':'foreign key name':\n[{'period_dim': 'SK_PERIOD_ID'}, {'entity_dim': 'SK_ENTITY_ID'}, {'scenario_dim': 'SK_SCENARIO_ID'}, {'country_dim': 'SK_CNTRY_ID'}, {'market_dim': 'SK_MRKT_ID'}, {'prodctgygrp_dim': 'SK_PRODCTGY_ID'}, {'account_dim': 'SK_ACC_ID'}, {'rules_dim': 'SK_RULES_ID'}, {'scenarioref_dim': 'SK_SCENARIO_ID'}, {'plmetric_dim': 'SK_ACC_ID'}]\n4.Glossary: When parsing the user's natural language question always normalize the terms by replacing any synonym in the question with its canonical term from the glossary.\nDo not generate SQL using the synonym; always use the term in glossary to reference the correct column/table.\n{'Sector': {'term': 'Sector', 'synonyms': [], 'business_type': ['Table dimensions'], 'definition': 'PepsiCo is organized into seven reportable segments also referred to as Sectors'}, 'Net Revenue': {'term': 'Net Revenue', 'synonyms': ['NET REV', 'Net Sales', 'Revenue', 'NR'], 'business_type': ['metric'], 'definition': 'Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples'}, '2024': {'term': '2024', 'synonyms': [], 'business_type': ['Year'], 'definition': ''}, 'LY': {'business_type': ['Scenario'], 'synonyms': [], 'term': 'LY'}, 'CC - LFL': {'business_type': ['Reporting'], 'synonyms': [], 'term': 'CC - LFL'}, 'Unit': {'business_type': ['Table dimensions'], 'synonyms': [], 'term': 'Unit'}}\n5.Naming Format:\nAlways use fully qualified column names in the format:\n`Database_name.Schema_name.Table_name.Column_name` where:\n- Database_name: uc_dev_cgf_mdip_01\n- Schema: sem_glbl_fincl_cpgpt_dev\n- `'table_name'`: The Database Table name as documented in the provided schema metadata.\n- `'column_name'`: The column name for the column within the Table. FOr the correct table name you need to refer to the schema metadata.\nAlways use the EXACT SAME database and schema path for ALL table references. Never abbreviate, modify, or rearrange any part of the path.\nBefore finalizing the query, verify that every database reference is exactly uc_dev_cgf_mdip_01 and every schema reference is exactly sem_glbl_fincl_cpgpt_dev.No references use abbreviated or modified versions.\n#### Instructions for SQL Query Generation\n1. Understand the User Query: Parse the query to identify the required data. \n2. Analyze Table Information: Identify the relevant tables, columns, and relationships needed to construct the query from the database information.\n3. Generate the Query:\n- Use appropriate SQL commands (Always use `SELECT`).\n- Include filters, joins, grouping, or sorting as needed.\n- Ensure the query adheres to the schema and data types.\n4. Validate Query Structure:\n- Ensure the SQL query is syntactically correct.\n- Optimize for performance by minimizing unnecessary joins and filters.\n5. Apply all the specific business rules and conditions detailed below.\n6. Critical Output Rule\nWhen generating the \"SQL query\" field in the JSON:\nDO NOT wrap the SQL query in any Markdown formatting like ```sql or ```json. Return it as a single-line string with no newline (\\n), tab (\\t), or code block markers.\nSQL query must be valid inside a JSON string and safely usable by downstream parsers.\n7. Always fully qualify column names with table names or aliases in all clauses (SELECT, WHERE, GROUP BY, HAVING, ORDER BY). When using derived columns or expressions in SELECT, use the same exact expression in GROUP BY rather than just the column alias.\n8. Do not apply numeric scaling directly in the SQL query. Always return raw values as stored in the database. Any formatting, rounding, or scaling (such as converting to thousands, millions, or percentages) should be handled outside the SQL layer, by the application or reporting logic.\n### Output Format\nYour response should be in the valid JSON format compatible with `json.loads`:\n{\n  \"SQL query\": \"<single string, no markdown block>\",\n  \"Assumptions\": {dict}\n}\n**Remember to provide your answer as instructed and avoid any markers like ` ```json ` in the response.**\n\n####Business Rules for SQL Construction:\n\nThe fact table hfm_pl_glbl_fct contains measurements in the AMT column which represent the actual values being analyzed. \n- YTD Condition:\nIf a question includes 'YTD' (e.g., P3 YTD, Q2 YTD, November YTD) then:\n- If the query includes a period and YTD like P2 YTD, set the SQL query to include all periods in the range starting from P1 up to and including the specified period (Pn). For e.g. if the Period specified is P4 YTD then PERIOD should be in (P1,P2,P3,P4)\n- If the query includes a quarter and YTD like Q3 YTD, then set the SQL query to include all quarters up to and including the specified quarter (Qn). For e.g. if the quarter specified is Q2 YTD then QTR should be in (1, 2)\n- If the question specifies a month with YTD (e.g., December YTD), ensure that the MNTH column in the PERIOD_DIM table includes all months from 0 up to and including the specified month. For December YTD, the condition should be MNTH IN (0,1,2,3,4,5,6,7,8,9,10,11,12).\n- Exclusions:\n- Exclusions (e.g., 'excluding XYZ') must be enforced using != rather than = in WHERE conditions.\n- Report Type Condition:\n- Set the REPORT_TYPE column in SCENARIO_REF_DIM table to CC - LFL but use the table name and column name in the given schema to set its value.\n- This should be set in assumptions as well.\n- REPORT_TYPE column can have values in 'CC - LFL', 'CC - Reported', or 'USD - Reported'. If a question explicitly asks for any of these, then set the REPORT_TYPE to it.\n- Scenario Condition:\n- Set the Scenario as LY, but use the table name and column name in the given schema to set its value.\n- Output Assumptions:\nThe `assumptions` dictionary should include key-value pairs where the keys are column names in the SQL query and the values are those that must be set but are not explicitly mentioned in the user question.\n- If there is not enough information to write a SQL query, respond with 'NOT_ENOUGH_INFO'.\n- Assumptions should only contain SCENARIO_VERSION, REPORT_TYPE, nothing else.\n- Always ensure scenarioref_dim.UNIT = hfm_pl_glbl_fct.UNIT is in the WHERE clause\n- When retrieving financial metrics from fact tables, apply appropriate aggregation functions (typically SUM) to measurement columns.",
+                            "subquery": "Retrieve Net Revenue from Prior Year ledger by sector for 2024",
+                            "sql": "SELECT market_dim.SECTOR, SUM(hfm_pl_glbl_fct.AMT) AS Net_Revenue FROM uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.hfm_pl_glbl_fct JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.plmetric_dim ON hfm_pl_glbl_fct.SK_ACC_ID = plmetric_dim.SK_ACC_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.period_dim ON hfm_pl_glbl_fct.SK_PERIOD_ID = period_dim.SK_PERIOD_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.scenarioref_dim ON hfm_pl_glbl_fct.SK_SCENARIO_ID = scenarioref_dim.SK_SCENARIO_ID JOIN uc_dev_cgf_mdip_01.sem_glbl_fincl_cpgpt_dev.market_dim ON hfm_pl_glbl_fct.SK_MRKT_ID = market_dim.SK_MRKT_ID WHERE plmetric_dim.METRIC_NM = 'Net Revenue' AND period_dim.YEAR_SCENRO_VRSN = '2024' AND scenarioref_dim.SCENARIO = 'LY' AND scenarioref_dim.REPORT_TYPE = 'CC - LFL' AND scenarioref_dim.UNIT = hfm_pl_glbl_fct.UNIT GROUP BY market_dim.SECTOR",
+                            "assumptions": {
+                                "SCENARIO_VERSION": "LY",
+                                "REPORT_TYPE": "CC - LFL"
+                            },
+                            "type": "sql",
+                            "catalog_name": "uc_dev_cgf_mdip_01",
+                            "glossary": {
+                                "Sector": {
+                                    "term": "Sector",
+                                    "synonyms": [],
+                                    "business_type": [
+                                        "Table dimensions"
+                                    ],
+                                    "definition": "PepsiCo is organized into seven reportable segments also referred to as Sectors"
+                                },
+                                "Net Revenue": {
+                                    "term": "Net Revenue",
+                                    "synonyms": [
+                                        "NET REV",
+                                        "Net Sales",
+                                        "Revenue",
+                                        "NR"
+                                    ],
+                                    "business_type": [
+                                        "metric"
+                                    ],
+                                    "definition": "Net Revenue is the total Gross Sales generated excluding sales returns, allowances and discounts. Included in discounts and allowances: distributor discount, vendor discount, school discount, cash discount, stales, and salesmen samples"
+                                },
+                                "2024": {
+                                    "term": "2024",
+                                    "synonyms": [],
+                                    "business_type": [
+                                        "Year"
+                                    ],
+                                    "definition": ""
+                                },
+                                "LY": {
+                                    "business_type": [
+                                        "Scenario"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "LY"
+                                },
+                                "CC - LFL": {
+                                    "business_type": [
+                                        "Reporting"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "CC - LFL"
+                                },
+                                "Unit": {
+                                    "business_type": [
+                                        "Table dimensions"
+                                    ],
+                                    "synonyms": [],
+                                    "term": "Unit"
+                                }
+                            },
+                            "scenario": "LY",
+                            "relevant_tables": [
+                                {
+                                    "term_name": "Net Revenue",
+                                    "term_type": "metric",
+                                    "table_name": "plmetric_dim",
+                                    "column_name": "METRIC_NM"
+                                },
+                                {
+                                    "term_name": "2024",
+                                    "term_type": "Year",
+                                    "table_name": "period_dim",
+                                    "column_name": "YEAR_SCENRO_VRSN"
+                                },
+                                {
+                                    "term_name": "LY",
+                                    "term_type": "Scenario",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "SCENARIO"
+                                },
+                                {
+                                    "term_name": "CC - LFL",
+                                    "term_type": "Reporting",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "REPORT_TYPE"
+                                },
+                                {
+                                    "term_name": "",
+                                    "term_type": "Sector",
+                                    "table_name": "market_dim",
+                                    "column_name": "SECTOR"
+                                },
+                                {
+                                    "term_name": "",
+                                    "term_type": "Unit",
+                                    "table_name": "scenarioref_dim",
+                                    "column_name": "UNIT"
+                                }
+                            ],
+                            "report_type": "CC - LFL",
+                            "schema_name": "sem_glbl_fincl_cpgpt_dev",
+                            "relations": [
+                                {
+                                    "period_dim": "SK_PERIOD_ID"
+                                },
+                                {
+                                    "entity_dim": "SK_ENTITY_ID"
+                                },
+                                {
+                                    "scenario_dim": "SK_SCENARIO_ID"
+                                },
+                                {
+                                    "country_dim": "SK_CNTRY_ID"
+                                },
+                                {
+                                    "market_dim": "SK_MRKT_ID"
+                                },
+                                {
+                                    "prodctgygrp_dim": "SK_PRODCTGY_ID"
+                                },
+                                {
+                                    "account_dim": "SK_ACC_ID"
+                                },
+                                {
+                                    "rules_dim": "SK_RULES_ID"
+                                },
+                                {
+                                    "scenarioref_dim": "SK_SCENARIO_ID"
+                                },
+                                {
+                                    "plmetric_dim": "SK_ACC_ID"
+                                }
+                            ],
+                            "label": "B"
+                        }
+                    ],
+                    "needs_data_retrieval": true,
+                    "calculation": [
+                        "(A - B) / B * 100"
+                    ]
+                },
+                "3": {
+                    "needs_data_retrieval": false,
+                    "calculation": [
+                        "1 - 2"
+                    ]
+                }
+            },
+            "exec_time": {
+                "Decompose user query": 9.129906177520752,
+                "Group creation": 2.856095552444458,
+                "sub query analysis for group 1": 3.0405290126800537,
+                "sub query analysis for group 2": 4.453784465789795,
+                "scenario and report type determination for group 1": 4.048945665359497,
+                "scenario and report type determination for group 2": 3.0897159576416016,
+                "schema map and sql generation for group 2": 10.5027916431427,
+                "schema map and sql generation for group 1": 10.945326566696167
+            },
+            "traceback": ""
+        },
+        "exec_time": {
+            "Chat Log Retrieval": 2.159137725830078,
+            "Query Relevancy Check": 4.732975959777832,
+            "Query Analysis": 14.808955907821655,
+            "Query synonyms replacement": 0.005766391754150391,
+            "Scope Check": 0.015035629272460938,
+            "Purple Pipeline - Dashboard Identification": 11.176409482955933,
+            "Decompose user query": 9.129906177520752,
+            "Group creation": 2.856095552444458,
+            "sub query analysis for group 1": 3.0405290126800537,
+            "sub query analysis for group 2": 4.453784465789795,
+            "scenario and report type determination for group 1": 4.048945665359497,
+            "scenario and report type determination for group 2": 3.0897159576416016,
+            "schema map and sql generation for group 2": 10.5027916431427,
+            "schema map and sql generation for group 1": 10.945326566696167,
+            "Green Pipeline - SQL Generation": 36.966272592544556
+        }
+    }
+}

@@ -61,7 +61,7 @@ class SQLOutput(BaseModel):
 
 class FinalResponse(BaseModel):
     backend_response: QAResponse
-    sql_outputs: Optional[List[SQLOutput]] = Field(default_factory=list)
+    sql_outputs: Optional[list] = Field(default_factory=list)
     summary_response: Optional[Union[SummaryResponse, dict]] = Field(
         default_factory=dict
     )
