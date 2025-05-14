@@ -199,16 +199,16 @@ async def execute_query_logic(
     backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
 
     try:
+        chat_history = ChatHistoryManager(
+            userid=user_email,
+            conversation_id=payload.conversation_id,
+            chat_title=payload.chat_title,
+            logger=logger,
+        )
+
         use_conversation_persistence = True
         if use_conversation_persistence:
-            convhistory_time = time.time()
-            # chat history integration
-            chat_history = ChatHistoryManager(
-                userid=user_email,
-                conversation_id=payload.conversation_id,
-                chat_title=payload.chat_title,
-                logger=logger,
-            )
+            conv_history_time = time.time()
 
             # persist user message
             persist_response = await chat_history.persist(
@@ -219,9 +219,9 @@ async def execute_query_logic(
                 intent="",
                 dashboards=[],
             )
-            convhistory_time = time.time() - convhistory_time
+            conv_history_time = time.time() - conv_history_time
             logger.debug(
-                f"persist_response finished in {convhistory_time:.2f}s : {persist_response}"
+                f"persist_response finished in {conv_history_time:.2f}s : {persist_response}"
             )
         backend_response, backend_time = await fetch_backend_response(
             payload, backend_headers, logger
@@ -259,12 +259,10 @@ async def execute_query_logic(
 
             if use_conversation_persistence:
                 # persist assistant message
-                persist_response = await chat_history.persist(
+                await chat_history.persist(
                     role="assistant",
                     message_id=payload.message_id,
-                    content=backend_response.get("data").get(
-                        "answer"
-                    ),  # TODO: CONFIRM THIS
+                    content=backend_response.get("data").get("answer"),
                     terms=backend_response.get("data").get("terms"),
                     intent=backend_response.get("data").get("intent"),
                     dashboards=backend_response.get("data").get("dashboards"),
@@ -274,25 +272,20 @@ async def execute_query_logic(
 
         # Collect all sql_outputs and calculations_results from the groups
         sql_outputs = []
-        calculations_results = []
+        groups_info = []
         for group_label, group_sql_outputs, group_calculations_results in group_results:
-            # Group sql_outputs under the sub_master query
             sql_outputs.append(
-                {"group_label": group_label, "queries": group_sql_outputs}
-            )
-            calculations_results.append(
-                {
-                    "group_label": group_label,
-                    "calculation_result": group_calculations_results,
-                }
+                {"group_label": group_label, "queries": group_sql_outputs})
+            # Group sql_outputs under the sub_master query
+            groups_info.append(
+                {"group_label": group_label, "queries": group_sql_outputs, "calculation_result": group_calculations_results}
             )
 
         summary_response, summary_time, summary_sort_time = await generate_summary_response(
             payload,
             auth_token,
             backend_response,
-            sql_outputs,
-            calculations_results,
+            groups_info,
             logger,
             narrative_summary,
             all_calculation
@@ -358,7 +351,7 @@ async def process_groups(
     sql_response = backend_response.get("data", {}).get("sql_query", {})
 
     if not sql_response or ("code" in sql_response and sql_response["code"] != 200):
-        return [], 0, 0, []  # Return SQL time and LLM time as 0, and empty group_calculation
+        return [], 0, 0, [], []  # Return SQL time and LLM time as 0, and empty group_calculation
 
     sql_queries_groups = sql_response.get("response", [])
     tasks = []
@@ -382,13 +375,14 @@ async def process_groups(
                 task_to_label[task] = group
                 tasks.append(task)
         else:
-            # Save the label, info, and calculation for the 'False' group
-            false_group_label = group
-            false_group_info = group_info
-            false_group_calculation_expr = group_info.get("calculation")
+            if not group_info.get("needs_data_retrieval", True):
+                # Save the label, info, and calculation for the 'False' group
+                false_group_label = group
+                false_group_info = group_info
+                false_group_calculation_expr = group_info.get("calculation")
 
     if not tasks:
-        return {}, 0, 0, []  # Return empty dict and time as 0, and empty group_calculation
+        return {}, 0, 0, [], []  # Return empty dict and time as 0, and empty group_calculation
 
     # Gather results
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -413,10 +407,11 @@ async def process_groups(
             # Append the relevant parts to the processed results
             processed_results.append((group_label, sql_outputs, calc_results))
             # Collect calculation results for the 'False' group
-            calculation_results_for_false_group.append({
-                "group_label": group_label,
-                "calculation_result": calc_results,
-            })
+            if false_group_info:
+                calculation_results_for_false_group.append({
+                    "group_label": group_label,
+                    "calculation_result": calc_results,
+                })
             # Accumulate times
             sql_time_total += sql_time
             llm_time_total += llm_time
@@ -468,8 +463,9 @@ async def process_groups(
 async def process_group(group_obj, user_id, conversation_id, auth_token, logger):
     sql_queries = group_obj.get("sql_response", [])
     calculation_expressions = group_obj.get("calculation")
+    calculation_expressions = [e.strip() for e in calculation_expressions if isinstance(e, str) and e.strip()]
     sql_outputs = []
-    calculations_results = []
+    calculations_results = {}
     sql_time_total = 0  # Initialize SQL time accumulator
     llm_time_total = 0  # Initialize LLM time accumulator
 
@@ -517,7 +513,7 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
                 )
         except Exception as e:
             logger.error(f"Error processing calculations: {e}")
-            calculations_results = []
+            calculations_results = {}
     return (
         sql_outputs,
         calculations_results,
@@ -528,7 +524,7 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
 
 async def process_calculations_for_group(auth_token, data, logger):
     analyzer = UniversalDataAnalyzer(logger)
-    calculations_results = []
+    calculations_results = {}
     llm_time = 0  # Initialize LLM time
 
     try:
@@ -549,98 +545,25 @@ async def generate_summary_response(
     payload: QueryPayload,
     auth_token: str,
     backend_response: dict,
-    sql_outputs: list,
-    calculations_results: list,
+    groups_info: list,
     logger,
-    narrative_summary: bool = False,
-    group_calculations: list = []
+    narrative_summary: bool = False
 ):
-    if not sql_outputs:
+    if not groups_info:
         return {}, 0, 0
 
     start_time = time.time()
-    calculation_section = generate_calculation_section(calculations_results, sql_outputs, group_calculations, logger)
+
+    group_info = generate_group_info(groups_info, logger)
+
     response_prefix = generate_response_prefix(
         payload.query, backend_response.get("data", {}).get("framed_question", "")
     )
-    # Create a formatted version of sql_outputs for the prompt
-    formatted_sql_outputs = []
 
-    for group in sql_outputs:
-        if not group.get("queries"):  # Skip groups with no queries
-            continue
-
-        formatted_queries = []
-        for query in group["queries"]:
-            # Safely get response with default empty dict if None
-            response = query.get("response")
-            if response is None:
-                response = {}
-
-            # Create a copy if it's a dict/list, otherwise use as-is
-            try:
-                formatted_response = (
-                    response.copy() if hasattr(response, "copy") else response
-                )
-            except AttributeError:
-                formatted_response = response
-
-            formatted_response_scaled = {}
-
-            # Format numeric values in the response
-            if isinstance(formatted_response, dict):
-                for key, value in formatted_response.items():
-                    # New logic: Check if key is numeric (could be string representation of number)
-                    try:
-                        # Try to convert key to float
-                        num_key = float(key)
-                        # Format the numeric key
-                        formatted_key = format_large_number(num_key)
-                        # Handle the value
-                        if isinstance(value, (int, float)):
-                            formatted_response_scaled[formatted_key] = (
-                                format_large_number(value)
-                            )
-                        else:
-                            formatted_response_scaled[formatted_key] = value
-                    except (ValueError, TypeError):
-                        # Key is not numeric, use original key and handle value normally
-                        if isinstance(value, list):
-                            formatted_response_scaled[key] = [
-                                format_large_number(item)
-                                if isinstance(item, (int, float))
-                                else item
-                                for item in value
-                            ]
-                        elif isinstance(value, (int, float)):
-                            formatted_response_scaled[key] = format_large_number(value)
-                        else:
-                            formatted_response_scaled[key] = value
-            elif isinstance(formatted_response, list):
-                formatted_response_scaled = [
-                    format_large_number(item)
-                    if isinstance(item, (int, float))
-                    else item
-                    for item in formatted_response
-                ]
-
-            formatted_queries.append(
-                {
-                    **query,
-                    "response": formatted_response_scaled
-                    if formatted_response_scaled
-                    else formatted_response,
-                }
-            )
-
-        formatted_sql_outputs.append({**group, "queries": formatted_queries})
-
-    logger.debug(f"formatted_sql_outputs: {formatted_sql_outputs}")
     prompt = create_summary_prompt(
         payload,
         backend_response,
-        formatted_sql_outputs,
-        calculation_section,
+        group_info,
         response_prefix,
         narrative_summary,
     )
@@ -696,82 +619,84 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
         "time_taken": exec_time,
     }
 
-def generate_calculation_section(sql_outputs, calculations_results, group_calculation, logger):
-    hierarchical_summary = []
+def generate_group_info(groups_info):
+    def format_response(response):
+        if not response:
+            return {}
 
-    for group in sql_outputs:
-        group_label = group.get("group_label", "Unnamed Group")
-        group_summary = f"Group Label: {group_label}\n"
-        queries_summary = []
+        formatted = {}
+        if isinstance(response, dict):
+            for key, value in response.items():
+                try:
+                    formatted_key = format_large_number(float(key))
+                except (ValueError, TypeError):
+                    formatted_key = key
 
-        for query_index, query in enumerate(group.get("queries", []), 1):
-            query_label = query.get("sql_query_label", f"Query {query_index}")
-            user_query = query.get("user_query", "")
-            assumptions = query.get("assumptions", {})
-            response = query.get("response", {})
+                if isinstance(value, list):
+                    formatted[formatted_key] = [
+                        format_large_number(v) if isinstance(v, (int, float)) else v
+                        for v in value
+                    ]
+                elif isinstance(value, (int, float)):
+                    formatted[formatted_key] = format_large_number(value)
+                else:
+                    formatted[formatted_key] = value
+        elif isinstance(response, list):
+            formatted = [
+                format_large_number(item) if isinstance(item, (int, float)) else item
+                for item in response
+            ]
+        return formatted
 
-            query_details = f"  Query Label: {query_label}\n"
-            query_details += f"  User Query: {user_query}\n"
+    output = "### SQL Outputs & Calculations\n"
 
-            # Add assumptions
-            query_details += "  Assumptions:\n"
-            for key, value in assumptions.items():
-                query_details += f"    - {key}: {value}\n"
+    for group in groups_info:
+        group_label = group.get("group_label", "Unknown Group")
+        queries = group.get("queries", [])
+        calc = group.get("calculation_result", {})
+        math_analysis = calc.get("mathematical_analysis", {})
+        expressions = math_analysis.get("suggested_expression", [])
+        results = math_analysis.get("calculations", {}).get("custom_expression", [])
 
-            # Add values
-            if 'values' in response:
-                values = response['values']
-                formatted_values = [format_large_number(v) for v in values if isinstance(v, (int, float))]
-                query_details += f"  Values: {formatted_values}\n"
+        # Start section for this group
+        section = f"\n#### Group: {group_label}\n"
 
-            queries_summary.append(query_details)
+        if not queries:
+            section += "No queries available in this group.\n"
+        else:
+            for idx, query in enumerate(queries, 1):
+                response = format_response(query.get("response"))
+                query_label = query.get("sql_query_label", f"Query {idx}")
+                user_query = query.get("user_query", "N/A")
+                assumptions = json.dumps(query.get("assumptions", {}), indent=4)
+                formatted_response = json.dumps(response, indent=4)
 
-        full_group_summary = group_summary + "\n".join(queries_summary)
-        hierarchical_summary.append(full_group_summary)
+                section += (
+                    f"**{query_label}: Sub Query**: {user_query}\n"
+                    f"**Assumptions**: {assumptions}\n"
+                    f"**Answer**: {formatted_response}\n\n"
+                )
 
-    groups_info = "\n\n".join(hierarchical_summary)
+        if expressions or results:
+            section += "##### Calculations\n"
+            if expressions:
+                section += "Suggested Expression(s):\n"
+                section += "\n".join(f"  - {e}" for e in expressions) + "\n"
+            if results:
+                section += "Calculation Result(s):\n"
+                for r in results:
+                    if isinstance(r, dict) and "key" in r and "result" in r:
+                        section += f"  - {r['key']}: {format_large_number(r['result'])}\n"
 
-    formatted_custom_results = []
-
-    for item in calculations_results:
-        group_label = item.get('group_label', 'Unnamed Group')
-        calculation = item.get("calculation_result", {})
-        math_analysis = calculation.get("mathematical_analysis", {})
-
-        # Extract suggested expressions and calculation results
-        suggested_expressions = math_analysis.get("suggested_expression", [])
-        custom_expressions = math_analysis.get("calculations", {}).get("custom_expression", [])
-
-        # Build formatted result string
-        result_string = f"Group {group_label}:\n"
-
-        if suggested_expressions:
-            result_string += "Suggested Expression(s):\n"
-            for expr in suggested_expressions:
-                result_string += f"  - {expr}\n"
-
-        if custom_expressions:
-            result_string += "Calculation Result(s):\n"
-            for val in custom_expressions:
-                if isinstance(val, dict) and "key" in val and "result" in val:
-                    result_string += f"  - {val['key']}: {format_large_number(val['result'])}\n"
-
-        if suggested_expressions or custom_expressions:
-            formatted_custom_results.append(result_string)
+        output += section
 
     res =  (
-        "To fully understand the execution, review the hierarchical breakdown of the query:\n\n"
-        + groups_info
-        + "\n\nAdditionally, consider the calculation results derived from the SQL outputs:\n\n"
-        " - **Important**: If a calculation section is provided with results, make sure to include **all** relevant fields and values in your response.\n\n"
-        + "\n".join(formatted_custom_results)
-        + "\n"
-    )
-    if len(group_calculation):
-        res += (
-                "Use the provided reference calculation step to help construct or validate the final answer to the user's query:\n"
-                + "\n".join(str(item) for item in group_calculation)  # Ensures each item is a string
-        )
+        f"{output}  \n\n"
+        " ** Remember **"
+        " - To fully understand the execution, review the hierarchical breakdown of the query:\n\n"
+        " - Consider the calculation results derived from the SQL outputs:\n\n"
+        " - **Important**: If a calculation section is provided with results, make sure to include **all** relevant fields and values in your response.\n\n")
+
     return res
 
 def generate_response_prefix(user_query, framed_query):
@@ -796,8 +721,7 @@ negative_format = (
 def create_summary_prompt(
     payload,
     backend_response,
-    sql_outputs,
-    calculation_section,
+    groups_info,
     response_prefix,
     narrative_summary,
 ):
@@ -808,23 +732,6 @@ def create_summary_prompt(
 
     # Add the negative_format instruction only if sorting is not needed
     additional_instructions = f"{negative_format}\n" if not sort_on else ""
-
-    # Format SQL Outputs
-    sql_outputs_section = "### SQL Outputs (if any)\n"
-    if sql_outputs:
-        for group in sql_outputs:
-            sub_master_query = group.get("sub_master", "")
-            queries = group.get("queries", [])
-
-            sql_outputs_section += f"#### {sub_master_query}\n"
-            for query in queries:
-                sql_outputs_section += (
-                    f"**Subquery**: {query['user_query']}\n"
-                    f"**Assumptions**: {query.get('assumptions', 'None')}\n"
-                    f"**Response**: {json.dumps(query['response'], indent=4)}\n\n"
-                )
-    else:
-        sql_outputs_section += "No SQL outputs available\n\n"
 
     if narrative_summary:
         prompt = (
@@ -871,8 +778,7 @@ def create_summary_prompt(
                 if glossary
                 else ""
             )
-            + sql_outputs_section
-            + f"{calculation_section if calculation_section else ''}"
+            + f"{groups_info}\n"
             f"### Additional Instructions\n"
             f"1. Generate your response strictly in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
@@ -921,8 +827,7 @@ def create_summary_prompt(
                 if glossary
                 else ""
             )
-            + sql_outputs_section
-            + f"{calculation_section if calculation_section else ''}"
+            + f"{groups_info}"
             f"### Additional Instructions\n"
             f"1. Generate your response strictly in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
