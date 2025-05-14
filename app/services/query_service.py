@@ -708,8 +708,6 @@ async def generate_summary_response(
                                 for item in value
                             ]
                         elif isinstance(value, (int, float)):
-                            if scale == "Thousands":
-                                value /= 1000
                             formatted_response_scaled[formatted_key] = format_large_number(value, scale)
                         else:
                             formatted_response_scaled[formatted_key] = value
