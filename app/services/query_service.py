@@ -253,7 +253,6 @@ async def execute_query_logic(
         backend_response, backend_time = await fetch_backend_response(
             payload, backend_headers, logger
         )
-
         logger.debug(
             f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
         )
@@ -266,7 +265,7 @@ async def execute_query_logic(
             logger.debug(f"Narrative summary: {narrative_summary}")
 
         # Process groups with needs_data_retrieval=True
-        group_results, sql_time_total, llm_time_total, group_calculation, all_calculation = await process_groups(
+        group_results, sql_time_total, llm_time_total = await process_groups(
             backend_response=backend_response,
             user_id=user_email,
             conversation_id=payload.conversation_id,
@@ -314,8 +313,7 @@ async def execute_query_logic(
             backend_response,
             groups_info,
             logger,
-            narrative_summary,
-            all_calculation
+            narrative_summary
         )
         logger.debug("generated summary response")
 
@@ -372,120 +370,105 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict, l
     return backend_response.get("response"), backend_time
 
 
-async def process_groups(
-    backend_response, user_id, conversation_id, auth_token, logger
-):
+async def process_groups(backend_response, user_id, conversation_id, auth_token, logger):
     sql_response = backend_response.get("data", {}).get("sql_query", {})
+    user_question = backend_response.get("data", {}).get("framed_question", "")
+    if not sql_response or sql_response.get("code", 200) != 200:
+        return [], 0, 0
 
-    if not sql_response or ("code" in sql_response and sql_response["code"] != 200):
-        return [], 0, 0, [], []  # Return SQL time and LLM time as 0, and empty group_calculation
-
-    sql_queries_groups = sql_response.get("response", [])
-    tasks = []
+    sql_queries_groups = sql_response.get("response", {})
     sql_time_total = 0
-    llm_time_total = 0  # Initialize LLM time accumulator
+    llm_time_total = 0
 
+    tasks = []
     task_to_label = {}
-    false_group_label = None
-    false_group_info = None
-    false_group_calculation_expr = None
 
-    # Process groups with needs_data_retrieval=True
-    for group, group_info in sql_queries_groups.items():
-        if group_info.get("status", 500) == 200:
-            if group_info.get("needs_data_retrieval", True):
-                task = asyncio.create_task(
-                    process_group(
-                        group_info, user_id, conversation_id, auth_token, logger
-                    )
-                )
-                task_to_label[task] = group
-                tasks.append(task)
-        else:
-            if not group_info.get("needs_data_retrieval", True):
-                # Save the label, info, and calculation for the 'False' group
-                false_group_label = group
-                false_group_info = group_info
-                false_group_calculation_expr = group_info.get("calculation")
+    # Collect groups that need calculation only (no data retrieval)
+    false_groups = []
 
-    if not tasks:
-        return {}, 0, 0, [], []  # Return empty dict and time as 0, and empty group_calculation
+    for group_label, group_info in sql_queries_groups.items():
+        status = group_info.get("status", 500)
+        needs_data = group_info.get("needs_data_retrieval", True)
 
-    # Gather results
+        if status == 200 and needs_data:
+            task = asyncio.create_task(
+                process_group(group_info, user_id, conversation_id, auth_token, logger)
+            )
+            task_to_label[task] = group_label
+            tasks.append(task)
+        elif not needs_data:
+            false_groups.append({
+                "label": group_label,
+                "info": group_info,
+                "calculation_expr": group_info.get("calculation")
+            })
+
+    if not tasks and not false_groups:
+        return {}, 0, 0
+
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    # Map results to labels
-    labeled_results = {}
-    for task, result in zip(tasks, results):
-        label = task_to_label[task]
-        labeled_results[label] = result  # You can handle exceptions here if needed
+    labeled_results = {
+        task_to_label[task]: result
+        for task, result in zip(tasks, results)
+    }
 
-    # Process the results, handling any exceptions
     processed_results = []
-    calculation_results_for_false_group = []
-    for group_label, group_result in labeled_results.items():
-        if isinstance(group_result, Exception):
-            logger.error(f"Error processing group: {group_result}")
+    calculation_inputs = []
+
+    # Process "true" group results
+    for group_label, result in labeled_results.items():
+        if isinstance(result, Exception):
+            logger.error(f"Error processing group '{group_label}': {result}")
             traceback.print_exc()
-            # Create an empty result for failed groups to continue processing
             processed_results.append((group_label, [], []))
-        else:
-            sql_outputs, calc_results, sql_time, llm_time = group_result
-            # Append the relevant parts to the processed results
-            processed_results.append((group_label, sql_outputs, calc_results))
-            # Collect calculation results for the 'False' group
-            if false_group_info:
-                calculation_results_for_false_group.append({
-                    "group_label": group_label,
-                    "calculation_result": calc_results,
-                })
-            # Accumulate times
-            sql_time_total += sql_time
-            llm_time_total += llm_time
+            continue
 
-    # Now, for the 'False' group, run process_calculations_for_group on the above calculation results
-    false_group_calc_result = None
-    group_calculation = []
-    if false_group_info and calculation_results_for_false_group:
-        # Prepare the data string for the calculation
-        prompt_parts = []
-        for item in calculation_results_for_false_group:
-            label = item["group_label"]
-            calc_result = item["calculation_result"]
-            # Safely extract the result value from custom_expression
-            result_value = None
-            if (
-                isinstance(calc_result, dict)
-                and "mathematical_analysis" in calc_result
-                and "calculations" in calc_result["mathematical_analysis"]
-                and "custom_expression" in calc_result["mathematical_analysis"]["calculations"]
-            ):
-                custom_expr = calc_result["mathematical_analysis"]["calculations"]["custom_expression"]
-                if isinstance(custom_expr, list) and len(custom_expr) > 0 and "result" in custom_expr[0]:
-                    result_value = custom_expr[0]["result"]
-            prompt_parts.append(
-                f"### group_label: {label}\n"
-                f"- calculation_result: {result_value}\n"
+        sql_outputs, calc_results, sql_time, llm_time = result
+        processed_results.append((group_label, sql_outputs, calc_results))
+
+        sql_time_total += sql_time
+        llm_time_total += llm_time
+
+        # Save results for use by false groups
+        calculation_inputs.append({
+            "group_label": group_label,
+            "calculation_result": calc_results
+        })
+
+    # Process each "false" group separately
+    for false_group in false_groups:
+        prompt_lines = []
+        for item in calculation_inputs:
+            result = item["calculation_result"]
+            value = None
+
+            try:
+                value = result["mathematical_analysis"]["calculations"]["custom_expression"]
+            except (KeyError, IndexError, TypeError):
+                pass
+
+            prompt_lines.append(
+                f"### group_label: {item['group_label']}\n"
+                f"- calculation_result: {value}"
             )
-        data = "\n".join(prompt_parts)
-        data = data + f"\n reference calculation expression: {false_group_calculation_expr}"
-        false_group_calc_result, false_group_llm_time = await process_calculations_for_group(
-            auth_token, data, logger
-        )
-        llm_time_total += false_group_llm_time
-        # Add to processed_results as a new group
-        processed_results.append((false_group_label, [], false_group_calc_result))
-        # Add to group_calculation for downstream use
-        group_calculation.append({
-            "group_label": false_group_label,
-            "calculation_result": false_group_calc_result
-        })
-        calculation_results_for_false_group.append({
-            "group_label": false_group_label,
-            "calculation_result": false_group_calc_result
-        })
 
-    return processed_results, sql_time_total, llm_time_total, group_calculation, calculation_results_for_false_group
+        data_prompt = "\n\n".join(prompt_lines)
+
+        data_prompt += (f"\n\n { '-' * 50} \n ** SUGGESTED CALCULATION EXPRESSION: {false_group['calculation_expr']}, where 1, 2 , 3 ... etc are Group Labels."
+                        f"The aim is to find out answer to this question: {user_question}, "
+                        f"and these groups contains the intermediate output of this question.")
+
+
+        false_group_result, false_group_llm_time = await process_calculations_for_group(
+            auth_token, data_prompt, logger, group_level=True
+        )
+
+        llm_time_total += false_group_llm_time
+
+        processed_results.append((false_group["label"], [], false_group_result))
+    return processed_results, sql_time_total, llm_time_total
+
 
 async def process_group(group_obj, user_id, conversation_id, auth_token, logger):
     sql_queries = group_obj.get("sql_response", [])
@@ -549,7 +532,7 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
     )
 
 
-async def process_calculations_for_group(auth_token, data, logger):
+async def process_calculations_for_group(auth_token, data, logger, group_level = False):
     analyzer = UniversalDataAnalyzer(logger)
     calculations_results = {}
     llm_time = 0  # Initialize LLM time
@@ -559,7 +542,7 @@ async def process_calculations_for_group(auth_token, data, logger):
         llm_start_time = time.time()
 
         # Process calculations in parallel
-        calculations_results = await analyzer.analyze_data(auth_token, data)
+        calculations_results = await analyzer.analyze_data(auth_token, data, group_level)
         # Calculate LLM processing time
         llm_time = time.time() - llm_start_time
     except Exception as e:
@@ -634,117 +617,56 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
     }
 
 def generate_group_info(groups_info, glossary, logger):
-    formatted_sql_outputs = []
+    def get_scale_from_glossary():
+        if any(item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", []) for item in
+               glossary):
+            return "Thousands"
+        if any(item.get("term", "").lower() == "millions" and "Scale" in item.get("business_type", []) for item in
+               glossary):
+            return "Millions"
+        if any(item.get("term", "").lower() == "billions" and "Scale" in item.get("business_type", []) for item in
+               glossary):
+            return "Billions"
+        if any(item.get("term", "").lower() == "absolute" and "Scale" in item.get("business_type", []) for item in
+               glossary):
+            return "Absolute"
+        return None
 
-    for group in groups_info:
-        if not group.get("queries"):
-            continue
+    def format_response_with_scaling(response, scale):
+        formatted_response_scaled = {}
 
-        formatted_queries = []
-        for query in group["queries"]:
-            response = query.get("response") or {}
-
-            try:
-                formatted_response = response.copy() if hasattr(response, "copy") else response
-            except AttributeError:
-                formatted_response = response
-
-            formatted_response_scaled = {}
-
-            # Extract scale information from glossary if available
-            scale = (
-                "Thousands" if any(
-                    item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", []) for item in
-                    glossary)
-                else "Millions" if any(
-                    item.get("term", "").lower() == "millions" and "Scale" in item.get("business_type", []) for item in
-                    glossary)
-                else "Billions" if any(
-                    item.get("term", "").lower() == "billions" and "Scale" in item.get("business_type", []) for item in
-                    glossary)
-                else "Absolute" if any(
-                    item.get("term", "").lower() == "absolute" and "Scale" in item.get("business_type", []) for item in
-                    glossary)
-                else None
-            )
-            if isinstance(formatted_response, dict):
-                for key, value in formatted_response.items():
-                    # Special case for 'values' key (list of numbers)
-                    if key == "values" and isinstance(value, list):
-                        scaled_values = []
-                        for item in value:
-                            if isinstance(item, (int, float)):
-                                scaled_values.append(format_large_number(item, scale))
-                            else:
-                                scaled_values.append(item)
-                        formatted_response_scaled[key] = scaled_values
-                    else:
-                        try:
-                            # Try to convert numeric key
-                            num_key = float(key)
-                            formatted_key = format_large_number(num_key, scale)
-                        except (ValueError, TypeError):
-                            formatted_key = key
-
-                        if isinstance(value, list):
-                            formatted_response_scaled[formatted_key] = [
-                                format_large_number(item, scale)
-                                if isinstance(item, (int, float)) else item
-                                for item in value
-                            ]
-                        elif isinstance(value, (int, float)):
-                            if scale == "Thousands":
-                                value /= 1000
-                            formatted_response_scaled[formatted_key] = format_large_number(value, scale)
-                        else:
-                            formatted_response_scaled[formatted_key] = value
-
-            elif isinstance(formatted_response, list):
-                formatted_response_scaled = [
-                    format_large_number(item, scale)
-                    if isinstance(item, (int, float)) else item
-                    for item in formatted_response
-                ]
-
-            formatted_queries.append({
-                **query,
-                "response": formatted_response_scaled if formatted_response_scaled else formatted_response,
-            })
-
-        formatted_sql_outputs.append({**group, "queries": formatted_queries})
-
-    logger.debug(f"formatted_sql_outputs: {formatted_sql_outputs}")
-
-
-    def format_response(response):
-        if not response:
-            return {}
-
-        formatted = {}
         if isinstance(response, dict):
             for key, value in response.items():
-                try:
-                    formatted_key = format_large_number(float(key))
-                except (ValueError, TypeError):
-                    formatted_key = key
-
-                if isinstance(value, list):
-                    formatted[formatted_key] = [
-                        format_large_number(v) if isinstance(v, (int, float)) else v
-                        for v in value
+                if key == "values" and isinstance(value, list):
+                    formatted_response_scaled[key] = [
+                        format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in value
                     ]
-                elif isinstance(value, (int, float)):
-                    formatted[formatted_key] = format_large_number(value)
                 else:
-                    formatted[formatted_key] = value
+                    try:
+                        num_key = float(key)
+                        formatted_key = format_large_number(num_key, scale)
+                    except (ValueError, TypeError):
+                        formatted_key = key
+
+                    if isinstance(value, list):
+                        formatted_response_scaled[formatted_key] = [
+                            format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in value
+                        ]
+                    elif isinstance(value, (int, float)):
+                        if scale == "Thousands":
+                            value /= 1000
+                        formatted_response_scaled[formatted_key] = format_large_number(value, scale)
+                    else:
+                        formatted_response_scaled[formatted_key] = value
         elif isinstance(response, list):
-            formatted = [
-                format_large_number(item) if isinstance(item, (int, float)) else item
-                for item in response
+            formatted_response_scaled = [
+                format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in response
             ]
-        return formatted
+
+        return formatted_response_scaled if formatted_response_scaled else response
 
     output = "### SQL Outputs & Calculations\n"
+    scale = get_scale_from_glossary()
 
     for group in groups_info:
         group_label = group.get("group_label", "Unknown Group")
@@ -754,23 +676,24 @@ def generate_group_info(groups_info, glossary, logger):
         expressions = math_analysis.get("suggested_expression", [])
         results = math_analysis.get("calculations", {}).get("custom_expression", [])
 
-        # Start section for this group
         section = f"\n#### Group: {group_label}\n"
 
         if not queries:
-            section += "No queries available in this group.\n"
+            section += f"Performs group level calculation: {expressions}, where 1, 2, 3 ... are Group Labels.\n"
         else:
             for idx, query in enumerate(queries, 1):
-                response = format_response(query.get("response"))
+                raw_response = query.get("response", {})
+                formatted_response = format_response_with_scaling(raw_response, scale)
+
                 query_label = query.get("sql_query_label", f"Query {idx}")
                 user_query = query.get("user_query", "N/A")
                 assumptions = json.dumps(query.get("assumptions", {}), indent=4)
-                formatted_response = json.dumps(response, indent=4)
+                response_str = json.dumps(formatted_response, indent=4)
 
                 section += (
                     f"**{query_label}: Sub Query**: {user_query}\n"
                     f"**Assumptions**: {assumptions}\n"
-                    f"**Answer**: {formatted_response}\n\n"
+                    f"**Answer**: {response_str}\n\n"
                 )
 
         if expressions or results:
@@ -782,16 +705,15 @@ def generate_group_info(groups_info, glossary, logger):
                 section += "Calculation Result(s):\n"
                 for r in results:
                     if isinstance(r, dict) and "key" in r and "result" in r:
-                        section += f"  - {r['key']}: {format_large_number(r['result'])}\n"
+                        section += f"  - {r['key']}: {format_large_number(r['result'], scale)}\n"
 
         output += section
 
-    res =  (
-        f"{output}  \n\n"
-        " ** Remember **"
-        " - To fully understand the execution, review the hierarchical breakdown of the query:\n\n"
-        " - Consider the calculation results derived from the SQL outputs:\n\n"
-        " - **Important**: If a calculation section is provided with results, make sure to include **all** relevant fields and values in your response.\n\n")
+    res = f"""{output} 
+    - Review the query breakdown by group and sub-query to understand the full context.
+    - Pay close attention to assumptions used in each sub-query (e.g., SCENARIO, REPORT_TYPE).
+    - Use the provided calculations and suggested expressions to derive key insights.If a calculation section is provided with results, make sure to include **all** relevant fields and values in your response."""
+
     return res
 
 def generate_response_prefix(user_query, framed_query):

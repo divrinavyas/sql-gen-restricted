@@ -102,25 +102,41 @@ class UniversalDataAnalyzer:
         response_dict = self.clean_json_response(response_text)
         return response_dict
 
-    async def analyze_data(self, auth_token: str, sql_outputs:str) -> Dict[str, Any]:
+    async def analyze_data(self, auth_token: str, input_data:str, group_level: bool = False) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
         """
         # Prepare the prompt for extracting numeric values and generating the suggested expression
+        if group_level:
+            input_format = """
+                **Input Format:**
+                - Each section starts with `### group_label: X`, where X is a group identifier (e.g., 1, 2, etc.).
+                - Under each group label is a `calculation_result`, which is a list of key-value pairs:
+                    - `key` refers to a business unit or category.
+                    - `result` is a numeric value (can be positive, negative, or zero).
+                
+                **Task Overview:**
+                1. Understand the results of each group.
+                2. A suggested group-level calculation expression is provided below the data.
+                3. **Use this suggested expression as a reference to generate a valid NumExpr-compatible expression** for downstream computation."""
+        else:
+            input_format =  """
+                 **Input Format:**
+                - `sql_outputs` contains sections labeled with "### Query Label: X" where X is a letter (A, B, etc.)
+                - Each section has a Question and a Response containing answer of the question
+                - `calculation_steps` is a list of mathematical expressions using these labels as variables for your reference
+        
+                **Task Overview:**
+                1. Extract numeric values from sub_query answer.
+                2. Understand the sub_query and reference calculation provided and generate a NumExpr-compatible expression.
+            """
+
         prompt = f"""
         You are an advanced data analyst.
 
         IMPORTANT: First read all instructions completely before generating a response. Your output must be a single valid JSON object without any backticks, commentary, newlines, or tab characters.
         
-        **Input Format:**
-        - `sql_outputs` contains sections labeled with "### Query Label: X" where X is a letter (A, B, etc.)
-        - Each section has a Question and a Response containing answer of the question
-        - `calculation_steps` is a list of mathematical expressions using these labels as variables for your reference
-
-        **Task Overview:**
-        1. Extract numeric values from sub_query answer.
-        2. Understand the sub_query and reference calculation provided and generate a NumExpr-compatible expression.
-
+        {input_format}
         ---
 
         **Part 1: Extract Numeric Values**
@@ -174,7 +190,7 @@ class UniversalDataAnalyzer:
         ---
 
         **Input Data:**  
-        {sql_outputs}
+        {input_data}
         """
 
         start_time = time.time()
@@ -208,133 +224,84 @@ class UniversalDataAnalyzer:
             suggested_expression = response_dict.get("suggested_expression", [])
             expressions = [expr.strip() for expr in suggested_expression]
 
-            # # Extract numeric_values_1, numeric_values_2, and key_set using more flexible regex
-            # numeric_values_1 = self._extract_values(response_text, "numeric_values_1")
-            # numeric_values_2 = self._extract_values(response_text, "numeric_values_2")
-            # keys = self._extract_values(response_text, "key_set", is_numeric=False)
-
-            # # Extract the suggested expression from the response
-            # suggested_expression_match = re.search(
-            #     r"```expression\((.*?)\)```", response_text, re.DOTALL
-            # )
-            # suggested_expression = ""
-            # if suggested_expression_match:
-            #     suggested_expression = suggested_expression_match.group(1).strip()
-            # else:
-            #     # Try with single backticks if triple backticks pattern doesn't match
-            #     single_ticks_match = re.search(
-            #         r"`expression\((.*?)\)`", response_text, re.DOTALL
-            #     )
-            #     if single_ticks_match:
-            #         suggested_expression = single_ticks_match.group(1).strip()
-            #     else:
-            #         # Generic expression pattern to match variety and frequency of ` and *
-            #         generic_match = re.search(
-            #             r"[`*]{0,3}expression[`*]{0,3}\s*:?\s*\((.*?)\)[`*\n]{1,3}", response_text, re.DOTALL
-            #         )
-            #         if generic_match:
-            #             suggested_expression = generic_match.group(1).strip()
-
             # Prepare local dictionary for NumExpr
             local_dict = {f"val_{i}": val for i, val in enumerate(numeric_values_1)}
-            local_dict.update(
-                {f"val2_{i}": val for i, val in enumerate(numeric_values_2)}
-            )
+            local_dict.update({f"val2_{i}": val for i, val in enumerate(numeric_values_2)})
 
             # Handle empty arrays safely by providing default values
             np_array1 = np.array(numeric_values_1)
             np_array2 = np.array(numeric_values_2)
 
-            local_dict.update(
-                {
-                    "np": np,
-                    "values": np_array1,
-                    "values2": np_array2,
-                    "sum": np.sum(np_array1) if len(np_array1) > 0 else 0,
-                    "sum2": np.sum(np_array2) if len(np_array2) > 0 else 0,
-                    "max": np.max(np_array1) if len(np_array1) > 0 else 0,
-                    "max2": np.max(np_array2) if len(np_array2) > 0 else 0,
-                    "min": np.min(np_array1) if len(np_array1) > 0 else 0,
-                    "min2": np.min(np_array2) if len(np_array2) > 0 else 0,
-                }
-            )
-
-            # # Handle tuple case by converting to a string
-            # if isinstance(suggested_expression, tuple):
-            #     suggested_expression = ",".join(suggested_expression)
-
-            # # Ensure it's a valid string
-            # suggested_expression = str(suggested_expression).strip()
-
-            # # Remove only the first '(' and the last ')' if they exist
-            # if (
-            #     suggested_expression.startswith("(")
-            #     and suggested_expression.endswith(")")
-            #     and suggested_expression.count("(") == 1
-            #     and suggested_expression.count(")") == 1
-            #     and "," in suggested_expression
-            # ):  # Only if it looks like a tuple
-            #     suggested_expression = suggested_expression[1:-1]
-
-            # # Split expressions while handling spaces
-            # expressions = [expr.strip() for expr in suggested_expression.split(",")]
+            local_dict.update({
+                "np": np,
+                "values": np_array1,
+                "values2": np_array2,
+                "sum": np.sum(np_array1) if len(np_array1) > 0 else 0,
+                "sum2": np.sum(np_array2) if len(np_array2) > 0 else 0,
+                "max": np.max(np_array1) if len(np_array1) > 0 else 0,
+                "max2": np.max(np_array2) if len(np_array2) > 0 else 0,
+                "min": np.min(np_array1) if len(np_array1) > 0 else 0,
+                "min2": np.min(np_array2) if len(np_array2) > 0 else 0,
+            })
 
             # Safely evaluate the suggested expression
             calculations = {}
             try:
                 results = []
-                # Only process expressions if there are matching keys and values and expressions are not empty
                 if expressions and keys and len(expressions) == len(keys):
                     for expr, key in zip(expressions, keys):
-                        expr = expr.strip()  # Remove whitespace
-                        if expr:  # Only evaluate if the expression is not empty
-                            result = ne.evaluate(
-                                expr, local_dict=local_dict
-                            )  # Safely evaluate
-                            results.append(
-                                {"key": key, "result": float(result)}
-                            )  # Convert result to float
-                        else:
-                            self.logger.warning(
-                                f"Empty expression found for key: {key}"
-                            )
-                            results.append(
-                                {
+                        expr = expr.strip()
+                        if expr:
+                            try:
+                                result = ne.evaluate(expr, local_dict=local_dict)
+
+                                if isinstance(result, np.ndarray):
+                                    # Replace non-finite values (nan, inf, -inf) with np.inf
+                                    sanitized_result = np.where(np.isfinite(result), result, np.inf)
+                                    results.append({"key": key, "result": sanitized_result.tolist()})
+                                else:
+                                    if not np.isfinite(result):
+                                        self.logger.warning(f"Non-finite result for key '{key}': {result}")
+                                        result = float("inf")
+                                    results.append({"key": key, "result": float(result)})
+                            except Exception as inner_e:
+                                self.logger.error(f"Evaluation error for key '{key}': {inner_e}")
+                                results.append({
                                     "key": key,
                                     "result": None,
-                                    "error": "Empty expression",
-                                }
-                            )
+                                    "error": f"Evaluation error: {str(inner_e)}"
+                                })
+                        else:
+                            self.logger.warning(f"Empty expression found for key: {key}")
+                            results.append({
+                                "key": key,
+                                "result": None,
+                                "error": "Empty expression",
+                            })
                 elif not expressions or all(not expr.strip() for expr in expressions):
                     self.logger.warning("No valid expressions found to evaluate")
-                    calculations["custom_expression_error"] = (
-                        "No valid expressions found"
-                    )
+                    calculations["custom_expression_error"] = "No valid expressions found"
 
-                calculations["custom_expression"] = results  # Store list of results
+                calculations["custom_expression"] = results
+
             except Exception as e:
-                self.logger.error(
-                    f"Error evaluating expression '{suggested_expression}': {str(e)}"
-                )
+                self.logger.error(f"Error evaluating expression '{suggested_expression}': {str(e)}")
                 calculations["custom_expression_error"] = str(e)
 
             self.logger.debug("^^^^^^^^^^^^")
             # Combine the response with the evaluated calculations
             return {
-                "original_data": sql_outputs,
+                "original_data": input_data,
                 "numeric_values_1": numeric_values_1,
                 "numeric_values_2": numeric_values_2,
                 "mathematical_analysis": {
                     "suggested_expression": suggested_expression,
                     "calculations": calculations,
                 },
-                "interpretation": response.get(
-                    "response", "No detailed interpretation available."
-                ),
+                "interpretation": response.get("response", "No detailed interpretation available."),
                 "llama_initialization-time": query_llama_time,
                 "pepgenx_math_time": llm_math_pepgenx_call_time,
             }
-
         except Exception as e:
             self.logger.debug(
                 f"LLM Math service error - Pepgenx API error in analyze_data: {e}"
