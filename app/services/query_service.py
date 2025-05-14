@@ -641,11 +641,7 @@ def generate_group_info(groups_info, glossary, logger):
                         format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in value
                     ]
                 else:
-                    try:
-                        num_key = float(key)
-                        formatted_key = format_large_number(num_key, scale)
-                    except (ValueError, TypeError):
-                        formatted_key = key
+                    formatted_key = key
 
                     if isinstance(value, list):
                         formatted_response_scaled[formatted_key] = [
