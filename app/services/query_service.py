@@ -209,9 +209,9 @@ def format_large_number(num, scale = Scale.NONE):
             return f"{round(num, 3):,.2f}"
         else:
             # Auto-scale
-            if abs(num) >= 1_000_000_000:
-                return f"{round(num / 1_000_000_000, 3):,.2f}B"
-            elif abs(num) >= 1_000_000:
+            # if abs(num) >= 1_000_000_000:
+            #     return f"{round(num / 1_000_000_000, 3):,.2f}B"
+            if abs(num) >= 1_000_000:
                 return f"{round(num / 1_000_000, 3):,.2f}M"
             elif abs(num) >= 1_000:
                 return f"{round(num / 1_000, 3):,.2f}K"
