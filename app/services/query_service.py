@@ -449,16 +449,20 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
                 pass
 
             prompt_lines.append(
-                f"### group_label: {item['group_label']}\n"
+                f"### group: {item['group_label']}\n"
                 f"- calculation_result: {value}"
             )
 
         data_prompt = "\n\n".join(prompt_lines)
 
-        data_prompt += (f"\n\n { '-' * 50} \n ** SUGGESTED CALCULATION EXPRESSION: {false_group['calculation_expr']}, where 1, 2 , 3 ... etc are Group Labels."
-                        f"The aim is to find out answer to this question: {user_question}, "
-                        f"and these groups contains the intermediate output of this question.")
-
+        data_prompt += (
+            f"\n\n{'-' * 50}\n"
+            f"**Suggested Calculation Expression:**\n{false_group['calculation_expr']}\n\n"
+            f"Here, `cal1`, `cal2`, etc., refer to the results from the groups above — "
+            f"i.e., `cal1` is the result from group 1, `cal2` from group 2, and so on.\n"
+            f"The goal is to answer the following question: \"{user_question}\".\n"
+            f"The groups listed above contain the intermediate values required to perform this calculation."
+        )
 
         false_group_result, false_group_llm_time = await process_calculations_for_group(
             auth_token, data_prompt, logger, group_level=True

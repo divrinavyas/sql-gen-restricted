@@ -109,26 +109,32 @@ class UniversalDataAnalyzer:
         # Prepare the prompt for extracting numeric values and generating the suggested expression
         if group_level:
             input_format = """
-                **Input Format:**
-                - Each section starts with `### group_label: X`, where X is a group identifier (e.g., 1, 2, etc.).
-                - Under each group label is a `calculation_result`, which is a list of key-value pairs:
-                    - `key` refers to a business unit or category.
-                    - `result` is a numeric value (can be positive, negative, or zero).
-                
-                **Task Overview:**
-                1. Understand the results of each group.
-                2. A suggested group-level calculation expression is provided below the data.
-                3. **Use this suggested expression as a reference to generate a valid NumExpr-compatible expression** for downstream computation."""
+            **Input Format:**
+            - The input consists of sections, each beginning with `### group: X`, where X is a group identifier (e.g., 1, 2, etc.).
+            - Each group contains a `calculation_result`, which is a list of dictionaries with the following keys:
+                - `key`: representing a business unit or category.
+                - `result`: a numeric value (which can be positive, negative, or zero).
+
+            **Task Overview:**
+            1. Interpret the numeric results for each group.
+            2. A suggested group-level calculation expression is provided after the groups.
+            3. Use the suggested expression as a reference to generate a valid NumExpr-compatible expression for downstream calculations.
+            """
+
         else:
-            input_format =  """
-                 **Input Format:**
-                - `sql_outputs` contains sections labeled with "### Query Label: X" where X is a letter (A, B, etc.)
-                - Each section has a Question and a Response containing answer of the question
-                - `calculation_steps` is a list of mathematical expressions using these labels as variables for your reference
-        
-                **Task Overview:**
-                1. Extract numeric values from sub_query answer.
-                2. Understand the sub_query and reference calculation provided and generate a NumExpr-compatible expression.
+            input_format = """
+            **Input Format:**
+            - `sql_outputs` consists of sections labeled with "### query_label: X" where X is a letter (e.g., A, B, etc.).
+            - Each section contains:
+                - `sub_query`: a natural language query.
+                - `answer`: a dictionary with a 'values' key that holds a list of numerical results.
+
+            - `reference_calculation_expression` is a list of mathematical expressions using these labels (e.g., A, B) as variables.
+
+            **Task Overview:**
+            1. Extract the first numeric value from the 'values' list in each `answer`.
+            2. Map each `query_label` to its extracted numeric value.
+            3. Convert each expression in `reference_calculation_expression` into a NumExpr-compatible format using these values.
             """
 
         prompt = f"""
