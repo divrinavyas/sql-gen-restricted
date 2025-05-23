@@ -144,5 +144,10 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
-
 .idea
+.run
+
+# OS Ignore
+.DS_Store
+.vscode/
+app/.DS_Store

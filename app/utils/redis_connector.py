@@ -45,6 +45,7 @@ class RedisAdaptor:
         self.max_history_length = max_history
         self.history_expiry = history_expiry
         self.logger = logger
+        self.logger.info(f"Redis Connection String: {self.redis_conn}")
 
     async def check_connection(self) -> bool:
         """Test if Redis connection is working."""

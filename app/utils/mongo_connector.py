@@ -54,6 +54,8 @@ class MongoAdapter:
             secrets = get_settings()
             self.database_name = secrets.mongo_db_name
             self.connection_string = secrets.mongo_connection_string
+            self.logger.info(f"MongoDB Database Name: {self.database_name}")
+            self.logger.info(f"MongoDB Connection String: {self.connection_string}")
             MongoAdapter._client = AsyncIOMotorClient(
                 self.connection_string,
                 maxPoolSize=kwargs.get("max_pool_size", 100),
