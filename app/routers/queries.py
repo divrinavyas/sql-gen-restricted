@@ -81,7 +81,7 @@ async def execute_query(
                 response_dict["time_taken"] = {}
             response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)
             response = FinalResponse(**response_dict)
-
+        logger.info(f"Execution timings : {response.time_taken}")
         return response
     except Exception as e:
         tb = traceback.format_exc()
