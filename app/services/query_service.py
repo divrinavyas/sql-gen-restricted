@@ -615,48 +615,37 @@ def generate_group_info(groups_info, glossary, logger):
         # Check if the response is a markdown string representing a DataFrame
         if isinstance(response, str) and response.strip().startswith('|'):
             try:
-                from io import StringIO
-                import pandas as pd
-                
-                # Convert markdown string to pandas DataFrame
-                # Handle header row and separator row properly
+                # Convert markdown string to pandas DataFrame without using StringIO
                 lines = response.strip().split('\n')
                 if len(lines) >= 2:  # Ensure we have at least header and separator
-                    clean_lines = []
-                    for i, line in enumerate(lines):
-                        # Skip separator row (contains only | --- |) when parsing
-                        if i != 1:
-                            clean_lines.append(line)
-                
-                # Join back for parsing, excluding separator row
-                clean_data = '\n'.join(clean_lines)
-                
-                # Parse with pandas
-                df = pd.read_csv(StringIO(clean_data), sep='|', skipinitialspace=True)
-                
-                # Clean column names (they often have spaces from markdown)
-                df = df.rename(columns=lambda x: x.strip() if isinstance(x, str) else x)
-                
-                # Drop unnamed columns (usually created from leading/trailing |)
-                df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
-                
-                # Process numeric columns - force conversion for large numbers
-                for col in df.columns:
-                    # Convert to numeric more aggressively for scaling
-                    df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
-                    
-                    # Special handling for month columns (MNTH, Month, etc.)
-                    if col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH'] and pd.api.types.is_numeric_dtype(df[col]):
-                        # Format months as integers without decimals
-                        df[col] = df[col].astype(int).astype(str)
-                    # Apply scaling to other numeric columns
-                    elif pd.api.types.is_numeric_dtype(df[col]):
-                        # For large numbers, default to millions if scale is not specified
-                        actual_scale = Scale.MILLIONS if scale == Scale.NONE else scale
-                        df[col] = df[col].apply(lambda x: format_large_number(x, actual_scale))
-                
-                # Convert back to markdown
-                return df_to_markdown(df)
+                    # Extract headers and rows
+                    headers = [header.strip() for header in lines[0].split('|') if header.strip()]
+                    data_lines = lines[2:]  # Skip header and separator
+                    data = [
+                        [cell.strip() for cell in line.split('|') if cell.strip()]
+                        for line in data_lines
+                    ]
+
+                    # Create DataFrame directly from parsed headers and rows
+                    df = pd.DataFrame(data, columns=headers)
+
+                    # Process numeric columns - force conversion for large numbers
+                    for col in df.columns:
+                        # Convert to numeric more aggressively for scaling
+                        df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
+
+                        # Special handling for month columns (MNTH, Month, etc.)
+                        if col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH'] and pd.api.types.is_numeric_dtype(df[col]):
+                            # Format months as integers without decimals
+                            df[col] = df[col].astype(int).astype(str)
+                        # Apply scaling to other numeric columns
+                        elif pd.api.types.is_numeric_dtype(df[col]):
+                            # For large numbers, default to millions if scale is not specified
+                            actual_scale = Scale.MILLIONS if scale == Scale.NONE else scale
+                            df[col] = df[col].apply(lambda x: format_large_number(x, actual_scale))
+
+                    # Convert back to markdown
+                    return df_to_markdown(df)
             except Exception as e:
                 # If parsing fails, return the original string
                 logger.error(f"Error processing markdown table: {e}")
