@@ -3,6 +3,8 @@ import re
 import time
 import numexpr as ne
 import numpy as np
+import pandas as pd
+
 from app.services.query_llama import PepXLlama
 from typing import Any, Dict, List
 
@@ -102,7 +104,7 @@ class UniversalDataAnalyzer:
         response_dict = self.clean_json_response(response_text)
         return response_dict
 
-    async def analyze_data(self, auth_token: str, input_data:str, group_level: bool = False) -> Dict[str, Any]:
+    async def analyze_data(self, auth_token: str, input_data:str, dataframes: dict, group_level: bool = False) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
         """
@@ -111,14 +113,15 @@ class UniversalDataAnalyzer:
             input_format = """
             **Input Format:**
             - The input consists of sections, each beginning with `### group: X`, where X is a group identifier (e.g., 1, 2, etc.).
-            - Each group contains a `calculation_result`, which is a list of dictionaries with the following keys:
-                - `key`: representing a business unit or category.
-                - `result`: a numeric value (which can be positive, negative, or zero).
+            - Each group contains a `calculation_result`, which is a pandas DataFrame in markdown format with columns representing:
+                - Business units or categories (row identifiers)
+                - Numeric values (which can be positive, negative, or zero)
 
             **Task Overview:**
-            1. Interpret the numeric results for each group.
-            2. A suggested group-level calculation expression is provided after the groups.
-            3. Use the suggested expression as a reference to generate a valid NumExpr-compatible expression for downstream calculations.
+            1. Parse the DataFrame from markdown format for each group.
+            2. Interpret the numeric results for each group.
+            3. A suggested group-level calculation expression is provided after the groups.
+            4. Use the suggested expression as a reference to generate a valid pandas-compatible expression for downstream calculations.
             """
 
         else:
@@ -127,77 +130,71 @@ class UniversalDataAnalyzer:
             - `sql_outputs` consists of sections labeled with "### query_label: X" where X is a letter (e.g., A, B, etc.).
             - Each section contains:
                 - `sub_query`: a natural language query.
-                - `answer`: a dictionary with a 'values' key that holds a list of numerical results.
+                - `answer`: a pandas DataFrame in markdown format containing the numerical results.
 
             - `reference_calculation_expression` is a list of mathematical expressions using these labels (e.g., A, B) as variables.
 
             **Task Overview:**
-            1. Extract the first numeric value from the 'values' list in each `answer`.
-            2. Map each `query_label` to its extracted numeric value.
-            3. Convert each expression in `reference_calculation_expression` into a NumExpr-compatible format using these values.
+            1. Parse the DataFrame from markdown format in each `answer`.
+            2. Extract the relevant numeric values from each DataFrame.
+            3. Map each `query_label` to its extracted numeric values.
+            4. Convert each expression in `reference_calculation_expression` into a pandas-compatible format using these DataFrames.
             """
 
         prompt = f"""
         You are an advanced data analyst.
 
         IMPORTANT: First read all instructions completely before generating a response. Your output must be a single valid JSON object without any backticks, commentary, newlines, or tab characters.
-        
+
         {input_format}
         ---
 
-        **Part 1: Extract Numeric Values**
-        - Each `sql_outputs` object has a single top-level key (e.g., a question), and its value is a nested dictionary containing key-value pairs.
-        - **ONLY consider the keys inside the nested dictionaries**, not the top-level question strings.
-        - Identify all **unique keys** that appear in at least one of the two nested dictionaries.
-        - If both nested dictionaries contain **exactly the same single key**, extract values directly, without aligning or adding zero-padding.
-        - Otherwise, align by the full set of unique keys:
-            - For each unique key, extract the value from both nested dictionaries.
-            - If a key is **missing in one dictionary**, assign its value as `0` in that object.
-            - Only consider **exact key matches** (e.g., "ABC 1" and "ABC 2" are distinct).
-            - **Ignore any key if it is missing from both objects.**
+        **Part 1: Parse DataFrames**
+        - Parse pandas DataFrames from markdown format in the input data
+        - The DataFrames are available conceptually as `df1`, `df2`, etc. based on the section order
+        - Identify the relevant columns containing numeric values for calculations
+        - Focus on columns that can be used for mathematical operations
 
         ---
 
-        **Part 2: Generate Expression**
-        - Based on the `query`, generate a **mathematical expression** using:
-            - `val_0, val_1, ...` for `numeric_values1`
-            - `val2_0, val2_1, ...` for `numeric_values2`
+        **Part 2: Generate Pandas Expression**
+        - Based on the `query` or calculation intent, generate a **pandas mathematical expression** using:
+            - `df1['column_name']` for the first DataFrame
+            - `df2['column_name']` for the second DataFrame
+            - Appropriate DataFrame references based on the input structure
         - Use these specific rules for interpreting comparison queries:
-            - For queries with "difference" or "vs." or "compared to" without any mention of percentages: Use ABSOLUTE difference `val_0 - val2_0`
-            - For queries with "percentage difference", "percent difference", "growth", "variance", or "change rate": Use PERCENTAGE CHANGE formula `((val_0 - val2_0) / val2_0) * 100`
-            - For queries asking for "ratio" or "proportion": Use simple division `val_0 / val2_0`
-            - For queries with "as a percentage of" or "percent of" or "percentage of": Use PERCENTAGE COMPOSITION formula `(val_0 / val2_0) * 100`
+            - For queries with "difference" or "vs." or "compared to" without any mention of percentages: Use ABSOLUTE difference `df1['column'] - df2['column']`
+            - For queries with "percentage difference", "percent difference", "growth", "variance", or "change rate": Use PERCENTAGE CHANGE formula `((df1['column'] - df2['column']) / df2['column']) * 100`
+            - For queries asking for "ratio" or "proportion": Use simple division `df1['column'] / df2['column']`
+            - For queries with "as a percentage of" or "percent of" or "percentage of": Use PERCENTAGE COMPOSITION formula `(df1['column'] / df2['column']) * 100`
             - For queries with "percentage" but none of the above specific patterns: Determine if the query is asking about:
-                * How one value compares to another as a portion (use `(val_0 / val2_0) * 100`)
-                * How much one value has changed from another (use `((val_0 - val2_0) / val2_0) * 100`)
-            - If subtraction or division is needed, the first set (`val_`) is always the **minuend/dividend**.
+                * How one value compares to another as a portion (use `(df1['column'] / df2['column']) * 100`)
+                * How much one value has changed from another (use `((df1['column'] - df2['column']) / df2['column']) * 100`)
+            - If subtraction or division is needed, the first DataFrame is always the **minuend/dividend**.
 
         **Valid Expression Examples:**
-        - `val_0 - val2_0,val_1 - val2_1,..`                     ← for direct/absolute difference
-        - `((val_0 - val2_0) / val2_0) * 100, ((val_1 - val2_1) / val2_1) * 100, ...`  ← for percentage difference/growth/variance
-        - `val_0 / val2_0, val_1 / val2_1, ...`                     ← for ratio
+        - `df1['Revenue'] - df2['Revenue']`                     ← for direct/absolute difference
+        - `((df1['Revenue'] - df2['Revenue']) / df2['Revenue']) * 100`  ← for percentage difference/growth/variance
+        - `df1['Sales'] / df2['Sales']`                         ← for ratio
+        - `(df1['Profit'] / df2['Total']) * 100`               ← for percentage composition
 
-        - Avoid using `val2_ - val_` in percentage formulas.
-        - Always multiply by 100 explicitly for percentage values.
-        - If multiple operations are needed, create expressions for each.
-        - Return the **full expression** without truncation.
+        - Always use proper pandas syntax with square brackets for column names
+        - Always multiply by 100 explicitly for percentage values
+        - Handle column names with spaces by using quotes: `df1['Column Name']`
+        - For group-level calculations, use appropriate aggregation if needed (e.g., `.sum()`, `.mean()`)
 
         ---
 
         **Required Output Format:**
-        You must respond with a valid JSON object containing exactly these four keys:
-        1. "common_keys": array of all unique keys used for alignment (from the nested dictionaries only)
-        2. "numeric_values1": array of values from the first object, aligned by key order
-        3. "numeric_values2": array of values from the second object, using the same key order (use 0 for missing keys)
-        4. "suggested_expression": array of string containing the NumExpr-compatible expression for every row
+        You must respond with a valid JSON object containing exactly one key:
+        1. "suggested_expression": string containing the pandas-compatible expression
 
         Do NOT add any backticks, JSON formatting characters, or any commentary. The output should be a plain JSON object that can be loaded directly with json.loads() in Python.
 
         ---
 
         **Input Data:**  
-        {input_data}
-        """
+        {input_data}"""
 
         start_time = time.time()
 
@@ -222,84 +219,114 @@ class UniversalDataAnalyzer:
             # Ensure the response is a string
             response_text = str(response.get("response", ""))
 
-            # Extract numeric_values_1, numeric_values_2, key_set and suggested expresison from response
+            # Extract suggested expression from response (now only one field)
             response_dict = self.clean_json_response(response_text)
-            numeric_values_1 = response_dict.get("numeric_values1", [])
-            numeric_values_2 = response_dict.get("numeric_values2", [])
-            keys = response_dict.get("common_keys", [])
-            suggested_expression = response_dict.get("suggested_expression", [])
-            expressions = [expr.strip() for expr in suggested_expression]
+            suggested_expression = response_dict.get("suggested_expression", "")
 
-            # Prepare local dictionary for NumExpr
-            local_dict = {f"val_{i}": val for i, val in enumerate(numeric_values_1)}
-            local_dict.update({f"val2_{i}": val for i, val in enumerate(numeric_values_2)})
+            # Prepare local dictionary for pandas evaluation
+            # Note: df1 and df2 should be passed as parameters to this function or available in scope
+            df1 = dataframes["df_1"]
+            df2 = dataframes["df_2"]
+            local_dict = {
+                "df1": df1,  # First DataFrame - needs to be passed to function
+                "df2": df2,  # Second DataFrame - needs to be passed to function
+                "pd": pd,  # pandas library
+                "np": np  # numpy for additional operations
+            }
 
-            # Handle empty arrays safely by providing default values
-            np_array1 = np.array(numeric_values_1)
-            np_array2 = np.array(numeric_values_2)
-
-            local_dict.update({
-                "np": np,
-                "values": np_array1,
-                "values2": np_array2,
-                "sum": np.sum(np_array1) if len(np_array1) > 0 else 0,
-                "sum2": np.sum(np_array2) if len(np_array2) > 0 else 0,
-                "max": np.max(np_array1) if len(np_array1) > 0 else 0,
-                "max2": np.max(np_array2) if len(np_array2) > 0 else 0,
-                "min": np.min(np_array1) if len(np_array1) > 0 else 0,
-                "min2": np.min(np_array2) if len(np_array2) > 0 else 0,
-            })
-
-            # Safely evaluate the suggested expression
+            # Safely evaluate the suggested pandas expression
             calculations = {}
             try:
-                results = []
-                if expressions and keys and len(expressions) == len(keys):
-                    for expr, key in zip(expressions, keys):
-                        expr = expr.strip()
-                        if expr:
-                            try:
-                                result = ne.evaluate(expr, local_dict=local_dict)
+                if suggested_expression and suggested_expression.strip():
+                    expr = suggested_expression.strip()
+                    self.logger.debug(f"Evaluating pandas expression: {expr}")
+                    self.logger.debug(f"Available variables: {list(local_dict.keys())}")
 
-                                if isinstance(result, np.ndarray):
-                                    # Replace non-finite values (nan, inf, -inf) with np.inf
-                                    sanitized_result = np.where(np.isfinite(result), result, np.inf)
-                                    results.append({"key": key, "result": sanitized_result.tolist()})
-                                else:
-                                    if not np.isfinite(result):
-                                        self.logger.warning(f"Non-finite result for key '{key}': {result}")
-                                        result = float("inf")
-                                    results.append({"key": key, "result": float(result)})
-                            except Exception as inner_e:
-                                self.logger.error(f"Evaluation error for key '{key}': {inner_e}")
+                    # Evaluate the pandas expression
+                    result = eval(expr, {"__builtins__": {}}, local_dict)
+                    self.logger.debug(f"Result for expression: {result}")
+
+                    # Handle different types of results
+                    if isinstance(result, pd.DataFrame):
+                        # DataFrame result - convert to list of dictionaries
+                        results = []
+                        for idx, row in result.iterrows():
+                            for col in result.columns:
+                                value = row[col]
+                                if pd.isna(value) or not np.isfinite(value):
+                                    self.logger.warning(f"Non-finite result for {idx}-{col}: {value}")
+                                    value = float("inf")
                                 results.append({
-                                    "key": key,
-                                    "result": None,
-                                    "error": f"Evaluation error: {str(inner_e)}"
+                                    "key": f"{idx}_{col}",
+                                    "result": float(value)
                                 })
-                        else:
-                            self.logger.warning(f"Empty expression found for key: {key}")
-                            results.append({
-                                "key": key,
-                                "result": None,
-                                "error": "Empty expression",
-                            })
-                elif not expressions or all(not expr.strip() for expr in expressions):
-                    self.logger.warning("No valid expressions found to evaluate")
-                    calculations["custom_expression_error"] = "No valid expressions found"
 
-                calculations["custom_expression"] = results
+                    elif isinstance(result, pd.Series):
+                        # Series result - convert to list of key-value pairs
+                        results = []
+                        for idx, value in result.items():
+                            if pd.isna(value) or not np.isfinite(value):
+                                self.logger.warning(f"Non-finite result for {idx}: {value}")
+                                value = float("inf")
+                            results.append({
+                                "key": str(idx),
+                                "result": float(value)
+                            })
+
+                    elif isinstance(result, (int, float, np.number)):
+                        # Scalar result
+                        if pd.isna(result) or not np.isfinite(result):
+                            self.logger.warning(f"Non-finite scalar result: {result}")
+                            result = float("inf")
+                        results = [{
+                            "key": "result",
+                            "result": float(result)
+                        }]
+
+                    else:
+                        # Other types - try to convert
+                        try:
+                            if hasattr(result, 'tolist'):
+                                result_list = result.tolist()
+                                if isinstance(result_list, list):
+                                    results = []
+                                    for i, val in enumerate(result_list):
+                                        if pd.isna(val) or not np.isfinite(val):
+                                            val = float("inf")
+                                        results.append({
+                                            "key": f"item_{i}",
+                                            "result": float(val)
+                                        })
+                                else:
+                                    results = [{"key": "result", "result": float(result_list)}]
+                            else:
+                                results = [{"key": "result", "result": str(result)}]
+                        except Exception as convert_e:
+                            self.logger.error(f"Error converting result type {type(result)}: {convert_e}")
+                            results = [{
+                                "key": "result",
+                                "result": None,
+                                "error": f"Conversion error: {str(convert_e)}"
+                            }]
+
+                    calculations["custom_expression"] = results
+
+                else:
+                    self.logger.warning("No valid expression found to evaluate")
+                    calculations["custom_expression_error"] = "No valid expression found"
+                    calculations["custom_expression"] = []
 
             except Exception as e:
-                self.logger.error(f"Error evaluating expression '{suggested_expression}': {str(e)}")
+                self.logger.error(f"Error evaluating pandas expression '{suggested_expression}': {str(e)}")
                 calculations["custom_expression_error"] = str(e)
+                calculations["custom_expression"] = []
 
             self.logger.debug("^^^^^^^^^^^^")
+
             # Combine the response with the evaluated calculations
             return {
                 "original_data": input_data,
-                "numeric_values_1": numeric_values_1,
-                "numeric_values_2": numeric_values_2,
+                "dataframes_used": ["df1", "df2"],  # Updated to reflect DataFrame usage
                 "mathematical_analysis": {
                     "suggested_expression": suggested_expression,
                     "calculations": calculations,
