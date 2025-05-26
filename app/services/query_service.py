@@ -6,6 +6,8 @@ import traceback
 from enum import Enum
 
 import aiohttp
+import pandas as pd
+from app.utils.convert_df_to_markdown import df_to_markdown
 
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
@@ -52,7 +54,7 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
     question = query_object.get("subquery")
     sql = query_object.get("sql")
     label = query_object.get("label")
-    processed_output = {}
+    processed_output = None
     sql_outputs = []
     sql_time = 0
     try:
@@ -87,51 +89,8 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
 
         response_data = sql_response.get("data", [])
 
-        if response_data:
-            first_entry = response_data[0]
-
-            # Case: Each entry has multiple fields, and one of them is a numeric value
-            if isinstance(first_entry, list) and len(first_entry) > 1:
-                # Detect the index of the numeric field (only one is numeric)
-                for idx, value in enumerate(first_entry):
-                    if isinstance(value, float):
-                        numeric_field_index = idx
-                        break
-                    else:
-                        numeric_field_index = (
-                            None  # fallback if no numeric field is found
-                        )
-
-                if numeric_field_index is not None:
-                    keys = [
-                        tuple(
-                            entry[:numeric_field_index]
-                            + entry[numeric_field_index + 1 :]
-                        )
-                        for entry in response_data
-                    ]
-                    numeric_values = [
-                        entry[numeric_field_index] for entry in response_data
-                    ]
-
-                    # Convert keys to strings (e.g., ("UKI", "UK") -> "UKI, UK")
-                    keys = [
-                        " - ".join(map(str, key)) if isinstance(key, tuple) else key
-                        for key in keys
-                    ]
-
-                    processed_output = dict(zip(keys, numeric_values))
-                else:
-                    # No numeric value found, treat as raw
-                    processed_output = {"raw_data": response_data}
-
-            # Case: Each entry is a single value (numeric or otherwise)
-            elif isinstance(first_entry, list) and len(first_entry) == 1:
-                processed_output = {"values": [entry[0] for entry in response_data]}
-
-            # Handle any unexpected structure
-            else:
-                processed_output = {"raw_data": response_data}
+        # Load the records JSON as a pandas DataFrame
+        processed_output = pd.DataFrame(response_data)
 
         sql_outputs.append(
             {
@@ -439,12 +398,15 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
     # Process each "false" group separately
     for false_group in false_groups:
         prompt_lines = []
+        dataframes = dict()
+        dataframe_idx = 1
         for item in calculation_inputs:
             result = item["calculation_result"]
             value = None
 
             try:
                 value = result["mathematical_analysis"]["calculations"]["custom_expression"]
+                dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
             except (KeyError, IndexError, TypeError):
                 pass
 
@@ -465,7 +427,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
         )
 
         false_group_result, false_group_llm_time = await process_calculations_for_group(
-            auth_token, data_prompt, logger, group_level=True
+            auth_token, data_prompt, logger, dataframes, group_level=True
         )
 
         llm_time_total += false_group_llm_time
@@ -490,8 +452,11 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
         if query_obj.get("type") == "sql"
     ]
 
+
+    logger.debug(f"SQL queries: {[{k: v for k, v in s.items() if k != 'filled_in_prompt'} for s in sql_queries if s.get('type') == 'sql']}")
     # Gather results without raising exceptions immediately
     sql_results = await asyncio.gather(*sql_tasks, return_exceptions=True)
+    logger.debug(f"SQL results: {sql_results}")
 
     # Process the results, handling any exceptions
     for result in sql_results:
@@ -505,21 +470,30 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
     if calculation_expressions:
         try:
             prompt_parts = []
+            dataframes=dict()
+            df_idx = 1
             for sql in sql_outputs:
                 if sql.get("status") == "success" and sql.get("response") is not None:
                     label = sql.get("sql_query_label")
                     question = sql.get("user_query")
                     response_values = sql["response"]
+                    dataframes[f"df_{str(df_idx)}"] = response_values
+                    df_idx+=1
+                    # Convert DataFrame to markdown table if applicable
+                    if isinstance(response_values, pd.DataFrame):
+                        response_md = df_to_markdown(response_values)
+                    else:
+                        response_md = str(response_values)
                     prompt_parts.append(
                         f"### query_label: {label}\n"
                         f"- sub_query: {question}\n"
-                        f"- answer: {response_values}\n"
+                        f"- answer (as table):\n{response_md}\n"
                     )
             if len(prompt_parts):
                 data = "\n".join(prompt_parts)
                 data = data + f"\n reference calculation expression: {calculation_expressions}"
                 calculations_results, group_llm_time = await process_calculations_for_group(
-                    auth_token, data, logger)
+                    auth_token, data, logger, dataframes)
                 llm_time_total += group_llm_time  # Accumulate LLM time
             else:
                 logger.warning(
@@ -536,7 +510,7 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
     )
 
 
-async def process_calculations_for_group(auth_token, data, logger, group_level = False):
+async def process_calculations_for_group(auth_token, data, logger, dataframes, group_level = False):
     analyzer = UniversalDataAnalyzer(logger)
     calculations_results = {}
     llm_time = 0  # Initialize LLM time
@@ -546,7 +520,7 @@ async def process_calculations_for_group(auth_token, data, logger, group_level =
         llm_start_time = time.time()
 
         # Process calculations in parallel
-        calculations_results = await analyzer.analyze_data(auth_token, data, group_level)
+        calculations_results = await analyzer.analyze_data(auth_token, data, dataframes, group_level)
         # Calculate LLM processing time
         llm_time = time.time() - llm_start_time
     except Exception as e:
@@ -679,7 +653,12 @@ def generate_group_info(groups_info, glossary, logger):
             section += f"Performs group level calculation: {expressions}, where 1, 2, 3 ... are Group Labels.\n"
         else:
             for idx, query in enumerate(queries, 1):
+                # Use df_to_markdown utility for DataFrame conversion
                 raw_response = query.get("response", {})
+                if isinstance(raw_response, pd.DataFrame):
+                    raw_response = df_to_markdown(raw_response)
+                else:
+                    raw_response = str(raw_response)
                 formatted_response = format_response_with_scaling(raw_response, scale)
 
                 query_label = query.get("sql_query_label", f"Query {idx}")
@@ -697,7 +676,10 @@ def generate_group_info(groups_info, glossary, logger):
             section += "##### Calculations\n"
             if expressions:
                 section += "Suggested Expression(s):\n"
-                section += "\n".join(f"  - {e}" for e in expressions) + "\n"
+                if isinstance(expressions, list):
+                    section += "\n".join(f"  - {e}" for e in expressions) + "\n"
+                elif isinstance(expressions, str):
+                    section += f"  - {expressions}\n"
             if results:
                 section += "Calculation Result(s):\n"
                 for r in results:
