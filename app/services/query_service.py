@@ -725,7 +725,7 @@ def generate_response_prefix(user_query, framed_query):
 
 
 negative_format = (
-    "   - **After sorting, Format negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
+    "   - **Strictly ONLY After sorting, Format the negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
     "     - `-4.3%` should be formatted as `(4.3)%`\n"
     "     - `$-4.3` should be formatted as `$(4.3)`\n"
     "     - `-500K` should be formatted as `(500)K`\n"
