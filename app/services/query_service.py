@@ -730,6 +730,13 @@ def create_summary_prompt(
     additional_instructions = f"{negative_format}\n" if not sort_on else ""
 
     if narrative_summary:
+        query_prompt_param = payload.query
+        intent_prompt_param = intent
+        terms_and_types_prompt_param = f"### Terms and Types\n{json.dumps(terms_and_types, indent=4)}\n\n" if terms_and_types else ""
+        glossary_prompt_param = f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n" if glossary else ""
+        groups_info_prompt_param = groups_info
+        response_prefix_prompt_param = response_prefix if response_prefix else ""
+        additional_instructions_prompt_param = additional_instructions if additional_instructions else ""
         prompt = (
             f"You are an elite business performance analyst and strategic advisor for a global manufacturing firm.\n"
             f"Your expertise combines quantitative analysis with strategic business acumen, allowing you to "
