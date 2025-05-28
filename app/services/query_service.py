@@ -72,6 +72,7 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
                 "sql_query": sql,
                 "conversation_id": conversation_id,
                 "user_id": user_id,
+                "is_sdvs": False
             },
             headers=None,
             logger=logger,
