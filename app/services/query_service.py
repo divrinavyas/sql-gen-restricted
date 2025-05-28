@@ -276,7 +276,8 @@ async def execute_query_logic(
             logger,
             user_email,
             narrative_summary,
-
+            sql_outputs,
+            group_calculations_results
         )
         logger.debug("generated summary response")
 
@@ -540,7 +541,10 @@ async def generate_summary_response(
     groups_info: list,
     logger,
     user_id: str,
-    narrative_summary: bool = False
+    narrative_summary: bool = False,
+    sql_outputs_section = None,
+    calculation_section= None
+
 ):
     if not groups_info:
         return {}, 0, 0
@@ -559,6 +563,8 @@ async def generate_summary_response(
         response_prefix,
         narrative_summary,
         user_id,
+        sql_outputs_section,
+        calculation_section
     )
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
@@ -727,6 +733,8 @@ def create_summary_prompt(
     response_prefix,
     narrative_summary,
     user_id,
+    sql_outputs_section = None,
+    calculation_section = None
 ):
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
     glossary = backend_response.get("data", {}).get("glossary", [])
@@ -735,6 +743,7 @@ def create_summary_prompt(
 
     # Add the negative_format instruction only if sorting is not needed
     additional_instructions = f"{negative_format}\n" if not sort_on else ""
+
 
     if narrative_summary:
         
@@ -749,7 +758,10 @@ def create_summary_prompt(
         # If a prompt_template was found from KG, format it using the variables from lines 740-746
         if prompt_template:
             response_prefix_prompt_param = response_prefix if response_prefix else ""
-            additional_instructions_prompt_param = additional_instructions if additional_instructions else ""   
+            additional_instructions_prompt_param = additional_instructions if additional_instructions else ""
+            sql_outputs_section = sql_outputs_section if sql_outputs_section else ""
+            calculation_section = calculation_section if calculation_section else ""
+
             prompt = prompt_template.format(
                 query=payload.query,
                 intent=intent,
@@ -757,7 +769,9 @@ def create_summary_prompt(
                 glossary=json.dumps(glossary, indent=4),
                 groups_info=groups_info,
                 response_prefix=response_prefix_prompt_param,
-                additional_instructions=additional_instructions_prompt_param
+                additional_instructions=additional_instructions_prompt_param,
+                sql_outputs_section=sql_outputs_section,
+                calculation_section=calculation_section
             )
         else:
             prompt = ""  # fallback, should not happen
