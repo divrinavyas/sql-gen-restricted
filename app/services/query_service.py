@@ -7,6 +7,8 @@ from enum import Enum
 
 import aiohttp
 import pandas as pd
+
+from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.utils.convert_df_to_markdown import df_to_markdown
 
 from app.models.query import QueryPayload
@@ -272,7 +274,10 @@ async def execute_query_logic(
             backend_response,
             groups_info,
             logger,
-            narrative_summary
+            user_email,
+            narrative_summary,
+            sql_outputs,
+            group_calculations_results
         )
         logger.debug("generated summary response")
 
@@ -535,7 +540,11 @@ async def generate_summary_response(
     backend_response: dict,
     groups_info: list,
     logger,
-    narrative_summary: bool = False
+    user_id: str,
+    narrative_summary: bool = False,
+    sql_outputs_section = None,
+    calculation_section= None
+
 ):
     if not groups_info:
         return {}, 0, 0
@@ -553,6 +562,9 @@ async def generate_summary_response(
         group_info,
         response_prefix,
         narrative_summary,
+        user_id,
+        sql_outputs_section,
+        calculation_section
     )
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
@@ -759,6 +771,9 @@ def create_summary_prompt(
     groups_info,
     response_prefix,
     narrative_summary,
+    user_id,
+    sql_outputs_section = None,
+    calculation_section = None
 ):
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
     glossary = backend_response.get("data", {}).get("glossary", [])
@@ -768,80 +783,37 @@ def create_summary_prompt(
     # Add the negative_format instruction only if sorting is not needed
     additional_instructions = f"{negative_format}\n" if not sort_on else ""
 
+
     if narrative_summary:
-        prompt = (
-            f"You are an elite business performance analyst and strategic advisor for a global manufacturing firm.\n"
-            f"Your expertise combines quantitative analysis with strategic business acumen, allowing you to "
-            f"translate raw financial data into actionable executive insights. You're preparing a comprehensive, "
-            f"strategic, financial briefing that will directly influence resource allocation, market expansion "
-            f"strategies, and investor communications.\n"
-            f"### Analysis Requirements:  \n"
-            f"**Performance Assessment:** Evaluate each market/region/sector's performance, highlighting trends and growth potential\n"
-            f"**Comparative Analysis:** Provide meaningful year-over-year comparisons and plan variance analysis\n"
-            f"**Efficiency Metrics:** Analyze how metrics reflect organizational efficiency and strategic implementation\n"
-            f"**Performance Drivers:** Identify key factors driving changes across different regions and business units\n"
-            f"**Strategic Context:** Connect metrics to broader initiatives (market expansion, restructuring, etc.)\n\n"
-            f"### Advanced Analysis Expected:  \n"
-            f"* Correlate different metrics to reveal interdependencies and relationships.\n"
-            f"* Calculate relevant performance ratios appropriate to the query type.\n"
-            f"* Identify potential leading indicators of future performance.\n"
-            f"* Highlight anomalies with hypotheses or recommendations.\n"
-            f"* Assess operational factors that might explain performance variations.\n\n"
-            f"### Response Structure:  \n"
-            f"* **Executive Summary:** Key insights in 2-3 concise bullets.\n"
-            f"* **Key Performance Indicators:** Core metrics with comparative analysis.\n"
-            f"* **Regional Analysis:** Detailed breakdown with narrative explanation.\n"
-            f"* **Strategic Implications:** Business impact and future considerations.\n"
-            f"* **Insights:** Data-driven insights based on the analysis.\n"
-            f"Your output should tell a cohesive, data-driven story suitable for senior leadership. "
-            f"Use specific data points shared below to support all insights and focus on actionable "
-            f"implications rather than just reporting numbers.\n\nBelow is the detailed information "
-            f"provided for generating your analysis. Use this information to craft a well-organized "
-            f"response in Markdown format.Be specific and base your response strictly "
-            f"on the provided details without introducing any additional information.\n\n"
-            f"### User Query\n"
-            f"{payload.query}\n\n"
-            f"### Intent\n"
-            f"{intent}\n\n"
-            + (
-                f"### Terms and Types\n{json.dumps(terms_and_types, indent=4)}\n\n"
-                if terms_and_types
-                else ""
+        
+        kg_service = KnowledgeGraphService()
+        all_terms = kg_service.get_all_terms(list(terms_and_types.keys()) if terms_and_types else [], user_id=user_id)
+        prompt_template=None
+        for term in all_terms:
+            if "ComplexMetric" in term["business_type"]:
+                term = kg_service.get_term(term["_id"], user_id=user_id)
+                prompt_template = term["summary"]["prompt"]
+                break
+        # If a prompt_template was found from KG, format it using the variables from lines 740-746
+        if prompt_template:
+            response_prefix_prompt_param = response_prefix if response_prefix else ""
+            additional_instructions_prompt_param = additional_instructions if additional_instructions else ""
+            sql_outputs_section = sql_outputs_section if sql_outputs_section else ""
+            calculation_section = calculation_section if calculation_section else ""
+
+            prompt = prompt_template.format(
+                query=payload.query,
+                intent=intent,
+                terms_and_types=json.dumps(terms_and_types, indent=4),
+                glossary=json.dumps(glossary, indent=4),
+                groups_info=groups_info,
+                response_prefix=response_prefix_prompt_param,
+                additional_instructions=additional_instructions_prompt_param,
+                sql_outputs_section=sql_outputs_section,
+                calculation_section=calculation_section
             )
-            + (
-                f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n"
-                if glossary
-                else ""
-            )
-            + f"{groups_info}\n"
-            f"### Additional Instructions\n"
-            f"1. Generate your response strictly in **Markdown format**.\n"
-            f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
-            f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-            f"   - **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
-            f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
-            f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
-            f"3. When SQL results contain multiple values or units:\n"
-            f"     - Display all values with their corresponding units\n"
-            f"     - Format as a table that shows each value-unit pair\n"
-            f"     - Do not combine or aggregate these values unless specifically requested\n"
-            + f"{response_prefix if response_prefix else ''}"
-            f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
-            f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
-            f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-            f"5. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
-            f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-            f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
-            f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-            f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"8. Use **tables** if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-            f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-            f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-            f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
-            f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
-            f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
-            + additional_instructions
-        )
+        else:
+            prompt = ""  # fallback, should not happen
     else:
         prompt = (
             f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
