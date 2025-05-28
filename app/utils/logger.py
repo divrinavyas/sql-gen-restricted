@@ -103,7 +103,7 @@ class LoggerManager:
         # Use LOG_LEVEL environment variable if available, otherwise default to INFO
         if initial_level is None:
             #TODO: change logging level to INFO
-            initial_level = os.getenv("LOG_LEVEL", "DEBUG")
+            initial_level = os.getenv("LOG_LEVEL", "INFO")
 
         my_format = (
             "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
