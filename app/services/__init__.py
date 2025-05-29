@@ -2,6 +2,14 @@ import os
 import ssl
 
 # Function to create an SSL context
+
+def get_ssl_cert_path():
+    service_cert_dir = os.path.join(os.path.dirname(__file__), "../certs")
+    ssl_cert = os.path.join(service_cert_dir, "qa-backend-hostname/cacerts.crt")
+
+    return ssl_cert
+
+
 def get_ssl_context():
     service_cert_dir = os.path.join(os.path.dirname(__file__), "../certs")
     ssl_cert = os.path.join(service_cert_dir, "qa-backend-hostname/cacerts.crt")

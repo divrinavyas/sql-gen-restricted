@@ -48,7 +48,7 @@ class SDVS:
                     }            
                 })
                 sql_response = await timed_request(
-                    "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query, "user_id": user_email, "conversation_id": "svds_job"},  logger=logger
+                    "POST", SQL_EXEC_API_URL, payload={"sql_query": sql_query, "user_id": user_email, "conversation_id": "svds_job", "is_sdvs": True},  logger=logger
                 )
                 logger.debug({
                     "before_data": {
