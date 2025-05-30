@@ -207,6 +207,8 @@ class PepXLlama:
             "tools_choice": "auto",
             "custom_prompt": sanitized_prompt,
             "raw_response": True,
+            "restricted_guardail_input": False,
+            "restricted_guardail_output": False,
         }
         try:
             self.logger.info(f"Invoking Llama model: {self.model}")
