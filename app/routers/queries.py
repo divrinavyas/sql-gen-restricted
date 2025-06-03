@@ -1,8 +1,6 @@
 import asyncio
 import traceback
 import time
-from app.utils.time_ago import format_time_ago
-import datetime
 
 from fastapi import APIRouter, Depends
 from fastapi import HTTPException
@@ -68,16 +66,10 @@ async def execute_query(
                 if "queries" in sql_output:
                     for query in sql_output["queries"]:
                         if "response" in query:
-                            query["response"] = convert_df_to_records(query["response"])        # Calculate total time taken and add to response
-        total_time = time.time() - start_time
+                            query["response"] = convert_df_to_records(query["response"])        # Calculate total time taken and add to response        total_time = time.time() - start_time
 
         # Log execution time
         logger.info(f"Query execution completed in {total_time:.2f} seconds")
-        
-
-        # Create conversation start time (we'll use current time, but in production
-        # this would likely come from the actual conversation start time)
-        conversation_time = format_time_ago(response["conversation_start_time"])
 
         # Create a new FinalResponse object with the time_taken field updated
         if isinstance(response, dict):
@@ -85,7 +77,6 @@ async def execute_query(
             if "time_taken" not in response:
                 response["time_taken"] = {}
             response["time_taken"]["total_time_taken"] = round(total_time, 2)
-            response["conversation_time"] = conversation_time
             # Convert back to FinalResponse model if needed
             if not isinstance(response, FinalResponse):
                 response = FinalResponse(**response)
@@ -95,8 +86,6 @@ async def execute_query(
             if "time_taken" not in response_dict:
                 response_dict["time_taken"] = {}
             response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)
-            # Add conversation time information
-            response_dict["conversation_time"] = conversation_time
             response = FinalResponse(**response_dict)
         logger.info(f"Execution timings : {response.time_taken}")
         return response

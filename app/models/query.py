@@ -66,4 +66,3 @@ class FinalResponse(BaseModel):
         default_factory=dict
     )
     time_taken: Optional[dict] = Field(default_factory=dict)
-    conversation_time: Optional[str] = None
