@@ -37,7 +37,7 @@ class ChatHistoryManager:
         query = query_builder.add_condition(
             "conversationId", "=", self.conversation_id
         ).build()
-        projection = {"conversationId", "messages", "CorrectDashboards"}
+        projection = dict(messages=1, dateCreated=1)
         response = await mongodb_adaptor.execute_query(
             collection_name=MongoCollections.CHAT_HISTORY_COLLECTION.value,
             projection=projection,
@@ -47,17 +47,21 @@ class ChatHistoryManager:
             f"Chat history retrieved for conversation: {self.conversation_id}"
         )
 
+        conversation_start_time = None
+
         # if the convesation does not exist
         if not response:
             self.logger.warning("The document does not exist.")
             messages: List[MongoDBMessage] = [message]
+
+            conversation_start_time = get_timestamp()
+
             chat_obj = MongoDBChatHistory(
                 conversationId=self.conversation_id,
                 userId=self.userid,
                 chatTitle=self.chat_title,
                 messages=messages,
-                dateCreated=get_timestamp(string_format="string"),
-                dateModified=get_timestamp(string_format="string"),
+                dateCreated=conversation_start_time,
             )
 
             chat_history_dict = chat_obj.model_dump(by_alias=True)
@@ -80,6 +84,7 @@ class ChatHistoryManager:
             self.logger.debug(
                 f"Old Conversation exists with same conversationId: {self.conversation_id}"
             )
+            conversation_start_time = response[0]["dateCreated"]
             prev_msg = response[0]["messages"]
             prev_msg.append(message.model_dump(by_alias=True))
 
@@ -91,6 +96,7 @@ class ChatHistoryManager:
                 update=update_operation,
             )
 
+        return conversation_start_time
     async def _persist_redis(self, message_id: str, message: dict[str, str]):
         redis_adaptor = RedisAdaptor(logger=self.logger)
         await redis_adaptor.add_message(
@@ -127,8 +133,9 @@ class ChatHistoryManager:
                 role=role,
                 sentAt=get_timestamp(string_format="string"),
             )
-            await self._persist_mongo(message=message)
+            conversation_start_time = await self._persist_mongo(message=message)
             response.persisted_on_mongo = True
+            response.conversation_start_time = conversation_start_time
             self.logger.info(f"Successfully persisted on MongoDB")
         
         except Exception as e:

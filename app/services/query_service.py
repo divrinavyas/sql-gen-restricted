@@ -315,9 +315,12 @@ async def execute_query_logic(
                 dashboards=backend_response.get("data").get("dashboards"),
             )
             logger.debug(f"persist_response: {persist_response}")
+            conversation_start_time = persist_response.conversation_start_time
+        else:
+            conversation_start_time = time.time()
 
         return build_response(
-            backend_response, sql_outputs, summary_response, exec_time
+            backend_response, sql_outputs, summary_response, exec_time, conversation_start_time
         )
     except Exception:
         raise
@@ -611,7 +614,7 @@ async def generate_summary_response(
 
     return summary_response, summary_time, 0
 
-def build_response(backend_response, sql_outputs, summary_response, exec_time):
+def build_response(backend_response, sql_outputs, summary_response, exec_time, conversation_start_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
     if "data" in backend_response:
         backend_response_data = backend_response["data"]
@@ -626,6 +629,7 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
         "sql_outputs": sql_outputs,
         "summary_response": formatted_summary_response,
         "time_taken": exec_time,
+        "conversation_start_time": conversation_start_time,
     }
 
 def generate_group_info(groups_info, glossary, logger):

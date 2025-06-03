@@ -42,3 +42,4 @@ class RedisMessage(BaseModel):
 class PersistResponse(BaseModel):
     persisted_on_mongo: bool
     persisted_on_redis: bool
+    conversation_start_time: Optional[datetime] = None
