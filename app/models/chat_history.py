@@ -19,7 +19,7 @@ class DashboardContent(BaseModel):
 class MongoDBMessage(BaseModel):
     message_id: str
     role: str
-    content: Union[str, dict[str, str]]
+    content: dict
     terms: Optional[List[str]]
     intent: str
     dashboards: Optional[List[DashboardContent]]

@@ -14,13 +14,22 @@ class UniversalDataAnalyzer:
         self.logger = logger
         """
         Initialize the Universal Data Analyzer
-        """
-
+        """    
+    
     @staticmethod
     def clean_json_response(response):
-        cleaned = re.sub(r"```(?:json)?\s*|\s*```", "", response)
-        cleaned = cleaned.strip()
-        return json.loads(cleaned)
+        """Clean and parse JSON response from LLM.
+        
+        It handles both raw JSON and JSON wrapped in markdown code blocks.
+        """
+        try:
+            # First try direct JSON parsing
+            return json.loads(response)
+        except json.JSONDecodeError:
+            # If direct parsing fails, try cleaning markdown formatting
+            cleaned = re.sub(r"```(?:json)?\s*|\s*```", "", response)
+            cleaned = cleaned.strip()
+            return json.loads(cleaned)
 
     async def get_final_answer(self, calculation_results, calculation_steps, auth_token):
         lines = []

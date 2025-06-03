@@ -42,7 +42,7 @@ class SQLExecData(BaseModel):
 
 
 class SummaryResponse(BaseModel):
-    response: Optional[str] = None
+    response: Optional[dict] = None
 
 
 class SQLQueryResult(BaseModel):
@@ -62,7 +62,7 @@ class SQLOutput(BaseModel):
 class FinalResponse(BaseModel):
     backend_response: QAResponse
     sql_outputs: Optional[list] = Field(default_factory=list)
-    summary_response: Optional[Union[SummaryResponse, dict]] = Field(
+    summary_response: Optional[dict] = Field(
         default_factory=dict
     )
     time_taken: Optional[dict] = Field(default_factory=dict)
