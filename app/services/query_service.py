@@ -257,7 +257,7 @@ async def execute_query_logic(
                     dashboards=backend_response.get("data").get("dashboards"),
                 )
 
-            return build_response(backend_response, [], {}, exec_time)
+            return build_response(backend_response, [], {}, exec_time, conversation_start_time=time.time())
 
         # Collect all sql_outputs and calculations_results from the groups
         sql_outputs = []
