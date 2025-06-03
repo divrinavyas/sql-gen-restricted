@@ -581,7 +581,6 @@ async def generate_summary_response(
     llm_text_response = ""
       # Parse the LLM response as JSON
     try:
-
         llm_text_response = summary_response.get('response', '')
 
         # Clean the response to handle potential markdown code blocks
@@ -591,8 +590,12 @@ async def generate_summary_response(
             logger.debug("Cleaned JSON response from markdown code blocks")
         else:
             cleaned_response = llm_text_response
-
-        # Try to parse the response as JSON
+        
+        # Clean control characters that can cause JSON decoding errors
+        cleaned_response = re.sub(r'[\x00-\x1F\x7F]', ' ', cleaned_response)
+        logger.debug("Removed control characters from JSON response")
+        
+        # Parse the cleaned response as JSON
         parsed_json = json.loads(cleaned_response)
 
         # Ensure "answer" key is present
@@ -604,8 +607,9 @@ async def generate_summary_response(
         summary_response["json_response"] = parsed_json
         logger.debug(f"Successfully parsed JSON response with keys: {list(parsed_json.keys())}")
     except json.JSONDecodeError as e:
-        logger.warning(f"Failed to parse LLM response as JSON: {e}")
+        logger.error(f"JSON parsing failed: {e}")
         # If JSON parsing fails, structure the response as a JSON with the whole text as "answer"
+        logger.warning(f"Using fallback response structure with original text as answer")
         summary_response["json_response"] = {"answer": llm_text_response}
 
     return summary_response, summary_time, 0
