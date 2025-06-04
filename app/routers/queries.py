@@ -18,6 +18,7 @@ from app.services.query_service import (
     start_warehouse,
 )
 from app.utils.logger import get_logger, transaction_context, user_context
+from app.utils.convert_df_to_records import convert_df_to_records
 
 router = APIRouter()
 
@@ -58,6 +59,14 @@ async def execute_query(
         # If warehouse is running, wait for the query execution to complete
         response = await query_task
 
+        # Convert DataFrames in sql_outputs to records JSON if present
+        if isinstance(response, dict) and "sql_outputs" in response:
+            for sql_output in response["sql_outputs"]:
+                if "queries" in sql_output:
+                    for query in sql_output["queries"]:
+                        if "response" in query:
+                            query["response"] = convert_df_to_records(query["response"])
+
         # Calculate total time taken and add to response
         total_time = time.time() - start_time
 
@@ -80,7 +89,7 @@ async def execute_query(
                 response_dict["time_taken"] = {}
             response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)
             response = FinalResponse(**response_dict)
-
+        logger.info(f"Execution timings : {response.time_taken}")
         return response
     except Exception as e:
         tb = traceback.format_exc()

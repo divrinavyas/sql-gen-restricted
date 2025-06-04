@@ -6,6 +6,10 @@ import traceback
 from enum import Enum
 
 import aiohttp
+import pandas as pd
+
+from app.services.knowledge_graph_service import KnowledgeGraphService
+from app.utils.convert_df_to_markdown import df_to_markdown
 
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
@@ -52,7 +56,7 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
     question = query_object.get("subquery")
     sql = query_object.get("sql")
     label = query_object.get("label")
-    processed_output = {}
+    processed_output = None
     sql_outputs = []
     sql_time = 0
     try:
@@ -68,6 +72,7 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
                 "sql_query": sql,
                 "conversation_id": conversation_id,
                 "user_id": user_id,
+                "is_sdvs": False
             },
             headers=None,
             logger=logger,
@@ -87,51 +92,8 @@ async def process_sql_query(query_object, user_id, conversation_id, logger):
 
         response_data = sql_response.get("data", [])
 
-        if response_data:
-            first_entry = response_data[0]
-
-            # Case: Each entry has multiple fields, and one of them is a numeric value
-            if isinstance(first_entry, list) and len(first_entry) > 1:
-                # Detect the index of the numeric field (only one is numeric)
-                for idx, value in enumerate(first_entry):
-                    if isinstance(value, float):
-                        numeric_field_index = idx
-                        break
-                    else:
-                        numeric_field_index = (
-                            None  # fallback if no numeric field is found
-                        )
-
-                if numeric_field_index is not None:
-                    keys = [
-                        tuple(
-                            entry[:numeric_field_index]
-                            + entry[numeric_field_index + 1 :]
-                        )
-                        for entry in response_data
-                    ]
-                    numeric_values = [
-                        entry[numeric_field_index] for entry in response_data
-                    ]
-
-                    # Convert keys to strings (e.g., ("UKI", "UK") -> "UKI, UK")
-                    keys = [
-                        " - ".join(map(str, key)) if isinstance(key, tuple) else key
-                        for key in keys
-                    ]
-
-                    processed_output = dict(zip(keys, numeric_values))
-                else:
-                    # No numeric value found, treat as raw
-                    processed_output = {"raw_data": response_data}
-
-            # Case: Each entry is a single value (numeric or otherwise)
-            elif isinstance(first_entry, list) and len(first_entry) == 1:
-                processed_output = {"values": [entry[0] for entry in response_data]}
-
-            # Handle any unexpected structure
-            else:
-                processed_output = {"raw_data": response_data}
+        # Load the records JSON as a pandas DataFrame
+        processed_output = pd.DataFrame(response_data)
 
         sql_outputs.append(
             {
@@ -313,7 +275,10 @@ async def execute_query_logic(
             backend_response,
             groups_info,
             logger,
-            narrative_summary
+            user_email,
+            narrative_summary,
+            sql_outputs,
+            group_calculations_results
         )
         logger.debug("generated summary response")
 
@@ -439,29 +404,36 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
     # Process each "false" group separately
     for false_group in false_groups:
         prompt_lines = []
+        dataframes = dict()
+        dataframe_idx = 1
         for item in calculation_inputs:
             result = item["calculation_result"]
             value = None
 
             try:
                 value = result["mathematical_analysis"]["calculations"]["custom_expression"]
+                dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
             except (KeyError, IndexError, TypeError):
                 pass
 
             prompt_lines.append(
-                f"### group_label: {item['group_label']}\n"
+                f"### group: {item['group_label']}\n"
                 f"- calculation_result: {value}"
             )
 
         data_prompt = "\n\n".join(prompt_lines)
 
-        data_prompt += (f"\n\n { '-' * 50} \n ** SUGGESTED CALCULATION EXPRESSION: {false_group['calculation_expr']}, where 1, 2 , 3 ... etc are Group Labels."
-                        f"The aim is to find out answer to this question: {user_question}, "
-                        f"and these groups contains the intermediate output of this question.")
-
+        data_prompt += (
+            f"\n\n{'-' * 50}\n"
+            f"**Suggested Calculation Expression:**\n{false_group['calculation_expr']}\n\n"
+            f"Here, `cal1`, `cal2`, etc., refer to the results from the groups above — "
+            f"i.e., `cal1` is the result from group 1, `cal2` from group 2, and so on.\n"
+            f"The goal is to answer the following question: \"{user_question}\".\n"
+            f"The groups listed above contain the intermediate values required to perform this calculation."
+        )
 
         false_group_result, false_group_llm_time = await process_calculations_for_group(
-            auth_token, data_prompt, logger, group_level=True
+            auth_token, data_prompt, logger, dataframes, group_level=True
         )
 
         llm_time_total += false_group_llm_time
@@ -486,8 +458,11 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
         if query_obj.get("type") == "sql"
     ]
 
+
+    logger.debug(f"SQL queries: {[{k: v for k, v in s.items() if k != 'filled_in_prompt'} for s in sql_queries if s.get('type') == 'sql']}")
     # Gather results without raising exceptions immediately
     sql_results = await asyncio.gather(*sql_tasks, return_exceptions=True)
+    logger.debug(f"SQL results: {sql_results}")
 
     # Process the results, handling any exceptions
     for result in sql_results:
@@ -501,21 +476,30 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
     if calculation_expressions:
         try:
             prompt_parts = []
+            dataframes=dict()
+            df_idx = 1
             for sql in sql_outputs:
                 if sql.get("status") == "success" and sql.get("response") is not None:
                     label = sql.get("sql_query_label")
                     question = sql.get("user_query")
                     response_values = sql["response"]
+                    dataframes[f"df_{str(df_idx)}"] = response_values
+                    df_idx+=1
+                    # Convert DataFrame to markdown table if applicable
+                    if isinstance(response_values, pd.DataFrame):
+                        response_md = df_to_markdown(response_values)
+                    else:
+                        response_md = str(response_values)
                     prompt_parts.append(
                         f"### query_label: {label}\n"
                         f"- sub_query: {question}\n"
-                        f"- answer: {response_values}\n"
+                        f"- answer (as table):\n{response_md}\n"
                     )
             if len(prompt_parts):
                 data = "\n".join(prompt_parts)
                 data = data + f"\n reference calculation expression: {calculation_expressions}"
                 calculations_results, group_llm_time = await process_calculations_for_group(
-                    auth_token, data, logger)
+                    auth_token, data, logger, dataframes)
                 llm_time_total += group_llm_time  # Accumulate LLM time
             else:
                 logger.warning(
@@ -532,7 +516,7 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
     )
 
 
-async def process_calculations_for_group(auth_token, data, logger, group_level = False):
+async def process_calculations_for_group(auth_token, data, logger, dataframes, group_level = False):
     analyzer = UniversalDataAnalyzer(logger)
     calculations_results = {}
     llm_time = 0  # Initialize LLM time
@@ -542,7 +526,7 @@ async def process_calculations_for_group(auth_token, data, logger, group_level =
         llm_start_time = time.time()
 
         # Process calculations in parallel
-        calculations_results = await analyzer.analyze_data(auth_token, data, group_level)
+        calculations_results = await analyzer.analyze_data(auth_token, data, dataframes, group_level)
         # Calculate LLM processing time
         llm_time = time.time() - llm_start_time
     except Exception as e:
@@ -557,7 +541,11 @@ async def generate_summary_response(
     backend_response: dict,
     groups_info: list,
     logger,
-    narrative_summary: bool = False
+    user_id: str,
+    narrative_summary: bool = False,
+    sql_outputs_section = None,
+    calculation_section= None
+
 ):
     if not groups_info:
         return {}, 0, 0
@@ -575,6 +563,9 @@ async def generate_summary_response(
         group_info,
         response_prefix,
         narrative_summary,
+        user_id,
+        sql_outputs_section,
+        calculation_section
     )
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
@@ -634,7 +625,46 @@ def generate_group_info(groups_info, glossary, logger):
     def format_response_with_scaling(response, scale):
         formatted_response_scaled = {}
 
-        if isinstance(response, dict):
+        # Check if the response is a markdown string representing a DataFrame
+        if isinstance(response, str) and response.strip().startswith('|'):
+            try:
+                # Convert markdown string to pandas DataFrame without using StringIO
+                lines = response.strip().split('\n')
+                if len(lines) >= 2:  # Ensure we have at least header and separator
+                    # Extract headers and rows
+                    headers = [header.strip() for header in lines[0].split('|') if header.strip()]
+                    data_lines = lines[2:]  # Skip header and separator
+                    data = [
+                        [cell.strip() for cell in line.split('|') if cell.strip()]
+                        for line in data_lines
+                    ]
+
+                    # Create DataFrame directly from parsed headers and rows
+                    df = pd.DataFrame(data, columns=headers)
+
+                    # Process numeric columns - force conversion for large numbers
+                    for col in df.columns:
+                        # Convert to numeric more aggressively for scaling
+                        df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
+
+                        # Special handling for month columns (MNTH, Month, etc.)
+                        if col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH'] and pd.api.types.is_numeric_dtype(df[col]):
+                            # Format months as integers without decimals
+                            df[col] = df[col].astype(int).astype(str)
+                        # Apply scaling to other numeric columns
+                        elif pd.api.types.is_numeric_dtype(df[col]):
+                            # For large numbers, default to millions if scale is not specified
+                            actual_scale = Scale.MILLIONS if scale == Scale.NONE else scale
+                            df[col] = df[col].apply(lambda x: format_large_number(x, actual_scale))
+
+                    # Convert back to markdown
+                    return df_to_markdown(df)
+            except Exception as e:
+                # If parsing fails, return the original string
+                logger.error(f"Error processing markdown table: {e}")
+                return response
+                
+        elif isinstance(response, dict):
             for key, value in response.items():
                 if key == "values" and isinstance(value, list):
                     formatted_response_scaled[key] = [
@@ -675,7 +705,12 @@ def generate_group_info(groups_info, glossary, logger):
             section += f"Performs group level calculation: {expressions}, where 1, 2, 3 ... are Group Labels.\n"
         else:
             for idx, query in enumerate(queries, 1):
+                # Use df_to_markdown utility for DataFrame conversion
                 raw_response = query.get("response", {})
+                if isinstance(raw_response, pd.DataFrame):
+                    raw_response = df_to_markdown(raw_response)
+                else:
+                    raw_response = str(raw_response)
                 formatted_response = format_response_with_scaling(raw_response, scale)
 
                 query_label = query.get("sql_query_label", f"Query {idx}")
@@ -693,7 +728,10 @@ def generate_group_info(groups_info, glossary, logger):
             section += "##### Calculations\n"
             if expressions:
                 section += "Suggested Expression(s):\n"
-                section += "\n".join(f"  - {e}" for e in expressions) + "\n"
+                if isinstance(expressions, list):
+                    section += "\n".join(f"  - {e}" for e in expressions) + "\n"
+                elif isinstance(expressions, str):
+                    section += f"  - {expressions}\n"
             if results:
                 section += "Calculation Result(s):\n"
                 for r in results:
@@ -721,7 +759,7 @@ def generate_response_prefix(user_query, framed_query):
 
 
 negative_format = (
-    "   - **After sorting, Format negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
+    "   - **Strictly ONLY After sorting, Format the negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
     "     - `-4.3%` should be formatted as `(4.3)%`\n"
     "     - `$-4.3` should be formatted as `$(4.3)`\n"
     "     - `-500K` should be formatted as `(500)K`\n"
@@ -734,6 +772,9 @@ def create_summary_prompt(
     groups_info,
     response_prefix,
     narrative_summary,
+    user_id,
+    sql_outputs_section = None,
+    calculation_section = None
 ):
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
     glossary = backend_response.get("data", {}).get("glossary", [])
@@ -743,80 +784,37 @@ def create_summary_prompt(
     # Add the negative_format instruction only if sorting is not needed
     additional_instructions = f"{negative_format}\n" if not sort_on else ""
 
+
     if narrative_summary:
-        prompt = (
-            f"You are an elite business performance analyst and strategic advisor for a global manufacturing firm.\n"
-            f"Your expertise combines quantitative analysis with strategic business acumen, allowing you to "
-            f"translate raw financial data into actionable executive insights. You're preparing a comprehensive, "
-            f"strategic, financial briefing that will directly influence resource allocation, market expansion "
-            f"strategies, and investor communications.\n"
-            f"### Analysis Requirements:  \n"
-            f"**Performance Assessment:** Evaluate each market/region/sector's performance, highlighting trends and growth potential\n"
-            f"**Comparative Analysis:** Provide meaningful year-over-year comparisons and plan variance analysis\n"
-            f"**Efficiency Metrics:** Analyze how metrics reflect organizational efficiency and strategic implementation\n"
-            f"**Performance Drivers:** Identify key factors driving changes across different regions and business units\n"
-            f"**Strategic Context:** Connect metrics to broader initiatives (market expansion, restructuring, etc.)\n\n"
-            f"### Advanced Analysis Expected:  \n"
-            f"* Correlate different metrics to reveal interdependencies and relationships.\n"
-            f"* Calculate relevant performance ratios appropriate to the query type.\n"
-            f"* Identify potential leading indicators of future performance.\n"
-            f"* Highlight anomalies with hypotheses or recommendations.\n"
-            f"* Assess operational factors that might explain performance variations.\n\n"
-            f"### Response Structure:  \n"
-            f"* **Executive Summary:** Key insights in 2-3 concise bullets.\n"
-            f"* **Key Performance Indicators:** Core metrics with comparative analysis.\n"
-            f"* **Regional Analysis:** Detailed breakdown with narrative explanation.\n"
-            f"* **Strategic Implications:** Business impact and future considerations.\n"
-            f"* **Insights:** Data-driven insights based on the analysis.\n"
-            f"Your output should tell a cohesive, data-driven story suitable for senior leadership. "
-            f"Use specific data points shared below to support all insights and focus on actionable "
-            f"implications rather than just reporting numbers.\n\nBelow is the detailed information "
-            f"provided for generating your analysis. Use this information to craft a well-organized "
-            f"response in Markdown format.Be specific and base your response strictly "
-            f"on the provided details without introducing any additional information.\n\n"
-            f"### User Query\n"
-            f"{payload.query}\n\n"
-            f"### Intent\n"
-            f"{intent}\n\n"
-            + (
-                f"### Terms and Types\n{json.dumps(terms_and_types, indent=4)}\n\n"
-                if terms_and_types
-                else ""
+        
+        kg_service = KnowledgeGraphService()
+        all_terms = kg_service.get_all_terms(list(terms_and_types.keys()) if terms_and_types else [], user_id=user_id)
+        prompt_template=None
+        for term in all_terms:
+            if "ComplexMetric" in term["business_type"]:
+                term = kg_service.get_term(term["_id"], user_id=user_id)
+                prompt_template = term["summary"]["prompt"]
+                break
+        # If a prompt_template was found from KG, format it using the variables from lines 740-746
+        if prompt_template:
+            response_prefix_prompt_param = response_prefix if response_prefix else ""
+            additional_instructions_prompt_param = additional_instructions if additional_instructions else ""
+            sql_outputs_section = sql_outputs_section if sql_outputs_section else ""
+            calculation_section = calculation_section if calculation_section else ""
+
+            prompt = prompt_template.format(
+                query=payload.query,
+                intent=intent,
+                terms_and_types=json.dumps(terms_and_types, indent=4),
+                glossary=json.dumps(glossary, indent=4),
+                groups_info=groups_info,
+                response_prefix=response_prefix_prompt_param,
+                additional_instructions=additional_instructions_prompt_param,
+                sql_outputs_section=sql_outputs_section,
+                calculation_section=calculation_section
             )
-            + (
-                f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n"
-                if glossary
-                else ""
-            )
-            + f"{groups_info}\n"
-            f"### Additional Instructions\n"
-            f"1. Generate your response strictly in **Markdown format**.\n"
-            f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
-            f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-            f"   - **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
-            f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
-            f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
-            f"3. When SQL results contain multiple values or units:\n"
-            f"     - Display all values with their corresponding units\n"
-            f"     - Format as a table that shows each value-unit pair\n"
-            f"     - Do not combine or aggregate these values unless specifically requested\n"
-            + f"{response_prefix if response_prefix else ''}"
-            f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
-            f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
-            f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-            f"5. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
-            f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-            f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
-            f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-            f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-            f"8. Use **tables** if necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-            f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-            f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-            f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
-            f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
-            f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
-            + additional_instructions
-        )
+        else:
+            prompt = ""  # fallback, should not happen
     else:
         prompt = (
             f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
