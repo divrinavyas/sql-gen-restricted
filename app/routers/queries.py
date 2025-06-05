@@ -67,7 +67,6 @@ async def execute_query(
                     for query in sql_output["queries"]:
                         if "response" in query:
                             query["response"] = convert_df_to_records(query["response"])
-                            query["response"] = convert_df_to_records(query["response"])
 
         # Calculate total time taken and add to response
         total_time = time.time() - start_time
