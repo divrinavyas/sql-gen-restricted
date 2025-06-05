@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import string
 import time
 import traceback
@@ -8,14 +9,13 @@ from enum import Enum
 import aiohttp
 import pandas as pd
 
-from app.services.knowledge_graph_service import KnowledgeGraphService
-from app.utils.convert_df_to_markdown import df_to_markdown
-
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
 from app.services.chat_history import ChatHistoryManager
+from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
+from app.utils.convert_df_to_markdown import df_to_markdown
 from app.utils.keyvault_secrets import get_settings
 
 settings = get_settings()
@@ -203,10 +203,8 @@ async def execute_query_logic(
             persist_response = await chat_history.persist(
                 role="user",
                 message_id=payload.message_id,
-                content=payload.query,
-                terms=[],
-                intent="",
-                dashboards=[],
+                content={"user_query": payload.query},
+                schema_name=payload.schema_name
             )
             conv_history_time = time.time() - conv_history_time
             logger.debug(
@@ -250,10 +248,8 @@ async def execute_query_logic(
                 await chat_history.persist(
                     role="assistant",
                     message_id=payload.message_id,
-                    content=backend_response.get("data").get("answer"),
-                    terms=backend_response.get("data").get("terms"),
-                    intent=backend_response.get("data").get("intent"),
-                    dashboards=backend_response.get("data").get("dashboards"),
+                    content={"backend_response": backend_response.get("data")},
+                    schema_name=payload.schema_name
                 )
 
             return build_response(backend_response, [], {}, exec_time)
@@ -300,18 +296,17 @@ async def execute_query_logic(
         )
 
         if use_conversation_persistence:
-            ai_response = {
-                "backend_answer": backend_response.get("data").get("answer"),
-                "summary_response": summary_response.get("response"),
-            }
             # persist assistant message
             persist_response = await chat_history.persist(
                 role="assistant",
                 message_id=payload.message_id,
-                content=ai_response,
-                terms=backend_response.get("data").get("terms"),
-                intent=backend_response.get("data").get("intent"),
-                dashboards=backend_response.get("data").get("dashboards"),
+                content={
+                    "backend_response": backend_response.get("data"),
+                    "summary_response": summary_response.get(
+                        "json_response", summary_response.get("response", "")
+                    ),
+                },
+                schema_name=payload.schema_name,
             )
             logger.debug(f"persist_response: {persist_response}")
 
@@ -576,21 +571,43 @@ async def generate_summary_response(
         logger=logger,
     )
     summary_response = await llama.invoke(prompt)
-    logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
     summary_time = time.time() - start_time
+    logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
+    llm_text_response = ""
+      # Parse the LLM response as JSON
+    try:
+        llm_text_response = summary_response.get('response', '')
 
-    if backend_response.get("data", {}).get("sort_on", False):
-        start_time = time.time()
-        sort_prompt = create_summary_sort_prompt(
-            payload.query,
-            summary_response.get("response", ""),
-            str(backend_response["data"].get("sort_on")),
-        )
-        summary_sorted_response = await llama.invoke(sort_prompt)
-        summary_sort_time = time.time() - start_time
-        return summary_sorted_response, summary_time, summary_sort_time
-    else:
-        return summary_response, summary_time, 0
+        # Clean the response to handle potential markdown code blocks
+        if "```json" in llm_text_response or "```" in llm_text_response:
+            cleaned_response = re.sub(r"```(?:json)?\s*|\s*```", "", llm_text_response)
+            cleaned_response = cleaned_response.strip()
+            logger.debug("Cleaned JSON response from markdown code blocks")
+        else:
+            cleaned_response = llm_text_response
+        
+        # Clean control characters that can cause JSON decoding errors
+        cleaned_response = re.sub(r'[\x00-\x1F\x7F]', ' ', cleaned_response)
+        logger.debug("Removed control characters from JSON response")
+        
+        # Parse the cleaned response as JSON
+        parsed_json = json.loads(cleaned_response)
+
+        # Ensure "answer" key is present
+        if "answer" not in parsed_json:
+            logger.warning("LLM response missing required 'answer' key, setting default")
+            parsed_json["answer"] = llm_text_response
+
+        # Update the response with the parsed JSON
+        summary_response["json_response"] = parsed_json
+        logger.debug(f"Successfully parsed JSON response with keys: {list(parsed_json.keys())}")
+    except json.JSONDecodeError as e:
+        logger.error(f"JSON parsing failed: {e}")
+        # If JSON parsing fails, structure the response as a JSON with the whole text as "answer"
+        logger.warning(f"Using fallback response structure with original text as answer")
+        summary_response["json_response"] = {"answer": llm_text_response}
+
+    return summary_response, summary_time, 0
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
@@ -599,10 +616,13 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
         backend_response_data.pop("terms", None)
         backend_response_data.pop("sql_query", None)
 
+    # Use the JSON response if available, otherwise use the original response
+    formatted_summary_response = summary_response.get("json_response", summary_response) if summary_response else {}
+
     return {
         "backend_response": backend_response,
         "sql_outputs": sql_outputs,
-        "summary_response": summary_response,
+        "summary_response": formatted_summary_response,
         "time_taken": exec_time,
     }
 
@@ -663,7 +683,7 @@ def generate_group_info(groups_info, glossary, logger):
                 # If parsing fails, return the original string
                 logger.error(f"Error processing markdown table: {e}")
                 return response
-                
+
         elif isinstance(response, dict):
             for key, value in response.items():
                 if key == "values" and isinstance(value, list):
@@ -784,9 +804,28 @@ def create_summary_prompt(
     # Add the negative_format instruction only if sorting is not needed
     additional_instructions = f"{negative_format}\n" if not sort_on else ""
 
+    # JSON format instructions
+    json_format_instructions = (
+        f"12. **IMPORTANT: Return your response in JSON format** with the following structure:\n"
+        f"```json\n"
+        f"{{\n"
+        f"  \"answer\": \"<Your detailed answer in markdown format>\",\n"
+        f"  \"calculations\": \"<Any calculations or mathematical analysis in markdown format (optional)>\",\n"
+        f"  \"assumptions\": \"<Any assumptions used in the analysis in markdown format (optional)>\",\n"
+        f"  \"glossary\": \"<Glossary information in markdown format (optional)>\",\n"
+        f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\"\n"
+        f"}}\n"
+        f"```\n"
+        f"   - The `answer` key is mandatory and must contain the main response\n"
+        f"   - Include other keys only if they are relevant to the query\n"
+        f"   - You may add other keys beyond these if needed for better organization\n"
+        f"   - All values must be valid markdown strings (not objects or arrays)\n"
+        f"   - Ensure the JSON is valid and properly formatted\n"
+    )
+
 
     if narrative_summary:
-        
+
         kg_service = KnowledgeGraphService()
         all_terms = kg_service.get_all_terms(list(terms_and_types.keys()) if terms_and_types else [], user_id=user_id)
         prompt_template=None
@@ -862,7 +901,8 @@ def create_summary_prompt(
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
             f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
             f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
-            + additional_instructions
+            + f"{additional_instructions}"
+            + f"{json_format_instructions}"
         )
 
     return prompt
@@ -870,14 +910,15 @@ def create_summary_prompt(
 
 def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
     return (
-        "You are a data transformation assistant. You are given a structured text response that contains a list of items, each with a numeric value (e.g., in dollars).\n\n"
+        "You are a data transformation assistant. You are given a structured JSON response that contains data items, each with numeric values (e.g., in dollars).\n\n"
         "Your ONLY task is to:\n"
-        "- Extract all items that contain numeric values.\n"
-        "- Parse each numeric value into a float, ignoring currency symbols like `$`, suffixes like `M` or `K`, and treating values in parentheses (e.g., `$(500.0)`) as negative.\n"
+        "- Parse the JSON and extract the content from the 'answer' field.\n"
+        "- Extract all items in this content that contain numeric values.\n"
+        "- Parse each numeric value into a float, ignoring currency symbols like `$`, suffixes like `M` or `K`, and treating values in parentheses (e.g., `$(500.0)M`) as negative.\n"
         "- Sort the items by the extracted float value in the direction specified in the hint.\n"
-        "- Replace the original list in the text with a Markdown table containing the sorted items. The table should have appropriate headers and align data for easy readability.\n"
-        "- Do NOT modify any other text in the response.\n\n"
-        "### Response to Sort:\n"
+        "- Replace the original list in the 'answer' field with a Markdown table containing the sorted items. The table should have appropriate headers and align data for easy readability.\n"
+        "- Return the COMPLETE JSON response with the modified 'answer' field. Do NOT modify any other fields in the JSON.\n\n"
+        "### JSON Response to Sort:\n"
         f"{summary_response}\n\n"
         "### Sorting Hint:\n"
         f"{hint_sort}\n\n"
@@ -889,5 +930,5 @@ def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str
         "5. Present the sorted items as a Markdown table with headers, not as a bullet list.\n"
         "6. Do not alter any non-list sections of the text (headings, explanations, glossary, etc.).\n"
         "7. Do not repeat the hint, query, or provide any extra commentary.\n"
-        "8. Return ONLY the sorted response as a table, without any additional information."
+        "8. Return ONLY the sorted JSON response, with the 'answer' field updated to include the sorted table."
     )

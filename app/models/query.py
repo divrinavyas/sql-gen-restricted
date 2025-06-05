@@ -1,4 +1,5 @@
-from typing import List, Any, Optional, Union, Dict
+from typing import Any, Dict, List, Optional, Union
+
 from pydantic import BaseModel, Field
 
 
@@ -9,6 +10,7 @@ class QueryPayload(BaseModel):
     conversation_id: str
     message_id: str
     show_summary: bool = False
+    schema_name: Optional[str] = ""
 
 
 class ErrorResponse(BaseModel):
@@ -42,7 +44,7 @@ class SQLExecData(BaseModel):
 
 
 class SummaryResponse(BaseModel):
-    response: Optional[str] = None
+    response: Optional[dict] = None
 
 
 class SQLQueryResult(BaseModel):
@@ -62,7 +64,7 @@ class SQLOutput(BaseModel):
 class FinalResponse(BaseModel):
     backend_response: QAResponse
     sql_outputs: Optional[list] = Field(default_factory=list)
-    summary_response: Optional[Union[SummaryResponse, dict]] = Field(
+    summary_response: Optional[dict] = Field(
         default_factory=dict
     )
     time_taken: Optional[dict] = Field(default_factory=dict)
