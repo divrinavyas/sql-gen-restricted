@@ -829,25 +829,6 @@ def create_summary_prompt(
         f"   - Do NOT use bullet points for data that should be in tabular format\n"
     )
 
-    # JSON format instructions
-    json_format_instructions = (
-        f"12. **IMPORTANT: Return your response in JSON format** with the following structure:\n"
-        f"```json\n"
-        f"{{\n"
-        f"  \"answer\": \"<Your detailed answer in markdown format>\",\n"
-        f"  \"calculations\": \"<Any calculations or mathematical analysis in markdown format (optional)>\",\n"
-        f"  \"assumptions\": \"<Any assumptions used in the analysis in markdown format (optional)>\",\n"
-        f"  \"glossary\": \"<Glossary information in markdown format (optional)>\",\n"
-        f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\"\n"
-        f"}}\n"
-        f"```\n"
-        f"   - The `answer` key is mandatory and must contain the main response\n"
-        f"   - Include other keys only if they are relevant to the query\n"
-        f"   - You may add other keys beyond these if needed for better organization\n"
-        f"   - All values must be valid markdown strings (not objects or arrays)\n"
-        f"   - Ensure the JSON is valid and properly formatted\n"
-    )
-
 
     if narrative_summary:
 
