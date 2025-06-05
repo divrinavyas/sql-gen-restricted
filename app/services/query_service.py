@@ -9,6 +9,11 @@ from enum import Enum
 import aiohttp
 import pandas as pd
 
+
+from app.services.knowledge_graph_service import KnowledgeGraphService
+from app.utils.convert_df_to_markdown import df_to_markdown
+from app.utils.json_response_formatter import format_json_response, sanitize_and_parse_json_response
+
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
 from app.services.chat_history import ChatHistoryManager
@@ -296,6 +301,7 @@ async def execute_query_logic(
         )
 
         if use_conversation_persistence:
+
             # persist assistant message
             persist_response = await chat_history.persist(
                 role="assistant",
@@ -308,8 +314,9 @@ async def execute_query_logic(
                 },
                 schema_name=payload.schema_name,
             )
-            logger.debug(f"persist_response: {persist_response}")
 
+            logger.debug(f"persist_response: {persist_response}")
+        
         return build_response(
             backend_response, sql_outputs, summary_response, exec_time
         )
@@ -572,40 +579,25 @@ async def generate_summary_response(
     )
     summary_response = await llama.invoke(prompt)
     summary_time = time.time() - start_time
+
     logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
-    llm_text_response = ""
-      # Parse the LLM response as JSON
-    try:
-        llm_text_response = summary_response.get('response', '')
+    llm_text_response = summary_response.get('response', '')
+    
+    # Parse and sanitize the LLM response
+    parsed_json, parse_success = sanitize_and_parse_json_response(llm_text_response, logger)
+    
+    if parse_success:
+        # Format all fields to ensure proper markdown formatting
+        formatted_json = format_json_response(parsed_json, logger)
+        summary_response["json_response"] = formatted_json
+        logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")
+    else:
 
-        # Clean the response to handle potential markdown code blocks
-        if "```json" in llm_text_response or "```" in llm_text_response:
-            cleaned_response = re.sub(r"```(?:json)?\s*|\s*```", "", llm_text_response)
-            cleaned_response = cleaned_response.strip()
-            logger.debug("Cleaned JSON response from markdown code blocks")
-        else:
-            cleaned_response = llm_text_response
-        
-        # Clean control characters that can cause JSON decoding errors
-        cleaned_response = re.sub(r'[\x00-\x1F\x7F]', ' ', cleaned_response)
-        logger.debug("Removed control characters from JSON response")
-        
-        # Parse the cleaned response as JSON
-        parsed_json = json.loads(cleaned_response)
-
-        # Ensure "answer" key is present
-        if "answer" not in parsed_json:
-            logger.warning("LLM response missing required 'answer' key, setting default")
-            parsed_json["answer"] = llm_text_response
-
-        # Update the response with the parsed JSON
-        summary_response["json_response"] = parsed_json
-        logger.debug(f"Successfully parsed JSON response with keys: {list(parsed_json.keys())}")
-    except json.JSONDecodeError as e:
-        logger.error(f"JSON parsing failed: {e}")
-        # If JSON parsing fails, structure the response as a JSON with the whole text as "answer"
+        # If JSON parsing fails, use the fallback response
         logger.warning(f"Using fallback response structure with original text as answer")
-        summary_response["json_response"] = {"answer": llm_text_response}
+        summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
+
+    return summary_response, summary_time, 0
 
     return summary_response, summary_time, 0
 
@@ -802,7 +794,40 @@ def create_summary_prompt(
     sort_on = backend_response.get("data", {}).get("sort_on", False)
 
     # Add the negative_format instruction only if sorting is not needed
-    additional_instructions = f"{negative_format}\n" if not sort_on else ""
+    additional_instructions = f"{negative_format}\n" if not sort_on else ""    # JSON format instructions
+    json_format_instructions = (
+        f"12. **IMPORTANT: Return your response in JSON format** with the following structure:\n"
+        f"```json\n"
+        f"{{\n"
+        f"  \"answer\": \"<Your detailed answer in markdown format>\",\n"
+        f"  \"calculations\": \"<Any calculations or mathematical analysis in markdown format (optional)>\",\n"
+        f"  \"assumptions\": \"<Any assumptions used in the analysis in markdown format (optional)>\",\n"
+        f"  \"glossary\": \"<Glossary information in markdown format (optional)>\",\n"
+        f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\"\n"
+        f"}}\n"
+        f"```\n"
+        f"   - The `answer` key is mandatory and must contain the main response\n"
+        f"   - Include other keys only if they are relevant to the query\n"
+        f"   - You may add other keys beyond these if needed for better organization\n"
+        f"   - All values must be valid markdown strings (not objects or arrays)\n"
+        f"   - Always avoid bullet points and separate texts written as key: value. \n"
+        f"   - Data must be in tabular format if it is tabular data, and not as inline text.\n"
+        f"   - Ensure the JSON is valid and properly formatted\n"
+        f"   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
+        f"     ```\n"
+        f"     | Column1 | Column2 |\n"
+        f"     | --- | --- |\n"
+        f"     | Value1 | Value2 |\n"
+        f"     ```\n"
+        f"   - OR\n"
+        f"   ```\n"
+        f"     | Column1 | Column2 |\\n"
+        f"     | --- | --- |\\n"
+        f"     | Value1 | Value2 |\\n"
+        f"   ```\n"
+        f"     Do NOT format tables as inline text without newlines\n"
+        f"   - Do NOT use bullet points for data that should be in tabular format\n"
+    )
 
     # JSON format instructions
     json_format_instructions = (
