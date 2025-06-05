@@ -113,9 +113,19 @@ class UniversalDataAnalyzer:
         response_dict = self.clean_json_response(response_text)
         return response_dict
 
-    async def analyze_data(self, auth_token: str, input_data:str, dataframes: dict, group_level: bool = False) -> Dict[str, Any]:
+    async def analyze_data(self, auth_token: str, input_data: str, dataframes: dict, group_level: bool = False, sort_on: bool = True) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
+        
+        Args:
+            auth_token (str): Authentication token
+            input_data (str): Input data to analyze
+            dataframes (dict): Dictionary containing the dataframes to analyze
+            group_level (bool, optional): Whether to analyze at group level. Defaults to False.
+            sort_on (bool, optional): If True, sort by numerical values. If False, sort by categories (periods/months/quarters). Defaults to True.
+        
+        Returns:
+            Dict[str, Any]: Analysis results
         """
         # Prepare the prompt for extracting numeric values and generating the suggested expression
         if group_level:
@@ -318,6 +328,28 @@ class UniversalDataAnalyzer:
                                 "error": f"Conversion error: {str(convert_e)}"
                             }]
 
+                    # Sort results based on sort_on parameter
+                    self.logger.debug(f"Sorting results based on sort_on={sort_on}")
+                    # Convert results list to DataFrame for more efficient sorting
+                    results_df = pd.DataFrame(results)
+                    
+                    if sort_on:
+                        # Sort by numerical values in descending order (higher to lower)
+                        self.logger.debug("Sorting by numerical values")
+                        self.logger.debug(f"Results before sorting: {results}")
+                        
+                        # Convert to numeric and sort
+                        results_df['result'] = pd.to_numeric(results_df['result'], errors='coerce')
+                        results_df = results_df.sort_values(by='result', ascending=False)
+                    else:
+                        # Sort by categories (periods/months/quarters)
+                        self.logger.debug("Sorting by categories")
+                        results_df = results_df.sort_values(by='key')
+                    
+                    # Convert back to list of dictionaries
+                    results = results_df.to_dict('records')
+                    self.logger.debug(f"Sorted results: {results}")
+                    
                     calculations["custom_expression"] = results
 
                 else:
