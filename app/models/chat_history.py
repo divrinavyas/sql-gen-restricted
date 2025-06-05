@@ -22,9 +22,6 @@ class MongoDBMessage(BaseModel):
     role: str
     content: Dict
     schema_name: Optional[str]
-    terms: Optional[List[str]]
-    intent: str
-    dashboards: Optional[List[DashboardContent]]
     sentAt: datetime
 
 
