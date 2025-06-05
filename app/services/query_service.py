@@ -657,9 +657,10 @@ def generate_group_info(groups_info, glossary, logger):
                         # Convert to numeric more aggressively for scaling
                         df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
 
-                        # Special handling for month columns (MNTH, Month, etc.)
-                        if col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH'] and pd.api.types.is_numeric_dtype(df[col]):
-                            # Format months as integers without decimals
+                        # Special handling for Quarter/Month columns
+                        if (col.upper() in ['QUARTER', 'QTR', 'Q'] or 
+                            col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH']) and pd.api.types.is_numeric_dtype(df[col]):
+                            # Format quarters/months as integers without decimals
                             df[col] = df[col].astype(int).astype(str)
                         # Apply scaling to other numeric columns
                         elif pd.api.types.is_numeric_dtype(df[col]):
