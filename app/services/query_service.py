@@ -791,8 +791,22 @@ def create_summary_prompt(
     glossary = backend_response.get("data", {}).get("glossary", [])
     intent = backend_response.get("data", {}).get("intent", "")
 
-    # Always include negative format instructions since sorting is handled in universal_data_analyzer
-    additional_instructions = f"{negative_format}\n"    # JSON format instructions
+    # Instructions for handling sorted data and negative numbers
+    additional_instructions = (
+        "   - **For Sorted Data**: When displaying sorted data:\n"
+        "     1. Remove duplicate entries with identical sector/region names\n"
+        "     2. When there are multiple entries for the same sector/region with different values:\n"
+        "        - Keep only the latest/most relevant value\n"
+        "        - If unsure which is latest, use the highest absolute value\n"
+        "     3. Ensure sorting order matches exactly what was requested (ascending/descending)\n"
+        "   - **For Negative Numbers**: Format negative values with parentheses:\n"
+        "     - `-4.3%` should be formatted as `(4.3)%`\n"
+        "     - `$-4.3` should be formatted as `$(4.3)`\n"
+        "     - `-500K` should be formatted as `(500)K`\n"
+        "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
+    )
+
+    # JSON format instructions
     json_format_instructions = (
         "12. **IMPORTANT: Return your response in JSON format** with the following structure:\n"
         "```json\n"
@@ -808,10 +822,10 @@ def create_summary_prompt(
         "   - Include other keys only if they are relevant to the query\n"
         "   - You may add other keys beyond these if needed for better organization\n"
         "   - All values must be valid markdown strings (not objects or arrays)\n"
-        "   - Always avoid bullet points and separate texts written as key: value. \n"
-        "   - Data must be in tabular format if it is tabular data, and not as inline text.\n"
+        "   - Always avoid bullet points and separate texts written as key: value\n"
+        "   - Data must be in tabular format if it is tabular data, and not as inline text\n"
         "   - Ensure the JSON is valid and properly formatted\n"
-        "   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
+        "   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitly mention \\n) between rows:\n"
         "     ```\n"
         "     | Column1 | Column2 |\n"
         "     | --- | --- |\n"
