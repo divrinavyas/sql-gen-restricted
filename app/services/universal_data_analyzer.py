@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 
 from app.services.query_llama import PepXLlama
-from typing import Any, Dict, List
+from app.utils.dataframe_operations import align_dataframes, get_common_non_float_columns
+from typing import Any, Dict, List, Tuple
 
 
 class UniversalDataAnalyzer:
@@ -226,9 +227,7 @@ class UniversalDataAnalyzer:
             llm_math_pepgenx_call_time = time.time() - start_time
 
             # Ensure the response is a string
-            response_text = str(response.get("response", ""))
-
-            # Extract suggested expression from response (now only one field)
+            response_text = str(response.get("response", ""))            # Extract suggested expression from response (now only one field)
             response_dict = self.clean_json_response(response_text)
             suggested_expression = response_dict.get("suggested_expression", "")
 
@@ -236,9 +235,19 @@ class UniversalDataAnalyzer:
             # Note: df1 and df2 should be passed as parameters to this function or available in scope
             df1 = dataframes["df_1"]
             df2 = dataframes["df_2"]
+            
+            # Check if rows in both dataframes need alignment
+            if df1.shape[0] != df2.shape[0] or not df1.index.equals(df2.index):
+                self.logger.debug(f"Row count mismatch: df1={df1.shape[0]}, df2={df2.shape[0]}. Aligning dataframes...")
+                df1, df2, common_non_float_cols = align_dataframes(df1, df2)
+                self.logger.debug(f"After alignment: df1={df1.shape[0]}, df2={df2.shape[0]}")
+            else:
+                self.logger.debug(f"DataFrames already aligned: df1={df1.shape[0]}, df2={df2.shape[0]}")
+                common_non_float_cols = get_common_non_float_columns(df1, df2)
+            
             local_dict = {
-                "df1": df1,  # First DataFrame - needs to be passed to function
-                "df2": df2,  # Second DataFrame - needs to be passed to function
+                "df1": df1,  # First DataFrame - possibly aligned
+                "df2": df2,  # Second DataFrame - possibly aligned
                 "pd": pd,  # pandas library
                 "np": np  # numpy for additional operations
             }
@@ -277,8 +286,17 @@ class UniversalDataAnalyzer:
                             if pd.isna(value) or not np.isfinite(value):
                                 self.logger.warning(f"Non-finite result for {idx}: {value}")
                                 value = float("inf")
+                            # Create key using common non-float columns from df1
+                            key_components = []
+                            for col in common_non_float_cols:
+                                if col in df1.columns and idx in df1.index:
+                                    key_components.append(str(df1.at[idx, col]))
+                            
+                            # Join components with hyphen or use idx as fallback
+                            key = "-".join(key_components) if key_components else str(idx)
+                            
                             results.append({
-                                "key": str(idx),
+                                "key": key,
                                 "result": float(value)
                             })
 

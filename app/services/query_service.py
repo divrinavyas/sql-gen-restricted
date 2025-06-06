@@ -764,8 +764,8 @@ def generate_response_prefix(user_query, framed_query):
         string.punctuation
     ) != framed_query.strip().lower().rstrip(string.punctuation):
         return (
-            f"Explicitly mention the below statement in the response:\n"
-            f"This response is based on the framed query: {framed_query}\n"
+            f"Make a new key in response \"framed_query\". This key is mandatory Its value is "
+            f"\"This response is based on the framed query: {framed_query}\"\n"
         )
     return ""
 
@@ -810,6 +810,7 @@ def create_summary_prompt(
         f"   - Include other keys only if they are relevant to the query\n"
         f"   - You may add other keys beyond these if needed for better organization\n"
         f"   - All values must be valid markdown strings (not objects or arrays)\n"
+        f"   - Strictly do not repeat key names in their values as headings or subheadings\n"
         f"   - Always avoid bullet points and separate texts written as key: value. \n"
         f"   - Data must be in tabular format if it is tabular data, and not as inline text.\n"
         f"   - Ensure the JSON is valid and properly formatted\n"
@@ -882,7 +883,7 @@ def create_summary_prompt(
             )
             + f"{groups_info}"
             f"### Additional Instructions\n"
-            f"1. Generate your response strictly in **Markdown format**.\n"
+            f"1. Generate your response strictly in JSON. The values in the JSON should be in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
             f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
             f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
@@ -898,7 +899,6 @@ def create_summary_prompt(
             f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
             f"5. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
             f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-            f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
             f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
             f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
             f"8. Use **tables** when necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
