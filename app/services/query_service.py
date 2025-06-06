@@ -270,7 +270,7 @@ async def execute_query_logic(
                 {"group_label": group_label, "queries": group_sql_outputs, "calculation_result": group_calculations_results}
             )
 
-        summary_response, summary_time, summary_sort_time = await generate_summary_response(
+        summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,
             backend_response,
@@ -296,7 +296,7 @@ async def execute_query_logic(
                 "total_backend_time": backend_time,
                 "sql_exec_time": sql_time_total,
                 "summary_api_time": total_summary_time,  # Include LLM time from calculations
-                "summary_sort_api_time": summary_sort_time,
+                "summary_sort_api_time": 0,  # No sorting time since sorting is handled in universal_data_analyzer
             }
         )
 
@@ -550,7 +550,7 @@ async def generate_summary_response(
 
 ):
     if not groups_info:
-        return {}, 0, 0
+        return {}, 0
 
     start_time = time.time()
     glossary = backend_response.get("data", {}).get("glossary", [])
@@ -597,9 +597,7 @@ async def generate_summary_response(
         logger.warning(f"Using fallback response structure with original text as answer")
         summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
 
-    return summary_response, summary_time, 0
-
-    return summary_response, summary_time, 0
+    return summary_response, summary_time
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
@@ -659,9 +657,10 @@ def generate_group_info(groups_info, glossary, logger):
                         # Convert to numeric more aggressively for scaling
                         df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
 
-                        # Special handling for month columns (MNTH, Month, etc.)
-                        if col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH'] and pd.api.types.is_numeric_dtype(df[col]):
-                            # Format months as integers without decimals
+                        # Special handling for Quarter/Month columns
+                        if (col.upper() in ['QUARTER', 'QTR', 'Q'] or
+                            col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH']) and pd.api.types.is_numeric_dtype(df[col]):
+                            # Format quarters/months as integers without decimals
                             df[col] = df[col].astype(int).astype(str)
                         # Apply scaling to other numeric columns
                         elif pd.api.types.is_numeric_dtype(df[col]):
@@ -791,10 +790,23 @@ def create_summary_prompt(
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
     glossary = backend_response.get("data", {}).get("glossary", [])
     intent = backend_response.get("data", {}).get("intent", "")
-    sort_on = backend_response.get("data", {}).get("sort_on", False)
 
-    # Add the negative_format instruction only if sorting is not needed
-    additional_instructions = f"{negative_format}\n" if not sort_on else ""    # JSON format instructions
+    # Instructions for handling sorted data and negative numbers
+    additional_instructions = (
+        "   - **For Sorted Data**: When displaying sorted data:\n"
+        "     1. Remove duplicate entries with identical sector/region names\n"
+        "     2. When there are multiple entries for the same sector/region with different values:\n"
+        "        - Keep only the latest/most relevant value\n"
+        "        - If unsure which is latest, use the highest absolute value\n"
+        "     3. Ensure sorting order matches exactly what was requested (ascending/descending)\n"
+        "   - **For Negative Numbers**: Format negative values with parentheses:\n"
+        "     - `-4.3%` should be formatted as `(4.3)%`\n"
+        "     - `$-4.3` should be formatted as `$(4.3)`\n"
+        "     - `-500K` should be formatted as `(500)K`\n"
+        "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
+    )
+
+    # JSON format instructions
     json_format_instructions = (
         f"12. **IMPORTANT: Return your response in JSON format** with the following structure:\n"
         f"```json\n"
@@ -914,27 +926,4 @@ def create_summary_prompt(
     return prompt
 
 
-def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
-    return (
-        "You are a data transformation assistant. You are given a structured JSON response that contains data items, each with numeric values (e.g., in dollars).\n\n"
-        "Your ONLY task is to:\n"
-        "- Parse the JSON and extract the content from the 'answer' field.\n"
-        "- Extract all items in this content that contain numeric values.\n"
-        "- Parse each numeric value into a float, ignoring currency symbols like `$`, suffixes like `M` or `K`, and treating values in parentheses (e.g., `$(500.0)M`) as negative.\n"
-        "- Sort the items by the extracted float value in the direction specified in the hint.\n"
-        "- Replace the original list in the 'answer' field with a Markdown table containing the sorted items. The table should have appropriate headers and align data for easy readability.\n"
-        "- Return the COMPLETE JSON response with the modified 'answer' field. Do NOT modify any other fields in the JSON.\n\n"
-        "### JSON Response to Sort:\n"
-        f"{summary_response}\n\n"
-        "### Sorting Hint:\n"
-        f"{hint_sort}\n\n"
-        "### Rules:\n"
-        "1. Extract the numeric value from each item. Ignore dollar signs, commas, 'M' or 'K' suffixes.\n"
-        "2. Convert parentheses around dollar values (e.g., `$(144.78)M`) into negative numbers.\n"
-        "3. Sort the list numerically using the sort order from the hint.\n"
-        "4. Format negative values using parentheses in the final output (e.g., `$-144.78M` becomes `$(144.78)M`).\n"
-        "5. Present the sorted items as a Markdown table with headers, not as a bullet list.\n"
-        "6. Do not alter any non-list sections of the text (headings, explanations, glossary, etc.).\n"
-        "7. Do not repeat the hint, query, or provide any extra commentary.\n"
-        "8. Return ONLY the sorted JSON response, with the 'answer' field updated to include the sorted table."
-    )
+# Sorting functionality is now handled in universal_data_analyzer.py
