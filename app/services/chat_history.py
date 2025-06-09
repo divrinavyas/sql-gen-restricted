@@ -1,6 +1,8 @@
 from enum import Enum
 from typing import List, Optional, Union
 
+import pandas as pd
+
 from app.models.chat_history import (MongoDBChatHistory, MongoDBMessage,
                                      PersistResponse, RedisMessage)
 from app.utils.mongo_connector import (MongoAdapter, MongoCollections,
@@ -220,3 +222,21 @@ class ChatHistoryManager:
                 f"Error retrieving conversation {self.conversation_id}: {e}"
             )
             return None
+
+    def serialize_group_info(self, groups_info):
+        for group in groups_info:
+            for query in group.get("queries", []):
+                if isinstance(query.get("response"), pd.DataFrame):
+                    query["response"] = query["response"].to_dict(orient="records")
+        return groups_info
+    
+    def deserialize_group_info(self, groups_info):
+        for group in groups_info:
+            for query in group.get("queries", []):
+                response = query.get("response")
+                if isinstance(response, list) and response and isinstance(response[0], dict):
+                    try:
+                        query["response"] = pd.DataFrame(response)
+                    except Exception:
+                        pass  # Fallback: keep as-is if not a valid structure
+        return groups_info

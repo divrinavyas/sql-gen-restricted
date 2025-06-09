@@ -1,26 +1,25 @@
 import asyncio
 import json
-import re
 import string
 import time
 import traceback
+import uuid
 from enum import Enum
 
 import aiohttp
 import pandas as pd
 
-
-from app.services.knowledge_graph_service import KnowledgeGraphService
-from app.utils.convert_df_to_markdown import df_to_markdown
-from app.utils.json_response_formatter import format_json_response, sanitize_and_parse_json_response
-
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
+from app.services.backend_call_evaluator import (BackendCallEvaluator,
+                                                 process_previous_messages)
 from app.services.chat_history import ChatHistoryManager
 from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.convert_df_to_markdown import df_to_markdown
+from app.utils.json_response_formatter import (
+    format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
 
 settings = get_settings()
@@ -200,55 +199,49 @@ async def execute_query_logic(
             logger=logger,
         )
 
-        use_conversation_persistence = True
-        if use_conversation_persistence:
-            conv_history_time = time.time()
-
-            # persist user message
-            persist_response = await chat_history.persist(
-                role="user",
-                message_id=payload.message_id,
-                content={"user_query": payload.query},
-                schema_name=payload.schema_name
+        is_backend_call_needed, rephrased_query, messages = await (
+            BackendCallEvaluator.evaluate(
+                logger=logger,
+                payload=payload,
+                auth_token=auth_token,
+                chat_history_instance=chat_history,
             )
-            conv_history_time = time.time() - conv_history_time
+        )
+        follow_up = False
+
+        if is_backend_call_needed:
+            backend_response, backend_time = await fetch_backend_response(
+                payload, backend_headers, logger
+            )
             logger.debug(
-                f"persist_response finished in {conv_history_time:.2f}s : {persist_response}"
+                f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
             )
-        backend_response, backend_time = await fetch_backend_response(
-            payload, backend_headers, logger
-        )
-        logger.debug(
-            f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
-        )
-        narrative_summary = False
-        # Only get narrative_summary from backend_response if show_summary is True
-        if payload.show_summary:
-            narrative_summary = backend_response.get("data", {}).get(
-                "narrative_summary", ""
-            )
-            logger.debug(f"Narrative summary: {narrative_summary}")
+            narrative_summary = False
+            # Only get narrative_summary from backend_response if show_summary is True
+            if payload.show_summary:
+                narrative_summary = backend_response.get("data", {}).get(
+                    "narrative_summary", ""
+                )
+                logger.debug(f"Narrative summary: {narrative_summary}")
 
-        # Process groups with needs_data_retrieval=True
-        group_results, sql_time_total, llm_time_total = await process_groups(
-            backend_response=backend_response,
-            user_id=user_email,
-            conversation_id=payload.conversation_id,
-            auth_token=auth_token,
-            logger=logger,
-        )
-        if not group_results:
-            exec_time = backend_response.get("data").get("exec_time", {})
-            exec_time.update(
-                {
-                    "total_backend_time": backend_time,
-                    "sql_exec_time": 0,
-                    "summary_api_time": 0,
-                    "summary_sort_api_time": 0,
-                }
+            # Process groups with needs_data_retrieval=True
+            group_results, sql_time_total, llm_time_total = await process_groups(
+                backend_response=backend_response,
+                user_id=user_email,
+                conversation_id=payload.conversation_id,
+                auth_token=auth_token,
+                logger=logger,
             )
-
-            if use_conversation_persistence:
+            if not group_results:
+                exec_time = backend_response.get("data").get("exec_time", {})
+                exec_time.update(
+                    {
+                        "total_backend_time": backend_time,
+                        "sql_exec_time": 0,
+                        "summary_api_time": 0,
+                        "summary_sort_api_time": 0,
+                    }
+                )
                 # persist assistant message
                 await chat_history.persist(
                     role="assistant",
@@ -256,18 +249,32 @@ async def execute_query_logic(
                     content={"backend_response": backend_response.get("data")},
                     schema_name=payload.schema_name
                 )
+                return build_response(backend_response, [], {}, exec_time)
 
-            return build_response(backend_response, [], {}, exec_time)
-
-        # Collect all sql_outputs and calculations_results from the groups
-        sql_outputs = []
-        groups_info = []
-        for group_label, group_sql_outputs, group_calculations_results in group_results:
-            sql_outputs.append(
-                {"group_label": group_label, "queries": group_sql_outputs})
-            # Group sql_outputs under the sub_master query
-            groups_info.append(
-                {"group_label": group_label, "queries": group_sql_outputs, "calculation_result": group_calculations_results}
+            # Collect all sql_outputs and calculations_results from the groups
+            sql_outputs = []
+            groups_info = []
+            for group_label, group_sql_outputs, group_calculations_results in group_results:
+                sql_outputs.append(
+                    {"group_label": group_label, "queries": group_sql_outputs})
+                # Group sql_outputs under the sub_master query
+                groups_info.append(
+                    {"group_label": group_label, "queries": group_sql_outputs, "calculation_result": group_calculations_results}
+                )
+        else:
+            follow_up = True
+            (
+                backend_response,
+                groups_info,
+                narrative_summary,
+                sql_outputs,
+                group_calculations_results,
+            ) = await process_previous_messages(
+                messages=messages,
+                rephrased_query=rephrased_query,
+                auth_token=auth_token,
+                chat_history=chat_history,
+                logger=logger,
             )
 
         summary_response, summary_time = await generate_summary_response(
@@ -279,11 +286,16 @@ async def execute_query_logic(
             user_email,
             narrative_summary,
             sql_outputs,
-            group_calculations_results
+            group_calculations_results,
+            follow_up
         )
         logger.debug("generated summary response")
 
         # Add LLM time to summary time since it's part of the summary generation process
+        sql_time_total = locals().get("sql_time_total", 0)
+        llm_time_total = locals().get("llm_time_total", 0)
+        backend_time = locals().get("backend_time", 0)
+
         total_summary_time = summary_time + llm_time_total
         logger.debug(f"SQL execution time: {sql_time_total:.4f}s")
         logger.debug(f"LLM calculation time: {llm_time_total:.4f}s")
@@ -300,23 +312,37 @@ async def execute_query_logic(
             }
         )
 
-        if use_conversation_persistence:
+        # persist user message
+        persist_response = await chat_history.persist(
+            role="user",
+            message_id=payload.message_id,
+            content={
+                "user_query": payload.query,
+                "rephrased_query": rephrased_query,
+            },
+            schema_name=payload.schema_name,
+        )
 
-            # persist assistant message
-            persist_response = await chat_history.persist(
-                role="assistant",
-                message_id=payload.message_id,
-                content={
-                    "backend_response": backend_response.get("data"),
-                    "summary_response": summary_response.get(
-                        "json_response", summary_response.get("response", "")
-                    ),
-                },
-                schema_name=payload.schema_name,
-            )
+        # persist assistant message
+        persist_response = await chat_history.persist(
+            role="assistant",
+            message_id=backend_response.get("data").get("message_id"),
+            content={
+                "backend_response": backend_response.get("data"),
+                "summary_response": summary_response.get(
+                    "json_response", summary_response.get("response", "")
+                ),
+                "groups_info": chat_history.serialize_group_info(groups_info),
+                "narrative_summary": narrative_summary,
+                "sql_outputs": sql_outputs,
+                "group_calculations_results": group_calculations_results
 
-            logger.debug(f"persist_response: {persist_response}")
-        
+            },
+            schema_name=payload.schema_name,
+        )
+
+        logger.debug(f"persist_response: {persist_response}")
+
         return build_response(
             backend_response, sql_outputs, summary_response, exec_time
         )
@@ -546,7 +572,8 @@ async def generate_summary_response(
     user_id: str,
     narrative_summary: bool = False,
     sql_outputs_section = None,
-    calculation_section= None
+    calculation_section= None,
+    follow_up=False
 
 ):
     if not groups_info:
@@ -567,7 +594,8 @@ async def generate_summary_response(
         narrative_summary,
         user_id,
         sql_outputs_section,
-        calculation_section
+        calculation_section,
+        follow_up
     )
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
@@ -813,7 +841,8 @@ def create_summary_prompt(
     narrative_summary,
     user_id,
     sql_outputs_section = None,
-    calculation_section = None
+    calculation_section = None,
+    follow_up=False
 ):
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
     glossary = backend_response.get("data", {}).get("glossary", [])
@@ -950,6 +979,27 @@ def create_summary_prompt(
             + f"{additional_instructions}"
             + f"{json_format_instructions}"
         )
+    
+    if follow_up:
+        prompt += f"""
+            ---
+
+            **Important Instructions for Summary Service — Follow-up Queries:**
+
+            - This query is a *follow-up* and relies **exclusively** on previously computed tabular outputs provided in the input.
+            - The input contains one or more `### group: X` sections, each with a corresponding `calculation_result` table.
+            - **Use only the explicitly visible data** in these tables to formulate your answer.
+            - **Do not infer, extrapolate, fetch, or assume any data not explicitly present** in the provided tables or sections.
+            - Respect and maintain all group-specific contexts such as region, Business Unit (BU), metric, or other dimensions exactly as they appear.
+            - Unless the query explicitly requests aggregation across groups, **do not aggregate or combine data across group boundaries.**
+            - Present your answer clearly, referencing only the visible data and respecting the original scope and context.
+            - Avoid introducing any external data, terminology, or calculations beyond what is provided.
+            - Ensure precision and alignment with the original query intent, strictly adhering to the provided data constraints.
+            
+            Group Calculation Results:
+            {calculation_section}
+            ---
+            """
 
     return prompt
 
