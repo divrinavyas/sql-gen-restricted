@@ -585,14 +585,42 @@ async def generate_summary_response(
     
     # Parse and sanitize the LLM response
     parsed_json, parse_success = sanitize_and_parse_json_response(llm_text_response, logger)
-    
+
     if parse_success:
         # Format all fields to ensure proper markdown formatting
         formatted_json = format_json_response(parsed_json, logger)
+
+        # Ensure sorting order is maintained in the answer
+        if "answer" in formatted_json:
+            sorted_answer_lines = []
+            time_related_keywords = ["day", "month", "period", "year", "quarter"]
+            is_time_related = any(keyword in formatted_json["answer"].lower() for keyword in time_related_keywords)
+
+            if not is_time_related:
+                for line in formatted_json["answer"].split("\n"):
+                    if "|" in line and "Net Revenue Difference" not in line:
+                        # Extract and sort rows based on numeric values
+                        try:
+                            parts = line.split("|")
+                            region = parts[1].strip()
+                            value = float(parts[2].replace("$", "").replace(",", "").replace("(", "-").replace(")", "").replace("M", ""))
+                            sorted_answer_lines.append((region, value, line))
+                        except ValueError:
+                            sorted_answer_lines.append((None, None, line))
+                    else:
+                        sorted_answer_lines.append((None, None, line))
+
+                # Determine sorting order based on query
+                sort_descending = "higher to lower" in payload.query.lower() or "descending" in payload.query.lower()
+                sorted_answer_lines = sorted(
+                    sorted_answer_lines,
+                    key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
+                )
+                formatted_json["answer"] = "\n".join([line[2] for line in sorted_answer_lines])
+
         summary_response["json_response"] = formatted_json
         logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")
     else:
-
         # If JSON parsing fails, use the fallback response
         logger.warning(f"Using fallback response structure with original text as answer")
         summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
