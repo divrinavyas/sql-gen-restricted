@@ -613,38 +613,108 @@ async def generate_summary_response(
     
     # Parse and sanitize the LLM response
     parsed_json, parse_success = sanitize_and_parse_json_response(llm_text_response, logger)
+    logger.debug(f"sanitized Response: {parsed_json}")
 
     if parse_success:
         # Format all fields to ensure proper markdown formatting
         formatted_json = format_json_response(parsed_json, logger)
+        logger.debug(f"Formatted Response: {formatted_json}")
 
         # Ensure sorting order is maintained in the answer
         if "answer" in formatted_json:
-            sorted_answer_lines = []
             time_related_keywords = ["day", "month", "period", "year", "quarter"]
             is_time_related = any(keyword in formatted_json["answer"].lower() for keyword in time_related_keywords)
 
             if not is_time_related:
-                for line in formatted_json["answer"].split("\n"):
-                    if "|" in line and "Net Revenue Difference" not in line:
-                        # Extract and sort rows based on numeric values
-                        try:
-                            parts = line.split("|")
-                            region = parts[1].strip()
-                            value = float(parts[2].replace("$", "").replace(",", "").replace("(", "-").replace(")", "").replace("M", ""))
-                            sorted_answer_lines.append((region, value, line))
-                        except ValueError:
-                            sorted_answer_lines.append((None, None, line))
-                    else:
-                        sorted_answer_lines.append((None, None, line))
+                lines = formatted_json["answer"].split("\n")
+                tables = []
+                current_table = []
+                non_table_lines = []
+                in_table = False
+                is_header = False
+                is_separator = False
 
-                # Determine sorting order based on query
+                # First pass: identify tables, headers, and data rows
+                for i, line in enumerate(lines):
+                    if line.strip().startswith("|") and line.strip().endswith("|"):
+                        # Possible table row
+                        if not in_table:
+                            in_table = True
+                            current_table = []
+
+                        # Check if it's a table separator (| --- | --- |)
+                        if "---" in line and in_table and len(current_table) == 1:
+                            is_separator = True
+                            current_table.append((None, None, line, "separator"))
+                        elif len(current_table) == 0 or is_separator:
+                            # This is a header or the first row after separator
+                            is_header = True
+                            current_table.append((None, None, line, "header"))
+                            is_separator = False
+                        else:
+                            # This is a data row
+                            try:
+                                parts = line.split("|")
+                                if len(parts) >= 3:
+                                    region = parts[1].strip()
+                                    value_text = parts[2].strip()
+                                    # Extract numeric value
+                                    value_str = value_text.replace("$", "").replace(",", "").replace("(", "-").replace(
+                                        ")", "").replace("M", "")
+                                    try:
+                                        value = float(value_str)
+                                        current_table.append((region, value, line, "data"))
+                                    except ValueError:
+                                        current_table.append((region, None, line, "data"))
+                                else:
+                                    current_table.append((None, None, line, "data"))
+                            except Exception:
+                                current_table.append((None, None, line, "data"))
+                    else:
+                        # Not a table row
+                        if in_table:
+                            # End of table
+                            if current_table:
+                                tables.append(current_table)
+                            in_table = False
+                            is_header = False
+                        non_table_lines.append(line)
+
+                # Add any remaining table
+                if in_table and current_table:
+                    tables.append(current_table)
+
+                # Second pass: handle sorting for each table separately
                 sort_descending = "higher to lower" in payload.query.lower() or "descending" in payload.query.lower()
-                sorted_answer_lines = sorted(
-                    sorted_answer_lines,
-                    key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
-                )
-                formatted_json["answer"] = "\n".join([line[2] for line in sorted_answer_lines])
+                processed_lines = []
+
+                # Add non-table lines at the beginning
+                processed_lines.extend(non_table_lines)
+
+                # Process each table
+                for table in tables:
+                    # Separate headers (including separators) and data rows
+                    headers = []
+                    data_rows = []
+
+                    for row in table:
+                        if row[3] in ["header", "separator"]:
+                            headers.append(row[2])
+                        else:
+                            data_rows.append(row)
+
+                    # Sort data rows
+                    sorted_data = sorted(
+                        data_rows,
+                        key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
+                    )
+
+                    # Combine headers and sorted data
+                    processed_lines.extend(headers)
+                    processed_lines.extend([row[2] for row in sorted_data])
+
+                # Update the formatted JSON answer
+                formatted_json["answer"] = "\n".join(processed_lines)
 
         summary_response["json_response"] = formatted_json
         logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")

@@ -245,6 +245,15 @@ class UniversalDataAnalyzer:
             # Note: df1 and df2 should be passed as parameters to this function or available in scope
             df1 = dataframes["df_1"]
             df2 = dataframes["df_2"]
+
+            # Sort columns alphabetically using sort_index
+            df1 = df1.sort_index(axis=1)
+            df2 = df2.sort_index(axis=1)
+
+            #TODO: remove this hardcoding once the issue is fixed
+            df1.rename(columns={'Region': 'RGN'}, inplace=True)
+            df2.rename(columns={'Region': 'RGN'}, inplace=True)
+
             
             # Check if rows in both dataframes need alignment
             if df1.shape[0] != df2.shape[0] or not df1.index.equals(df2.index):
@@ -345,6 +354,8 @@ class UniversalDataAnalyzer:
                                 "result": None,
                                 "error": f"Conversion error: {str(convert_e)}"
                             }]
+
+                    self.logger.debug(f"Calculation Results with the keys: {results}")
 
                     # Sort results based on sort_on parameter
                     self.logger.debug(f"Sorting results based on sort_on={sort_on}")

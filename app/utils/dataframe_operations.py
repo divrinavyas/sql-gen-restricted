@@ -16,7 +16,12 @@ def get_common_non_float_columns(df1: pd.DataFrame, df2: pd.DataFrame) -> List[s
     df1_non_float_cols = [col for col in df1.columns if df1[col].dtype != 'float64' and df1[col].dtype != 'float32']
     df2_non_float_cols = [col for col in df2.columns if df2[col].dtype != 'float64' and df2[col].dtype != 'float32']
 
-    return list(set(df1_non_float_cols).intersection(set(df2_non_float_cols)))
+    common_non_float_cols = list(set(df1_non_float_cols).intersection(set(df2_non_float_cols)))
+
+    if len(common_non_float_cols) == 0:
+        common_non_float_cols = df1_non_float_cols
+
+    return common_non_float_cols
 
 
 def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
@@ -48,7 +53,8 @@ def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame
         return df1, df2, []
     
     if not common_non_float_cols:
-        return df1, df2, []  # No common columns for alignment
+        common_non_float_cols = df1_non_float_cols
+        return df1, df2, common_non_float_cols
     
     # Create copies to avoid modifying originals
     df1_aligned = df1.copy()

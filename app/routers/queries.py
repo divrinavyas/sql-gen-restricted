@@ -75,6 +75,8 @@ async def execute_query(
         # Log execution time
         logger.info(f"Query execution completed in {total_time:.2f} seconds")
 
+        logger.debug(f"Final Response: {response}")
+
         # Create a new FinalResponse object with the time_taken field updated
         if isinstance(response, dict):
             # If response is already a dict, update it directly
