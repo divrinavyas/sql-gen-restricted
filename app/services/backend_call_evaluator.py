@@ -346,7 +346,6 @@ async def process_calculations_for_follow_up(auth_token, data, logger, dataframe
 
         calc_start = time.time()
         result = eval(expression, {"__builtins__": {}}, local_dict)
-        logger.debug("Result after eval of dataframe " + result.to_string())
         eval_duration = time.time() - calc_start
 
         # Normalize output results
