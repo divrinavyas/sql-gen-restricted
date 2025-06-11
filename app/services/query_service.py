@@ -692,39 +692,40 @@ async def generate_summary_response(
                 elif current_section:
                     sections.append({"type": "text", "content": current_section})
                 
-                # Second pass: process each section (preserving order)
-                sort_descending = "higher to lower" in payload.query.lower() or "descending" in payload.query.lower()
-                processed_lines = []
+                if not follow_up:
+                    # Second pass: process each section (preserving order)
+                    sort_descending = "higher to lower" in payload.query.lower() or "descending" in payload.query.lower()
+                    processed_lines = []
+                    
+                    # Process each section in order
+                    for section in sections:
+                        if section["type"] == "text":
+                            # Add text sections directly
+                            processed_lines.extend(section["content"])
+                        else:
+                            # Process table sections with sorting
+                            table = section["content"]
+                            headers = []
+                            data_rows = []
+                            
+                            for row in table:
+                                if row[3] in ["header", "separator"]:
+                                    headers.append(row[2])
+                                else:
+                                    data_rows.append(row)
+                            
+                            # Sort data rows
+                            sorted_data = sorted(
+                                data_rows,
+                                key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
+                            )
+                            
+                            # Combine headers and sorted data
+                            processed_lines.extend(headers)
+                            processed_lines.extend([row[2] for row in sorted_data])
                 
-                # Process each section in order
-                for section in sections:
-                    if section["type"] == "text":
-                        # Add text sections directly
-                        processed_lines.extend(section["content"])
-                    else:
-                        # Process table sections with sorting
-                        table = section["content"]
-                        headers = []
-                        data_rows = []
-                        
-                        for row in table:
-                            if row[3] in ["header", "separator"]:
-                                headers.append(row[2])
-                            else:
-                                data_rows.append(row)
-                        
-                        # Sort data rows
-                        sorted_data = sorted(
-                            data_rows,
-                            key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
-                        )
-                        
-                        # Combine headers and sorted data
-                        processed_lines.extend(headers)
-                        processed_lines.extend([row[2] for row in sorted_data])
-                
-                # Update the formatted JSON answer
-                formatted_json["answer"] = "\n".join(processed_lines)
+                    # Update the formatted JSON answer
+                    formatted_json["answer"] = "\n".join(processed_lines)
 
         summary_response["json_response"] = formatted_json
         logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")

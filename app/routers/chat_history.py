@@ -19,7 +19,7 @@ router = APIRouter()
     responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}},
 )
 async def get_conversations(
-    n_conversations: int = Query(default=20, ge=1, description="Number of recent conversations to return"),
+    n_conversations: int = Query(default=30, ge=1, description="Number of recent conversations to return"),
     bearer_token: str = Depends(get_bearer_token),
     userid: str = Depends(get_user_email),
 ):

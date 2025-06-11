@@ -1,4 +1,5 @@
 import json
+import numbers
 import re
 import time
 import uuid
@@ -345,6 +346,7 @@ async def process_calculations_for_follow_up(auth_token, data, logger, dataframe
 
         calc_start = time.time()
         result = eval(expression, {"__builtins__": {}}, local_dict)
+        logger.debug("Result after eval of dataframe " + result.to_string())
         eval_duration = time.time() - calc_start
 
         # Normalize output results
@@ -354,17 +356,23 @@ async def process_calculations_for_follow_up(auth_token, data, logger, dataframe
             normalized_result = [
                 {
                     "key": str(k),
-                    "result": float(v) if pd.notna(v) and np.isfinite(v) else None,
+                    "result": safe_float(v),
                 }
                 for k, v in result.items()
             ]
         elif isinstance(result, pd.DataFrame):
             rows = []
-            for i, row in result.iterrows():
+            for _, row in result.iterrows():
+                row_dict = {}
                 for col in result.columns:
                     val = row[col]
-                    val_out = float(val) if pd.notna(val) and np.isfinite(val) else None
-                    rows.append({"key": f"{i}_{col}", "result": val_out})
+                    # Use safe_float for any numeric value, otherwise keep original (e.g. strings)
+                    if isinstance(val, (int, float, np.number)):
+                        val_out = safe_float(val)
+                    else:
+                        val_out = val
+                    row_dict[col] = val_out
+                rows.append(row_dict)
             normalized_result = rows
         else:
             normalized_result = [{"key": "result", "result": str(result)}]
@@ -395,3 +403,11 @@ async def process_calculations_for_follow_up(auth_token, data, logger, dataframe
             "expression_evaluation_time_seconds": None,
             "raw_llm_response": f"Exception: {e}",
         }, f"Exception: {e}"
+
+
+def safe_float(val):
+    if pd.isna(val):
+        return None
+    if isinstance(val, numbers.Number):
+        return float(val) if np.isfinite(val) else None
+    return None
