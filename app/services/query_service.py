@@ -3,19 +3,23 @@ import json
 import string
 import time
 import traceback
+import uuid
 from enum import Enum
 
 import aiohttp
 import pandas as pd
 
-from app.services.knowledge_graph_service import KnowledgeGraphService
-from app.utils.convert_df_to_markdown import df_to_markdown
-
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
+from app.services.backend_call_evaluator import (BackendCallEvaluator,
+                                                 process_previous_messages)
 from app.services.chat_history import ChatHistoryManager
+from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
+from app.utils.convert_df_to_markdown import df_to_markdown
+from app.utils.json_response_formatter import (
+    format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
 
 settings = get_settings()
@@ -195,81 +199,85 @@ async def execute_query_logic(
             logger=logger,
         )
 
-        use_conversation_persistence = True
-        if use_conversation_persistence:
-            conv_history_time = time.time()
-
-            # persist user message
-            persist_response = await chat_history.persist(
-                role="user",
-                message_id=payload.message_id,
-                content=payload.query,
-                terms=[],
-                intent="",
-                dashboards=[],
+        is_backend_call_needed, rephrased_query, messages = await (
+            BackendCallEvaluator.evaluate(
+                logger=logger,
+                payload=payload,
+                auth_token=auth_token,
+                chat_history_instance=chat_history,
             )
-            conv_history_time = time.time() - conv_history_time
+        )
+        follow_up = False
+
+        if is_backend_call_needed:
+            backend_response, backend_time = await fetch_backend_response(
+                payload, backend_headers, logger
+            )
             logger.debug(
-                f"persist_response finished in {conv_history_time:.2f}s : {persist_response}"
+                f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
             )
-        backend_response, backend_time = await fetch_backend_response(
-            payload, backend_headers, logger
-        )
-        logger.debug(
-            f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
-        )
-        narrative_summary = False
-        # Only get narrative_summary from backend_response if show_summary is True
-        if payload.show_summary:
-            narrative_summary = backend_response.get("data", {}).get(
-                "narrative_summary", ""
-            )
-            logger.debug(f"Narrative summary: {narrative_summary}")
+            narrative_summary = False
+            # Only get narrative_summary from backend_response if show_summary is True
+            if payload.show_summary:
+                narrative_summary = backend_response.get("data", {}).get(
+                    "narrative_summary", ""
+                )
+                logger.debug(f"Narrative summary: {narrative_summary}")
 
-        # Process groups with needs_data_retrieval=True
-        group_results, sql_time_total, llm_time_total = await process_groups(
-            backend_response=backend_response,
-            user_id=user_email,
-            conversation_id=payload.conversation_id,
-            auth_token=auth_token,
-            logger=logger,
-        )
-        if not group_results:
-            exec_time = backend_response.get("data").get("exec_time", {})
-            exec_time.update(
-                {
-                    "total_backend_time": backend_time,
-                    "sql_exec_time": 0,
-                    "summary_api_time": 0,
-                    "summary_sort_api_time": 0,
-                }
+            # Process groups with needs_data_retrieval=True
+            group_results, sql_time_total, llm_time_total = await process_groups(
+                backend_response=backend_response,
+                user_id=user_email,
+                conversation_id=payload.conversation_id,
+                auth_token=auth_token,
+                logger=logger,
             )
-
-            if use_conversation_persistence:
+            if not group_results:
+                exec_time = backend_response.get("data").get("exec_time", {})
+                exec_time.update(
+                    {
+                        "total_backend_time": backend_time,
+                        "sql_exec_time": 0,
+                        "summary_api_time": 0,
+                        "summary_sort_api_time": 0,
+                    }
+                )
                 # persist assistant message
                 await chat_history.persist(
                     role="assistant",
                     message_id=payload.message_id,
-                    content=backend_response.get("data").get("answer"),
-                    terms=backend_response.get("data").get("terms"),
-                    intent=backend_response.get("data").get("intent"),
-                    dashboards=backend_response.get("data").get("dashboards"),
+                    content={"backend_response": backend_response.get("data")},
+                    schema_name=payload.schema_name
                 )
+                return build_response(backend_response, [], {}, exec_time)
 
-            return build_response(backend_response, [], {}, exec_time)
-
-        # Collect all sql_outputs and calculations_results from the groups
-        sql_outputs = []
-        groups_info = []
-        for group_label, group_sql_outputs, group_calculations_results in group_results:
-            sql_outputs.append(
-                {"group_label": group_label, "queries": group_sql_outputs})
-            # Group sql_outputs under the sub_master query
-            groups_info.append(
-                {"group_label": group_label, "queries": group_sql_outputs, "calculation_result": group_calculations_results}
+            # Collect all sql_outputs and calculations_results from the groups
+            sql_outputs = []
+            groups_info = []
+            for group_label, group_sql_outputs, group_calculations_results in group_results:
+                sql_outputs.append(
+                    {"group_label": group_label, "queries": group_sql_outputs})
+                # Group sql_outputs under the sub_master query
+                groups_info.append(
+                    {"group_label": group_label, "queries": group_sql_outputs, "calculation_result": group_calculations_results}
+                )
+        else:
+            follow_up = True
+            (
+                backend_response,
+                groups_info,
+                narrative_summary,
+                sql_outputs,
+                group_calculations_results,
+            ) = await process_previous_messages(
+                messages=messages,
+                rephrased_query=rephrased_query,
+                auth_token=auth_token,
+                chat_history=chat_history,
+                logger=logger,
             )
 
-        summary_response, summary_time, summary_sort_time = await generate_summary_response(
+        summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,
             backend_response,
@@ -278,11 +286,16 @@ async def execute_query_logic(
             user_email,
             narrative_summary,
             sql_outputs,
-            group_calculations_results
+            group_calculations_results,
+            follow_up
         )
         logger.debug("generated summary response")
 
         # Add LLM time to summary time since it's part of the summary generation process
+        sql_time_total = locals().get("sql_time_total", 0)
+        llm_time_total = locals().get("llm_time_total", 0)
+        backend_time = locals().get("backend_time", 0)
+
         total_summary_time = summary_time + llm_time_total
         logger.debug(f"SQL execution time: {sql_time_total:.4f}s")
         logger.debug(f"LLM calculation time: {llm_time_total:.4f}s")
@@ -295,25 +308,40 @@ async def execute_query_logic(
                 "total_backend_time": backend_time,
                 "sql_exec_time": sql_time_total,
                 "summary_api_time": total_summary_time,  # Include LLM time from calculations
-                "summary_sort_api_time": summary_sort_time,
+                "summary_sort_api_time": 0,  # No sorting time since sorting is handled in universal_data_analyzer
             }
         )
 
-        if use_conversation_persistence:
-            ai_response = {
-                "backend_answer": backend_response.get("data").get("answer"),
-                "summary_response": summary_response.get("response"),
-            }
-            # persist assistant message
-            persist_response = await chat_history.persist(
-                role="assistant",
-                message_id=payload.message_id,
-                content=ai_response,
-                terms=backend_response.get("data").get("terms"),
-                intent=backend_response.get("data").get("intent"),
-                dashboards=backend_response.get("data").get("dashboards"),
-            )
-            logger.debug(f"persist_response: {persist_response}")
+        # persist user message
+        persist_response = await chat_history.persist(
+            role="user",
+            message_id=payload.message_id,
+            content={
+                "user_query": payload.query,
+                "rephrased_query": rephrased_query,
+            },
+            schema_name=payload.schema_name,
+        )
+
+        # persist assistant message
+        persist_response = await chat_history.persist(
+            role="assistant",
+            message_id=backend_response.get("data").get("message_id"),
+            content={
+                "backend_response": backend_response.get("data"),
+                "summary_response": summary_response.get(
+                    "json_response", summary_response.get("response", "")
+                ),
+                "groups_info": chat_history.serialize_group_info(groups_info),
+                "narrative_summary": narrative_summary,
+                "sql_outputs": sql_outputs,
+                "group_calculations_results": group_calculations_results
+
+            },
+            schema_name=payload.schema_name,
+        )
+
+        logger.debug(f"persist_response: {persist_response}")
 
         return build_response(
             backend_response, sql_outputs, summary_response, exec_time
@@ -544,11 +572,12 @@ async def generate_summary_response(
     user_id: str,
     narrative_summary: bool = False,
     sql_outputs_section = None,
-    calculation_section= None
+    calculation_section= None,
+    follow_up=False
 
 ):
     if not groups_info:
-        return {}, 0, 0
+        return {}, 0
 
     start_time = time.time()
     glossary = backend_response.get("data", {}).get("glossary", [])
@@ -565,7 +594,8 @@ async def generate_summary_response(
         narrative_summary,
         user_id,
         sql_outputs_section,
-        calculation_section
+        calculation_section,
+        follow_up
     )
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
@@ -576,21 +606,135 @@ async def generate_summary_response(
         logger=logger,
     )
     summary_response = await llama.invoke(prompt)
-    logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
     summary_time = time.time() - start_time
 
-    if backend_response.get("data", {}).get("sort_on", False):
-        start_time = time.time()
-        sort_prompt = create_summary_sort_prompt(
-            payload.query,
-            summary_response.get("response", ""),
-            str(backend_response["data"].get("sort_on")),
-        )
-        summary_sorted_response = await llama.invoke(sort_prompt)
-        summary_sort_time = time.time() - start_time
-        return summary_sorted_response, summary_time, summary_sort_time
+    logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
+    llm_text_response = summary_response.get('response', '')
+    
+    # Parse and sanitize the LLM response
+    parsed_json, parse_success = sanitize_and_parse_json_response(llm_text_response, logger)
+    logger.debug(f"sanitized Response: {parsed_json}")
+
+    if parse_success:
+        # Format all fields to ensure proper markdown formatting
+        formatted_json = format_json_response(parsed_json, logger)
+        logger.debug(f"Formatted Response: {formatted_json}")
+
+        # Ensure sorting order is maintained in the answer
+        if "answer" in formatted_json:
+            time_related_keywords = ["day", "month", "period", "year", "quarter"]
+            is_time_related = any(keyword in formatted_json["answer"].lower() for keyword in time_related_keywords)
+
+            if not is_time_related:
+                lines = formatted_json["answer"].split("\n")
+                sections = []  # Will hold sections of text + tables
+                current_section = []  # Current section accumulator
+                current_table = []  # Current table accumulator
+                in_table = False
+                is_header = False
+                is_separator = False
+                table_context = ""  # Store text leading to a table for context
+                
+                # First pass: split content into sections of text and tables, preserving context
+                for i, line in enumerate(lines):
+                    if line.strip().startswith("|") and line.strip().endswith("|"):
+                        # Possible table row
+                        if not in_table:
+                            in_table = True
+                            # Store text context that comes before this table
+                            if current_section:
+                                table_context = "\n".join(current_section)
+                                sections.append({"type": "text", "content": current_section})
+                                current_section = []
+                            current_table = []
+                        
+                        # Check if it's a table separator (| --- | --- |)
+                        if "---" in line and in_table and len(current_table) == 1:
+                            is_separator = True
+                            current_table.append((None, None, line, "separator"))
+                        elif len(current_table) == 0 or is_separator:
+                            # This is a header or the first row after separator
+                            is_header = True
+                            current_table.append((None, None, line, "header"))
+                            is_separator = False
+                        else:
+                            # This is a data row
+                            try:
+                                parts = line.split("|")
+                                if len(parts) >= 3:
+                                    region = parts[1].strip()
+                                    value_text = parts[2].strip()
+                                    # Extract numeric value
+                                    value_str = value_text.replace("$", "").replace(",", "").replace("(", "-").replace(")", "").replace("M", "")
+                                    try:
+                                        value = float(value_str)
+                                        current_table.append((region, value, line, "data"))
+                                    except ValueError:
+                                        current_table.append((region, None, line, "data"))
+                                else:
+                                    current_table.append((None, None, line, "data"))
+                            except Exception:
+                                current_table.append((None, None, line, "data"))
+                    else:
+                        # Not a table row
+                        if in_table:
+                            # End of table - add it to sections with its context
+                            if current_table:
+                                sections.append({"type": "table", "content": current_table, "context": table_context})
+                                table_context = ""
+                            in_table = False
+                            is_header = False
+                        current_section.append(line)
+                
+                # Add any remaining content
+                if in_table and current_table:
+                    sections.append({"type": "table", "content": current_table, "context": table_context})
+                elif current_section:
+                    sections.append({"type": "text", "content": current_section})
+                
+                if not follow_up:
+                    # Second pass: process each section (preserving order)
+                    sort_descending = "higher to lower" in payload.query.lower() or "descending" in payload.query.lower()
+                    processed_lines = []
+                    
+                    # Process each section in order
+                    for section in sections:
+                        if section["type"] == "text":
+                            # Add text sections directly
+                            processed_lines.extend(section["content"])
+                        else:
+                            # Process table sections with sorting
+                            table = section["content"]
+                            headers = []
+                            data_rows = []
+                            
+                            for row in table:
+                                if row[3] in ["header", "separator"]:
+                                    headers.append(row[2])
+                                else:
+                                    data_rows.append(row)
+                            
+                            # Sort data rows
+                            sorted_data = sorted(
+                                data_rows,
+                                key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
+                            )
+                            
+                            # Combine headers and sorted data
+                            processed_lines.extend(headers)
+                            processed_lines.extend([row[2] for row in sorted_data])
+                
+                    # Update the formatted JSON answer
+                    formatted_json["answer"] = "\n".join(processed_lines)
+
+        summary_response["json_response"] = formatted_json
+        logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")
     else:
-        return summary_response, summary_time, 0
+        # If JSON parsing fails, use the fallback response
+        logger.warning(f"Using fallback response structure with original text as answer")
+        summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
+
+    return summary_response, summary_time
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
@@ -599,10 +743,13 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
         backend_response_data.pop("terms", None)
         backend_response_data.pop("sql_query", None)
 
+    # Use the JSON response if available, otherwise use the original response
+    formatted_summary_response = summary_response.get("json_response", summary_response) if summary_response else {}
+
     return {
         "backend_response": backend_response,
         "sql_outputs": sql_outputs,
-        "summary_response": summary_response,
+        "summary_response": formatted_summary_response,
         "time_taken": exec_time,
     }
 
@@ -647,9 +794,10 @@ def generate_group_info(groups_info, glossary, logger):
                         # Convert to numeric more aggressively for scaling
                         df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
 
-                        # Special handling for month columns (MNTH, Month, etc.)
-                        if col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH'] and pd.api.types.is_numeric_dtype(df[col]):
-                            # Format months as integers without decimals
+                        # Special handling for Quarter/Month columns
+                        if (col.upper() in ['QUARTER', 'QTR', 'Q'] or
+                            col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH']) and pd.api.types.is_numeric_dtype(df[col]):
+                            # Format quarters/months as integers without decimals
                             df[col] = df[col].astype(int).astype(str)
                         # Apply scaling to other numeric columns
                         elif pd.api.types.is_numeric_dtype(df[col]):
@@ -663,7 +811,7 @@ def generate_group_info(groups_info, glossary, logger):
                 # If parsing fails, return the original string
                 logger.error(f"Error processing markdown table: {e}")
                 return response
-                
+
         elif isinstance(response, dict):
             for key, value in response.items():
                 if key == "values" and isinstance(value, list):
@@ -752,8 +900,8 @@ def generate_response_prefix(user_query, framed_query):
         string.punctuation
     ) != framed_query.strip().lower().rstrip(string.punctuation):
         return (
-            f"Explicitly mention the below statement in the response:\n"
-            f"This response is based on the framed query: {framed_query}\n"
+            f"Make a new key in response \"framed_query\". This key is mandatory Its value is "
+            f"\"This response is based on the framed query: {framed_query}\"\n"
         )
     return ""
 
@@ -774,26 +922,74 @@ def create_summary_prompt(
     narrative_summary,
     user_id,
     sql_outputs_section = None,
-    calculation_section = None
+    calculation_section = None,
+    follow_up=False
 ):
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
     glossary = backend_response.get("data", {}).get("glossary", [])
     intent = backend_response.get("data", {}).get("intent", "")
-    sort_on = backend_response.get("data", {}).get("sort_on", False)
 
-    # Add the negative_format instruction only if sorting is not needed
-    additional_instructions = f"{negative_format}\n" if not sort_on else ""
+    # Instructions for handling sorted data and negative numbers
+    additional_instructions = (
+        "   - **For Sorted Data**: When displaying sorted data:\n"
+        "     1. Remove duplicate entries with identical sector/region names\n"
+        "     2. When there are multiple entries for the same sector/region with different values:\n"
+        "        - Keep only the latest/most relevant value\n"
+        "        - If unsure which is latest, use the highest absolute value\n"
+        "     3. Ensure sorting order matches exactly what was requested (ascending/descending)\n"
+        "   - **For Negative Numbers**: Format negative values with parentheses:\n"
+        "     - `-4.3%` should be formatted as `(4.3)%`\n"
+        "     - `$-4.3` should be formatted as `$(4.3)`\n"
+        "     - `-500K` should be formatted as `(500)K`\n"
+        "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
+    )
+
+    # JSON format instructions
+    json_format_instructions = (
+        f"12. **IMPORTANT: Return your response in JSON format** with the following structure:\n"
+        f"```json\n"
+        f"{{\n"
+        f"  \"answer\": \"<Your detailed answer in markdown format>\",\n"
+        f"  \"calculations\": \"<Any calculations or mathematical analysis in markdown format (optional)>\",\n"
+        f"  \"assumptions\": \"<Any assumptions used in the analysis in markdown format (optional)>\",\n"
+        f"  \"glossary\": \"<Glossary information in markdown format (optional)>\",\n"
+        f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\"\n"
+        f"}}\n"
+        f"```\n"
+        f"   - The `answer` key is mandatory and must contain the main response\n"
+        f"   - Include other keys only if they are relevant to the query\n"
+        f"   - You may add other keys beyond these if needed for better organization\n"
+        f"   - All values must be valid markdown strings (not objects or arrays)\n"
+        f"   - Strictly do not repeat key names in their values as headings or subheadings\n"
+        f"   - Always avoid bullet points and separate texts written as key: value. \n"
+        f"   - Data must be in tabular format if it is tabular data, and not as inline text.\n"
+        f"   - Ensure the JSON is valid and properly formatted\n"
+        f"   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
+        f"     ```\n"
+        f"     | Column1 | Column2 |\n"
+        f"     | --- | --- |\n"
+        f"     | Value1 | Value2 |\n"
+        f"     ```\n"
+        f"   - OR\n"
+        f"   ```\n"
+        f"     | Column1 | Column2 |\\n"
+        f"     | --- | --- |\\n"
+        f"     | Value1 | Value2 |\\n"
+        f"   ```\n"
+        f"     Do NOT format tables as inline text without newlines\n"
+        f"   - Do NOT use bullet points for data that should be in tabular format\n"
+    )
 
 
     if narrative_summary:
-        
+
         kg_service = KnowledgeGraphService()
         all_terms = kg_service.get_all_terms(list(terms_and_types.keys()) if terms_and_types else [], user_id=user_id)
         prompt_template=None
         for term in all_terms:
             if "ComplexMetric" in term["business_type"]:
                 term = kg_service.get_term(term["_id"], user_id=user_id)
-                prompt_template = term["summary"]["prompt"]
+                prompt_template = term["summary"]
                 break
         # If a prompt_template was found from KG, format it using the variables from lines 740-746
         if prompt_template:
@@ -837,7 +1033,7 @@ def create_summary_prompt(
             )
             + f"{groups_info}"
             f"### Additional Instructions\n"
-            f"1. Generate your response strictly in **Markdown format**.\n"
+            f"1. Generate your response strictly in JSON. The values in the JSON should be in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
             f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
             f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
@@ -853,7 +1049,6 @@ def create_summary_prompt(
             f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
             f"5. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
             f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-            f"   - **Important**: Use the heading **'Glossary'** (not 'Glossary Used') when including the glossary in the response.\n"
             f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
             f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
             f"8. Use **tables** when necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
@@ -862,32 +1057,32 @@ def create_summary_prompt(
             f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
             f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
             f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
-            + additional_instructions
+            + f"{additional_instructions}"
+            + f"{json_format_instructions}"
         )
+    
+    if follow_up:
+        prompt += f"""
+            ---
+
+            **Important Instructions for Summary Service — Follow-up Queries:**
+
+            - This query is a *follow-up* and relies **exclusively** on previously computed tabular outputs provided in the input.
+            - The input contains one or more `### group: X` sections, each with a corresponding `calculation_result` table.
+            - **Use only the explicitly visible data** in these tables to formulate your answer.
+            - **Do not infer, extrapolate, fetch, or assume any data not explicitly present** in the provided tables or sections.
+            - Respect and maintain all group-specific contexts such as region, Business Unit (BU), metric, or other dimensions exactly as they appear.
+            - Unless the query explicitly requests aggregation across groups, **do not aggregate or combine data across group boundaries.**
+            - Present your answer clearly, referencing only the visible data and respecting the original scope and context.
+            - Avoid introducing any external data, terminology, or calculations beyond what is provided.
+            - Ensure precision and alignment with the original query intent, strictly adhering to the provided data constraints.
+            
+            Group Calculation Results:
+            {calculation_section}
+            ---
+            """
 
     return prompt
 
 
-def create_summary_sort_prompt(query: str, summary_response: str, hint_sort: str) -> str:
-    return (
-        "You are a data transformation assistant. You are given a structured text response that contains a list of items, each with a numeric value (e.g., in dollars).\n\n"
-        "Your ONLY task is to:\n"
-        "- Extract all items that contain numeric values.\n"
-        "- Parse each numeric value into a float, ignoring currency symbols like `$`, suffixes like `M` or `K`, and treating values in parentheses (e.g., `$(500.0)`) as negative.\n"
-        "- Sort the items by the extracted float value in the direction specified in the hint.\n"
-        "- Replace the original list in the text with a Markdown table containing the sorted items. The table should have appropriate headers and align data for easy readability.\n"
-        "- Do NOT modify any other text in the response.\n\n"
-        "### Response to Sort:\n"
-        f"{summary_response}\n\n"
-        "### Sorting Hint:\n"
-        f"{hint_sort}\n\n"
-        "### Rules:\n"
-        "1. Extract the numeric value from each item. Ignore dollar signs, commas, 'M' or 'K' suffixes.\n"
-        "2. Convert parentheses around dollar values (e.g., `$(144.78)M`) into negative numbers.\n"
-        "3. Sort the list numerically using the sort order from the hint.\n"
-        "4. Format negative values using parentheses in the final output (e.g., `$-144.78M` becomes `$(144.78)M`).\n"
-        "5. Present the sorted items as a Markdown table with headers, not as a bullet list.\n"
-        "6. Do not alter any non-list sections of the text (headings, explanations, glossary, etc.).\n"
-        "7. Do not repeat the hint, query, or provide any extra commentary.\n"
-        "8. Return ONLY the sorted response as a table, without any additional information."
-    )
+# Sorting functionality is now handled in universal_data_analyzer.py

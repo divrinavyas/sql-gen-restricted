@@ -73,9 +73,9 @@ async def test_execute_query_logic_all_apis_called():
 
     # Assertions
     assert "backend_response" in result
-    assert len(result["sql_outputs"]) > 0
-    assert "response" in result["summary_response"], "summary_response is missing the 'response' key."
-    assert result["summary_response"]["response"]
+    assert len(result["sql_outputs"]) > 0    # With JSON format, summary_response should be a dict with 'answer' key
+    assert "answer" in result["summary_response"], "summary_response is missing the 'answer' key."
+    assert result["summary_response"]["answer"]
 
 @pytest.mark.asyncio
 async def test_sdvs():

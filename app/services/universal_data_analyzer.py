@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 
 from app.services.query_llama import PepXLlama
-from typing import Any, Dict, List
+from app.utils.dataframe_operations import align_dataframes, get_common_non_float_columns
+from typing import Any, Dict, List, Tuple
 
 
 class UniversalDataAnalyzer:
@@ -15,13 +16,22 @@ class UniversalDataAnalyzer:
         self.logger = logger
         """
         Initialize the Universal Data Analyzer
-        """
-
+        """    
+    
     @staticmethod
     def clean_json_response(response):
-        cleaned = re.sub(r"```(?:json)?\s*|\s*```", "", response)
-        cleaned = cleaned.strip()
-        return json.loads(cleaned)
+        """Clean and parse JSON response from LLM.
+        
+        It handles both raw JSON and JSON wrapped in markdown code blocks.
+        """
+        try:
+            # First try direct JSON parsing
+            return json.loads(response)
+        except json.JSONDecodeError:
+            # If direct parsing fails, try cleaning markdown formatting
+            cleaned = re.sub(r"```(?:json)?\s*|\s*```", "", response)
+            cleaned = cleaned.strip()
+            return json.loads(cleaned)
 
     async def get_final_answer(self, calculation_results, calculation_steps, auth_token):
         lines = []
@@ -105,9 +115,19 @@ class UniversalDataAnalyzer:
         response_dict = self.clean_json_response(response_text)
         return response_dict
 
-    async def analyze_data(self, auth_token: str, input_data:str, dataframes: dict, group_level: bool = False) -> Dict[str, Any]:
+    async def analyze_data(self, auth_token: str, input_data: str, dataframes: dict, group_level: bool = False, sort_on: bool = True) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
+        
+        Args:
+            auth_token (str): Authentication token
+            input_data (str): Input data to analyze
+            dataframes (dict): Dictionary containing the dataframes to analyze
+            group_level (bool, optional): Whether to analyze at group level. Defaults to False.
+            sort_on (bool, optional): If True, sort by numerical values. If False, sort by categories (periods/months/quarters). Defaults to True.
+        
+        Returns:
+            Dict[str, Any]: Analysis results
         """
         # Prepare the prompt for extracting numeric values and generating the suggested expression
         if group_level:
@@ -218,9 +238,7 @@ class UniversalDataAnalyzer:
             llm_math_pepgenx_call_time = time.time() - start_time
 
             # Ensure the response is a string
-            response_text = str(response.get("response", ""))
-
-            # Extract suggested expression from response (now only one field)
+            response_text = str(response.get("response", ""))            # Extract suggested expression from response (now only one field)
             response_dict = self.clean_json_response(response_text)
             suggested_expression = response_dict.get("suggested_expression", "")
 
@@ -228,9 +246,28 @@ class UniversalDataAnalyzer:
             # Note: df1 and df2 should be passed as parameters to this function or available in scope
             df1 = dataframes["df_1"]
             df2 = dataframes["df_2"]
+
+            # Sort columns alphabetically using sort_index
+            df1 = df1.sort_index(axis=1)
+            df2 = df2.sort_index(axis=1)
+
+            #TODO: remove this hardcoding once the issue is fixed
+            df1.rename(columns={'Region': 'RGN'}, inplace=True)
+            df2.rename(columns={'Region': 'RGN'}, inplace=True)
+
+            
+            # Check if rows in both dataframes need alignment
+            if df1.shape[0] != df2.shape[0] or not df1.index.equals(df2.index):
+                self.logger.debug(f"Row count mismatch: df1={df1.shape[0]}, df2={df2.shape[0]}. Aligning dataframes...")
+                df1, df2, common_non_float_cols = align_dataframes(df1, df2)
+                self.logger.debug(f"After alignment: df1={df1.shape[0]}, df2={df2.shape[0]}")
+            else:
+                self.logger.debug(f"DataFrames already aligned: df1={df1.shape[0]}, df2={df2.shape[0]}")
+                common_non_float_cols = get_common_non_float_columns(df1, df2)
+            
             local_dict = {
-                "df1": df1,  # First DataFrame - needs to be passed to function
-                "df2": df2,  # Second DataFrame - needs to be passed to function
+                "df1": df1,  # First DataFrame - possibly aligned
+                "df2": df2,  # Second DataFrame - possibly aligned
                 "pd": pd,  # pandas library
                 "np": np  # numpy for additional operations
             }
@@ -269,8 +306,17 @@ class UniversalDataAnalyzer:
                             if pd.isna(value) or not np.isfinite(value):
                                 self.logger.warning(f"Non-finite result for {idx}: {value}")
                                 value = float("inf")
+                            # Create key using common non-float columns from df1
+                            key_components = []
+                            for col in common_non_float_cols:
+                                if col in df1.columns and idx in df1.index:
+                                    key_components.append(str(df1.at[idx, col]))
+                            
+                            # Join components with hyphen or use idx as fallback
+                            key = "-".join(key_components) if key_components else str(idx)
+                            
                             results.append({
-                                "key": str(idx),
+                                "key": key,
                                 "result": float(value)
                             })
 
@@ -310,6 +356,30 @@ class UniversalDataAnalyzer:
                                 "error": f"Conversion error: {str(convert_e)}"
                             }]
 
+                    self.logger.debug(f"Calculation Results with the keys: {results}")
+
+                    # Sort results based on sort_on parameter
+                    self.logger.debug(f"Sorting results based on sort_on={sort_on}")
+                    # Convert results list to DataFrame for more efficient sorting
+                    results_df = pd.DataFrame(results)
+                    
+                    if sort_on:
+                        # Sort by numerical values in descending order (higher to lower)
+                        self.logger.debug("Sorting by numerical values")
+                        self.logger.debug(f"Results before sorting: {results}")
+                        
+                        # Convert to numeric and sort
+                        results_df['result'] = pd.to_numeric(results_df['result'], errors='coerce')
+                        results_df = results_df.sort_values(by='result', ascending=False)
+                    else:
+                        # Sort by categories (periods/months/quarters)
+                        self.logger.debug("Sorting by categories")
+                        results_df = results_df.sort_values(by='key')
+                    
+                    # Convert back to list of dictionaries
+                    results = results_df.to_dict('records')
+                    self.logger.debug(f"Sorted results: {results}")
+                    
                     calculations["custom_expression"] = results
 
                 else:

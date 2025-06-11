@@ -1,9 +1,13 @@
 import logging
+
 import uvicorn
-from app.routers import queries, sdvs
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from app.config.app_config import configure_logging, create_app_configuration, setup_app_config
+
+from app.config.app_config import (configure_logging, create_app_configuration,
+                                   setup_app_config)
+from app.routers import chat_history, queries, sdvs
+
 
 def create_app():
     """Create and configure FastAPI application"""
@@ -16,6 +20,7 @@ def create_app():
     
     # Include routers
     app.include_router(queries.router, tags=["Query"])
+    app.include_router(chat_history.router, tags=["Conversations"])
     app.include_router(sdvs.router, tags=["SDVS"])
     
     return app
