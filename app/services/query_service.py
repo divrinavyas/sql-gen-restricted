@@ -978,7 +978,7 @@ def create_summary_prompt(
         for term in all_terms:
             if "ComplexMetric" in term["business_type"]:
                 term = kg_service.get_term(term["_id"], user_id=user_id)
-                prompt_template = term["summary"]["prompt"]
+                prompt_template = term["summary"]
                 break
         # If a prompt_template was found from KG, format it using the variables from lines 740-746
         if prompt_template:
