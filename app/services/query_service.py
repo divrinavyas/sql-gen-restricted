@@ -627,21 +627,27 @@ async def generate_summary_response(
 
             if not is_time_related:
                 lines = formatted_json["answer"].split("\n")
-                tables = []
-                current_table = []
-                non_table_lines = []
+                sections = []  # Will hold sections of text + tables
+                current_section = []  # Current section accumulator
+                current_table = []  # Current table accumulator
                 in_table = False
                 is_header = False
                 is_separator = False
-
-                # First pass: identify tables, headers, and data rows
+                table_context = ""  # Store text leading to a table for context
+                
+                # First pass: split content into sections of text and tables, preserving context
                 for i, line in enumerate(lines):
                     if line.strip().startswith("|") and line.strip().endswith("|"):
                         # Possible table row
                         if not in_table:
                             in_table = True
+                            # Store text context that comes before this table
+                            if current_section:
+                                table_context = "\n".join(current_section)
+                                sections.append({"type": "text", "content": current_section})
+                                current_section = []
                             current_table = []
-
+                        
                         # Check if it's a table separator (| --- | --- |)
                         if "---" in line and in_table and len(current_table) == 1:
                             is_separator = True
@@ -659,8 +665,7 @@ async def generate_summary_response(
                                     region = parts[1].strip()
                                     value_text = parts[2].strip()
                                     # Extract numeric value
-                                    value_str = value_text.replace("$", "").replace(",", "").replace("(", "-").replace(
-                                        ")", "").replace("M", "")
+                                    value_str = value_text.replace("$", "").replace(",", "").replace("(", "-").replace(")", "").replace("M", "")
                                     try:
                                         value = float(value_str)
                                         current_table.append((region, value, line, "data"))
@@ -673,46 +678,51 @@ async def generate_summary_response(
                     else:
                         # Not a table row
                         if in_table:
-                            # End of table
+                            # End of table - add it to sections with its context
                             if current_table:
-                                tables.append(current_table)
+                                sections.append({"type": "table", "content": current_table, "context": table_context})
+                                table_context = ""
                             in_table = False
                             is_header = False
-                        non_table_lines.append(line)
-
-                # Add any remaining table
+                        current_section.append(line)
+                
+                # Add any remaining content
                 if in_table and current_table:
-                    tables.append(current_table)
-
-                # Second pass: handle sorting for each table separately
+                    sections.append({"type": "table", "content": current_table, "context": table_context})
+                elif current_section:
+                    sections.append({"type": "text", "content": current_section})
+                
+                # Second pass: process each section (preserving order)
                 sort_descending = "higher to lower" in payload.query.lower() or "descending" in payload.query.lower()
                 processed_lines = []
-
-                # Add non-table lines at the beginning
-                processed_lines.extend(non_table_lines)
-
-                # Process each table
-                for table in tables:
-                    # Separate headers (including separators) and data rows
-                    headers = []
-                    data_rows = []
-
-                    for row in table:
-                        if row[3] in ["header", "separator"]:
-                            headers.append(row[2])
-                        else:
-                            data_rows.append(row)
-
-                    # Sort data rows
-                    sorted_data = sorted(
-                        data_rows,
-                        key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
-                    )
-
-                    # Combine headers and sorted data
-                    processed_lines.extend(headers)
-                    processed_lines.extend([row[2] for row in sorted_data])
-
+                
+                # Process each section in order
+                for section in sections:
+                    if section["type"] == "text":
+                        # Add text sections directly
+                        processed_lines.extend(section["content"])
+                    else:
+                        # Process table sections with sorting
+                        table = section["content"]
+                        headers = []
+                        data_rows = []
+                        
+                        for row in table:
+                            if row[3] in ["header", "separator"]:
+                                headers.append(row[2])
+                            else:
+                                data_rows.append(row)
+                        
+                        # Sort data rows
+                        sorted_data = sorted(
+                            data_rows,
+                            key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
+                        )
+                        
+                        # Combine headers and sorted data
+                        processed_lines.extend(headers)
+                        processed_lines.extend([row[2] for row in sorted_data])
+                
                 # Update the formatted JSON answer
                 formatted_json["answer"] = "\n".join(processed_lines)
 
