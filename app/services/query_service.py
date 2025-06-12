@@ -207,6 +207,18 @@ async def execute_query_logic(
                 chat_history_instance=chat_history,
             )
         )
+
+        # persist user message
+        persist_response = await chat_history.persist(
+            role="user",
+            message_id=payload.message_id,
+            content={
+                "user_query": payload.query,
+                "rephrased_query": rephrased_query,
+            },
+            schema_name=payload.schema_name,
+        )
+        
         follow_up = False
 
         if is_backend_call_needed:
@@ -310,17 +322,6 @@ async def execute_query_logic(
                 "summary_api_time": total_summary_time,  # Include LLM time from calculations
                 "summary_sort_api_time": 0,  # No sorting time since sorting is handled in universal_data_analyzer
             }
-        )
-
-        # persist user message
-        persist_response = await chat_history.persist(
-            role="user",
-            message_id=payload.message_id,
-            content={
-                "user_query": payload.query,
-                "rephrased_query": rephrased_query,
-            },
-            schema_name=payload.schema_name,
         )
 
         # persist assistant message
