@@ -914,14 +914,6 @@ def generate_response_prefix(user_query, framed_query):
     return ""
 
 
-negative_format = (
-    "   - **Strictly ONLY After sorting, Format the negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
-    "     - `-4.3%` should be formatted as `(4.3)%`\n"
-    "     - `$-4.3` should be formatted as `$(4.3)`\n"
-    "     - `-500K` should be formatted as `(500)K`\n"
-)
-
-
 def create_summary_prompt(
     payload,
     backend_response,
@@ -945,10 +937,12 @@ def create_summary_prompt(
         "        - Keep only the latest/most relevant value\n"
         "        - If unsure which is latest, use the highest absolute value\n"
         "     3. Ensure sorting order matches exactly what was requested (ascending/descending)\n"
-        "   - **For Negative Numbers**: Format negative values with parentheses:\n"
+        "   - **For Negative Numbers**: Strictly format negative values with parentheses and remove the negative symbol:\n"
         "     - `-4.3%` should be formatted as `(4.3)%`\n"
+        "     - `(-4.3)%` should be formatted as `(4.3)%`\n"
         "     - `$-4.3` should be formatted as `$(4.3)`\n"
         "     - `-500K` should be formatted as `(500)K`\n"
+        "     - `-$50M` should be formatted as `$(50)M`\n"
         "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
     )
 
