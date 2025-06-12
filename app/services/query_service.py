@@ -602,7 +602,7 @@ async def generate_summary_response(
     llama = PepXLlama(
         bearer_token=auth_token,
         max_token=500,
-        temperature=0.7,
+        temperature=0.5,
         top_n=1,
         logger=logger,
     )
@@ -958,6 +958,8 @@ def create_summary_prompt(
         f"}}\n"
         f"```\n"
         f"   - The `answer` key is mandatory and must contain the main response\n"
+        f"   - If there is any Calculation Result(s) then it is the main response and should included as the value of `answer` key\n"
+        f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"
         f"   - Include other keys only if they are relevant to the query\n"
         f"   - You may add other keys beyond these if needed for better organization\n"
         f"   - All values must be valid markdown strings (not objects or arrays)\n"
@@ -979,6 +981,7 @@ def create_summary_prompt(
         f"   ```\n"
         f"     Do NOT format tables as inline text without newlines\n"
         f"   - Do NOT use bullet points for data that should be in tabular format\n"
+        f"   - **Strictly** do not use word **ledger** in any manner in entire response."
     )
 
 

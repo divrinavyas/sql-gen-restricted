@@ -200,7 +200,7 @@ class PepXLlama:
         body = {
             "generation_model": self.model,
             "max_tokens": 3000,
-            "temperature": 0,
+            "temperature": self.temperature,
             "top_p": 0.01,
             "presence_penalty": 0,
             "frequency_penalty": 0,

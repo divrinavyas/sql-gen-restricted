@@ -102,7 +102,7 @@ class UniversalDataAnalyzer:
             bearer_token=auth_token,
             model="llama-3.3-70b-instruct",
             max_token=1000,
-            temperature=0.7,
+            temperature=0,
             top_n=1,
             logger=self.logger,
         )
@@ -223,7 +223,7 @@ class UniversalDataAnalyzer:
                 bearer_token=auth_token,
                 model="llama-3.3-70b-instruct",
                 max_token=1000,
-                temperature=0.7,
+                temperature=0,
                 top_n=1,
                 logger=self.logger,
             )

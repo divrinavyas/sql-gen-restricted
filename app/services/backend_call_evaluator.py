@@ -64,7 +64,7 @@ class BackendCallEvaluator:
                 restricted_llm = PepXLlama(
                     bearer_token=auth_token,
                     max_token=500,
-                    temperature=0.7,
+                    temperature=0,
                     top_n=1,
                     logger=logger,
                 )
@@ -320,7 +320,7 @@ async def process_calculations_for_follow_up(auth_token, data, logger, dataframe
         bearer_token=auth_token,
         model="llama-3.3-70b-instruct",
         max_token=1000,
-        temperature=0.7,
+        temperature=0,
         top_n=1,
         logger=logger,
     )
