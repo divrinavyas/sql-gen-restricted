@@ -20,7 +20,7 @@ class BackendCallEvaluator:
         chat_history_instance,
     ) -> Tuple[bool, Optional[str], List[Dict]]:
         is_backend_call_needed = True
-        rephrased_query = None
+        rephrased_query = payload.query
         messages = []
 
         # Fetch last 2 messages: expected to be 1 user + 1 assistant
@@ -48,45 +48,46 @@ class BackendCallEvaluator:
                     previous_assistant_response = content.get(
                         "backend_response", previous_assistant_response
                     )
+            
+            if not previous_assistant_response["response_type"] == "ambiguity_clarification":
+                # Prepare LLM prompt
+                llm_prompt = should_call_backend_prompt(
+                    query=payload.query,
+                    previous_user_query=previous_user_query,
+                    previous_rephrased_query=previous_rephrased_query,
+                    previous_assistant_response=previous_assistant_response,
+                )
+                logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
 
-            # Prepare LLM prompt
-            llm_prompt = should_call_backend_prompt(
-                query=payload.query,
-                previous_user_query=previous_user_query,
-                previous_rephrased_query=previous_rephrased_query,
-                previous_assistant_response=previous_assistant_response,
-            )
-            logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
+                # LLM invocation
+                start_llm_timer = time.time()
+                restricted_llm = PepXLlama(
+                    bearer_token=auth_token,
+                    max_token=500,
+                    temperature=0,
+                    top_n=1,
+                    logger=logger,
+                )
+                llm_decision_raw = await restricted_llm.invoke(llm_prompt)
+                llm_response_time = time.time() - start_llm_timer
 
-            # LLM invocation
-            start_llm_timer = time.time()
-            restricted_llm = PepXLlama(
-                bearer_token=auth_token,
-                max_token=500,
-                temperature=0.7,
-                top_n=1,
-                logger=logger,
-            )
-            llm_decision_raw = await restricted_llm.invoke(llm_prompt)
-            llm_response_time = time.time() - start_llm_timer
+                logger.debug(f"LLM Response Time: {llm_response_time}")
+                logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
 
-            logger.debug(f"LLM Response Time: {llm_response_time}")
-            logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
-
-            # Parse JSON safely
-            llm_response_str = llm_decision_raw.get("response", "")
-            if isinstance(llm_response_str, str):
-                try:
-                    llm_decision = json.loads(llm_response_str.strip().strip("`"))
-                    is_backend_call_needed = llm_decision.get(
-                        "backend_call_needed", True
-                    )
-                    rephrased_query = llm_decision.get("rephrased_query", None)
-                except json.JSONDecodeError as e:
-                    logger.error(f"Failed to parse LLM response as JSON: {e}")
-                    raise ValueError("LLM did not return valid JSON.")
-            else:
-                raise ValueError("LLM response missing or not a string.")
+                # Parse JSON safely
+                llm_response_str = llm_decision_raw.get("response", "")
+                if isinstance(llm_response_str, str):
+                    try:
+                        llm_decision = json.loads(llm_response_str.strip().strip("`"))
+                        is_backend_call_needed = llm_decision.get(
+                            "backend_call_needed", True
+                        )
+                        rephrased_query = llm_decision.get("rephrased_query", None)
+                    except json.JSONDecodeError as e:
+                        logger.error(f"Failed to parse LLM response as JSON: {e}")
+                        raise ValueError("LLM did not return valid JSON.")
+                else:
+                    raise ValueError("LLM response missing or not a string.")
 
         return is_backend_call_needed, rephrased_query, messages
 
@@ -319,7 +320,7 @@ async def process_calculations_for_follow_up(auth_token, data, logger, dataframe
         bearer_token=auth_token,
         model="llama-3.3-70b-instruct",
         max_token=1000,
-        temperature=0.7,
+        temperature=0,
         top_n=1,
         logger=logger,
     )

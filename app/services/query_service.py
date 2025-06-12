@@ -175,8 +175,6 @@ def format_large_number(num, scale = Scale.NONE):
             return f"{round(num, 3):,.2f}"
         else:
             # Auto-scale
-            # if abs(num) >= 1_000_000_000:
-            #     return f"{round(num / 1_000_000_000, 3):,.2f}B"
             if abs(num) >= 1_000_000:
                 return f"{round(num / 1_000_000, 3):,.2f}M"
             elif abs(num) >= 1_000:
@@ -207,6 +205,18 @@ async def execute_query_logic(
                 chat_history_instance=chat_history,
             )
         )
+
+        # persist user message
+        persist_response = await chat_history.persist(
+            role="user",
+            message_id=payload.message_id,
+            content={
+                "user_query": payload.query,
+                "rephrased_query": rephrased_query,
+            },
+            schema_name=payload.schema_name,
+        )
+        
         follow_up = False
 
         if is_backend_call_needed:
@@ -310,17 +320,6 @@ async def execute_query_logic(
                 "summary_api_time": total_summary_time,  # Include LLM time from calculations
                 "summary_sort_api_time": 0,  # No sorting time since sorting is handled in universal_data_analyzer
             }
-        )
-
-        # persist user message
-        persist_response = await chat_history.persist(
-            role="user",
-            message_id=payload.message_id,
-            content={
-                "user_query": payload.query,
-                "rephrased_query": rephrased_query,
-            },
-            schema_name=payload.schema_name,
         )
 
         # persist assistant message
@@ -601,7 +600,7 @@ async def generate_summary_response(
     llama = PepXLlama(
         bearer_token=auth_token,
         max_token=500,
-        temperature=0.7,
+        temperature=0.5,
         top_n=1,
         logger=logger,
     )
@@ -781,29 +780,38 @@ def generate_group_info(groups_info, glossary, logger):
                     # Extract headers and rows
                     headers = [header.strip() for header in lines[0].split('|') if header.strip()]
                     data_lines = lines[2:]  # Skip header and separator
-                    data = [
-                        [cell.strip() for cell in line.split('|') if cell.strip()]
-                        for line in data_lines
-                    ]
-
+                    data = []
+                    
+                    # Process each data line, ensuring we capture empty cells properly
+                    for line in data_lines:
+                        cells = line.split('|')[1:-1]  # Skip the first and last empty parts from split
+                        # Ensure we have enough cells for all headers
+                        row_data = [cell.strip() for cell in cells]
+                        if len(row_data) == len(headers):
+                            data.append(row_data)
+                    
                     # Create DataFrame directly from parsed headers and rows
                     df = pd.DataFrame(data, columns=headers)
 
                     # Process numeric columns - force conversion for large numbers
                     for col in df.columns:
-                        # Convert to numeric more aggressively for scaling
-                        df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
-
-                        # Special handling for Quarter/Month columns
-                        if (col.upper() in ['QUARTER', 'QTR', 'Q'] or
-                            col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH']) and pd.api.types.is_numeric_dtype(df[col]):
+                        # Check for month/date columns - these usually shouldn't be converted to numeric
+                        is_month_col = col.upper() in ['QUARTER', 'QTR', 'Q', 'MNTH', 'MONTH', 'MO', 'MTH', 'MONTH_NAME']
+                        
+                        if not is_month_col:
+                            # Convert to numeric more aggressively for scaling
+                            df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
+                        
+                        # Special handling for Quarter/Month columns that got converted to numeric
+                        if is_month_col and pd.api.types.is_numeric_dtype(df[col]):
                             # Format quarters/months as integers without decimals
                             df[col] = df[col].astype(int).astype(str)
-                        # Apply scaling to other numeric columns
+                        # Apply scaling to numeric columns that aren't month/date columns
                         elif pd.api.types.is_numeric_dtype(df[col]):
                             # For large numbers, default to millions if scale is not specified
                             actual_scale = Scale.MILLIONS if scale == Scale.NONE else scale
-                            df[col] = df[col].apply(lambda x: format_large_number(x, actual_scale))
+                            # Apply formatting to all numeric values, even if they're in rows with empty month names
+                            df[col] = df[col].apply(lambda x: format_large_number(x, actual_scale) if pd.notna(x) else '')
 
                     # Convert back to markdown
                     return df_to_markdown(df)
@@ -906,14 +914,6 @@ def generate_response_prefix(user_query, framed_query):
     return ""
 
 
-negative_format = (
-    "   - **Strictly ONLY After sorting, Format the negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
-    "     - `-4.3%` should be formatted as `(4.3)%`\n"
-    "     - `$-4.3` should be formatted as `$(4.3)`\n"
-    "     - `-500K` should be formatted as `(500)K`\n"
-)
-
-
 def create_summary_prompt(
     payload,
     backend_response,
@@ -937,10 +937,12 @@ def create_summary_prompt(
         "        - Keep only the latest/most relevant value\n"
         "        - If unsure which is latest, use the highest absolute value\n"
         "     3. Ensure sorting order matches exactly what was requested (ascending/descending)\n"
-        "   - **For Negative Numbers**: Format negative values with parentheses:\n"
+        "   - **For Negative Numbers**: Strictly format negative values with parentheses and remove the negative symbol:\n"
         "     - `-4.3%` should be formatted as `(4.3)%`\n"
+        "     - `(-4.3)%` should be formatted as `(4.3)%`\n"
         "     - `$-4.3` should be formatted as `$(4.3)`\n"
         "     - `-500K` should be formatted as `(500)K`\n"
+        "     - `-$50M` should be formatted as `$(50)M`\n"
         "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
     )
 
@@ -957,6 +959,8 @@ def create_summary_prompt(
         f"}}\n"
         f"```\n"
         f"   - The `answer` key is mandatory and must contain the main response\n"
+        f"   - If there is any Calculation Result(s) then it is the main response and should included as the value of `answer` key\n"
+        f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"
         f"   - Include other keys only if they are relevant to the query\n"
         f"   - You may add other keys beyond these if needed for better organization\n"
         f"   - All values must be valid markdown strings (not objects or arrays)\n"
@@ -965,19 +969,25 @@ def create_summary_prompt(
         f"   - Data must be in tabular format if it is tabular data, and not as inline text.\n"
         f"   - Ensure the JSON is valid and properly formatted\n"
         f"   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
+        f"   - **CRITICAL**: There must be two \\n characters (\\n\\n) before and after each table.\n"
         f"     ```\n"
+        f"     \\n\\n\n"
         f"     | Column1 | Column2 |\n"
         f"     | --- | --- |\n"
         f"     | Value1 | Value2 |\n"
+        f"     \\n\\n\n"
         f"     ```\n"
         f"   - OR\n"
         f"   ```\n"
+        f"     \\n\\n\n"
         f"     | Column1 | Column2 |\\n"
         f"     | --- | --- |\\n"
         f"     | Value1 | Value2 |\\n"
+        f"     \\n\\n\n"
         f"   ```\n"
         f"     Do NOT format tables as inline text without newlines\n"
         f"   - Do NOT use bullet points for data that should be in tabular format\n"
+        f"   - **Strictly** do not use word **ledger** in any manner in entire response."
     )
 
 
