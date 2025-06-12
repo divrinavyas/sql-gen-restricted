@@ -175,8 +175,6 @@ def format_large_number(num, scale = Scale.NONE):
             return f"{round(num, 3):,.2f}"
         else:
             # Auto-scale
-            # if abs(num) >= 1_000_000_000:
-            #     return f"{round(num / 1_000_000_000, 3):,.2f}B"
             if abs(num) >= 1_000_000:
                 return f"{round(num / 1_000_000, 3):,.2f}M"
             elif abs(num) >= 1_000:
@@ -782,29 +780,38 @@ def generate_group_info(groups_info, glossary, logger):
                     # Extract headers and rows
                     headers = [header.strip() for header in lines[0].split('|') if header.strip()]
                     data_lines = lines[2:]  # Skip header and separator
-                    data = [
-                        [cell.strip() for cell in line.split('|') if cell.strip()]
-                        for line in data_lines
-                    ]
-
+                    data = []
+                    
+                    # Process each data line, ensuring we capture empty cells properly
+                    for line in data_lines:
+                        cells = line.split('|')[1:-1]  # Skip the first and last empty parts from split
+                        # Ensure we have enough cells for all headers
+                        row_data = [cell.strip() for cell in cells]
+                        if len(row_data) == len(headers):
+                            data.append(row_data)
+                    
                     # Create DataFrame directly from parsed headers and rows
                     df = pd.DataFrame(data, columns=headers)
 
                     # Process numeric columns - force conversion for large numbers
                     for col in df.columns:
-                        # Convert to numeric more aggressively for scaling
-                        df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
-
-                        # Special handling for Quarter/Month columns
-                        if (col.upper() in ['QUARTER', 'QTR', 'Q'] or
-                            col.upper() in ['MNTH', 'MONTH', 'MO', 'MTH']) and pd.api.types.is_numeric_dtype(df[col]):
+                        # Check for month/date columns - these usually shouldn't be converted to numeric
+                        is_month_col = col.upper() in ['QUARTER', 'QTR', 'Q', 'MNTH', 'MONTH', 'MO', 'MTH', 'MONTH_NAME']
+                        
+                        if not is_month_col:
+                            # Convert to numeric more aggressively for scaling
+                            df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
+                        
+                        # Special handling for Quarter/Month columns that got converted to numeric
+                        if is_month_col and pd.api.types.is_numeric_dtype(df[col]):
                             # Format quarters/months as integers without decimals
                             df[col] = df[col].astype(int).astype(str)
-                        # Apply scaling to other numeric columns
+                        # Apply scaling to numeric columns that aren't month/date columns
                         elif pd.api.types.is_numeric_dtype(df[col]):
                             # For large numbers, default to millions if scale is not specified
                             actual_scale = Scale.MILLIONS if scale == Scale.NONE else scale
-                            df[col] = df[col].apply(lambda x: format_large_number(x, actual_scale))
+                            # Apply formatting to all numeric values, even if they're in rows with empty month names
+                            df[col] = df[col].apply(lambda x: format_large_number(x, actual_scale) if pd.notna(x) else '')
 
                     # Convert back to markdown
                     return df_to_markdown(df)
