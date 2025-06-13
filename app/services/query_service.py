@@ -945,6 +945,9 @@ def create_summary_prompt(
         "     - `$-4.3` should be formatted as `$(4.3)`\n"
         "     - `-500K` should be formatted as `(500)K`\n"
         "     - `-$50M` should be formatted as `$(50)M`\n"
+        "     - STRICTLY AVOID double parentheses - `((1.11))%` should be `(1.11)%`\n"
+        "     - STRICTLY AVOID parentheses around units - `$(36.36M)` should be `$(36.36)M`\n"
+        "     - Always ensure the format is `(number)unit` - currency symbols stay outside parentheses\n"
         "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
     )
 
