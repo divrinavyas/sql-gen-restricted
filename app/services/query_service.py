@@ -861,6 +861,8 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
         math_analysis = calc.get("mathematical_analysis", {})
         expressions = math_analysis.get("suggested_expression", [])
         results = math_analysis.get("calculations", {}).get("custom_expression", [])
+        if not results:
+            results = math_analysis.get("custom_expression", [])
 
         section = f"\n#### Group: {group_label}\n"
 
@@ -921,14 +923,6 @@ def generate_response_prefix(user_query, framed_query):
     return ""
 
 
-negative_format = (
-    "   - **Strictly ONLY After sorting, Format the negative numbers**: Replace the negative sign (`-`) with parentheses `()`. For example:\n"
-    "     - `-4.3%` should be formatted as `(4.3)%`\n"
-    "     - `$-4.3` should be formatted as `$(4.3)`\n"
-    "     - `-500K` should be formatted as `(500)K`\n"
-)
-
-
 def create_summary_prompt(
     payload,
     backend_response,
@@ -952,10 +946,15 @@ def create_summary_prompt(
         "        - Keep only the latest/most relevant value\n"
         "        - If unsure which is latest, use the highest absolute value\n"
         "     3. Ensure sorting order matches exactly what was requested (ascending/descending)\n"
-        "   - **For Negative Numbers**: Format negative values with parentheses:\n"
+        "   - **For Negative Numbers**: Strictly format negative values with parentheses and remove the negative symbol:\n"
         "     - `-4.3%` should be formatted as `(4.3)%`\n"
+        "     - `(-4.3)%` should be formatted as `(4.3)%`\n"
         "     - `$-4.3` should be formatted as `$(4.3)`\n"
         "     - `-500K` should be formatted as `(500)K`\n"
+        "     - `-$50M` should be formatted as `$(50)M`\n"
+        "     - STRICTLY AVOID double parentheses - `((1.11))%` should be `(1.11)%`\n"
+        "     - STRICTLY AVOID parentheses around units - `$(36.36M)` should be `$(36.36)M`\n"
+        "     - Always ensure the format is `(number)unit` - currency symbols stay outside parentheses\n"
         "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
     )
 
