@@ -333,7 +333,7 @@ async def execute_query_logic(
                 ),
                 "groups_info": chat_history.serialize_group_info(groups_info),
                 "narrative_summary": narrative_summary,
-                "sql_outputs": sql_outputs,
+                "sql_outputs": chat_history.serialize_group_info(sql_outputs),
                 "group_calculations_results": group_calculations_results
 
             },
@@ -580,7 +580,13 @@ async def generate_summary_response(
 
     start_time = time.time()
     glossary = backend_response.get("data", {}).get("glossary", [])
-    group_info = generate_group_info(groups_info, glossary, logger)
+    group_info = generate_group_info(groups_info, glossary, narrative_summary, logger)
+
+    # Remove SQL Queries for narrative summary queries
+    if narrative_summary:
+        for sql_output_section in sql_outputs_section:
+            queries = sql_output_section.get("queries", [])
+            sql_output_section["queries"] = [{k: v for k, v in query.items() if k != 'sql_query'} for query in queries]
 
     response_prefix = generate_response_prefix(
         payload.query, backend_response.get("data", {}).get("framed_question", "")
@@ -752,7 +758,7 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
         "time_taken": exec_time,
     }
 
-def generate_group_info(groups_info, glossary, logger):
+def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
     def get_scale_from_glossary():
         if any(item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", []) for item in
                glossary):
@@ -850,10 +856,14 @@ def generate_group_info(groups_info, glossary, logger):
     for group in groups_info:
         group_label = group.get("group_label", "Unknown Group")
         queries = group.get("queries", [])
+        if is_narrative_summary:
+            queries = [{k: v for k, v in query.items() if k != 'sql_query'} for query in queries]
         calc = group.get("calculation_result", {})
         math_analysis = calc.get("mathematical_analysis", {})
         expressions = math_analysis.get("suggested_expression", [])
         results = math_analysis.get("calculations", {}).get("custom_expression", [])
+        if not results:
+            results = math_analysis.get("custom_expression", [])
 
         section = f"\n#### Group: {group_label}\n"
 
@@ -943,6 +953,9 @@ def create_summary_prompt(
         "     - `$-4.3` should be formatted as `$(4.3)`\n"
         "     - `-500K` should be formatted as `(500)K`\n"
         "     - `-$50M` should be formatted as `$(50)M`\n"
+        "     - STRICTLY AVOID double parentheses - `((1.11))%` should be `(1.11)%`\n"
+        "     - STRICTLY AVOID parentheses around units - `$(36.36M)` should be `$(36.36)M`\n"
+        "     - Always ensure the format is `(number)unit` - currency symbols stay outside parentheses\n"
         "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
     )
 
