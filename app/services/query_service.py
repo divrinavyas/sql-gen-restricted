@@ -333,7 +333,7 @@ async def execute_query_logic(
                 ),
                 "groups_info": chat_history.serialize_group_info(groups_info),
                 "narrative_summary": narrative_summary,
-                "sql_outputs": sql_outputs,
+                "sql_outputs": chat_history.serialize_group_info(sql_outputs),
                 "group_calculations_results": group_calculations_results
 
             },
