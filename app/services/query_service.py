@@ -583,9 +583,10 @@ async def generate_summary_response(
     group_info = generate_group_info(groups_info, glossary, narrative_summary, logger)
 
     # Remove SQL Queries for narrative summary queries
-    for sql_output_section in sql_outputs_section:
-        queries = sql_output_section.get("queries", [])
-        sql_output_section["queries"] = [{k: v for k, v in query.items() if k != 'sql_query'} for query in queries]
+    if narrative_summary:
+        for sql_output_section in sql_outputs_section:
+            queries = sql_output_section.get("queries", [])
+            sql_output_section["queries"] = [{k: v for k, v in query.items() if k != 'sql_query'} for query in queries]
 
     response_prefix = generate_response_prefix(
         payload.query, backend_response.get("data", {}).get("framed_question", "")
