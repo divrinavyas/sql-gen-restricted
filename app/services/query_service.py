@@ -264,6 +264,8 @@ async def execute_query_logic(
             # Collect all sql_outputs and calculations_results from the groups
             sql_outputs = []
             groups_info = []
+            all_non_empty_group_calculation_results = []
+            logger.debug("group_results: {group_results}")
             for group_label, group_sql_outputs, group_calculations_results in group_results:
                 sql_outputs.append(
                     {"group_label": group_label, "queries": group_sql_outputs})
@@ -271,6 +273,9 @@ async def execute_query_logic(
                 groups_info.append(
                     {"group_label": group_label, "queries": group_sql_outputs, "calculation_result": group_calculations_results}
                 )
+                if group_calculations_results:
+                    all_non_empty_group_calculation_results.append(f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}")
+
         else:
             follow_up = True
             (
@@ -286,7 +291,12 @@ async def execute_query_logic(
                 chat_history=chat_history,
                 logger=logger,
             )
+            all_non_empty_group_calculation_results = group_calculations_results
 
+        if isinstance(all_non_empty_group_calculation_results, list):
+            all_non_empty_group_calculation_results = "\n\n".join(
+                all_non_empty_group_calculation_results
+            )
         summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,
@@ -296,7 +306,7 @@ async def execute_query_logic(
             user_email,
             narrative_summary,
             sql_outputs,
-            group_calculations_results,
+            all_non_empty_group_calculation_results,
             follow_up
         )
         logger.debug("generated summary response")
@@ -1054,7 +1064,8 @@ def create_summary_prompt(
                 if glossary
                 else ""
             )
-            + f"{groups_info}"
+            + f"{groups_info}\n\n"
+            + f"Result of Group Calculations: {calculation_section}\n\n"
             f"### Additional Instructions\n"
             f"1. Generate your response strictly in JSON. The values in the JSON should be in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
