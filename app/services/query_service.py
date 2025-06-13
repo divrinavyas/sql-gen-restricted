@@ -854,6 +854,8 @@ def generate_group_info(groups_info, glossary, logger):
         math_analysis = calc.get("mathematical_analysis", {})
         expressions = math_analysis.get("suggested_expression", [])
         results = math_analysis.get("calculations", {}).get("custom_expression", [])
+        if not results:
+            results = math_analysis.get("custom_expression", [])
 
         section = f"\n#### Group: {group_label}\n"
 
