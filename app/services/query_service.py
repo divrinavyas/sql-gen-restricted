@@ -17,7 +17,7 @@ from app.services.chat_history import ChatHistoryManager
 from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
-from app.utils.convert_df_to_markdown import df_to_markdown
+from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
 from app.utils.json_response_formatter import (
     format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
@@ -626,6 +626,7 @@ async def generate_summary_response(
     if parse_success:
         # Format all fields to ensure proper markdown formatting
         formatted_json = format_json_response(parsed_json, logger)
+        formatted_json["glossary"] = glossary_to_markdown(glossary)
         logger.debug(f"Formatted Response: {formatted_json}")
 
         # Ensure sorting order is maintained in the answer
