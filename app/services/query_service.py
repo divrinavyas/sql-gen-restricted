@@ -21,6 +21,7 @@ from app.utils.convert_df_to_markdown import df_to_markdown
 from app.utils.json_response_formatter import (
     format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
+from app.utils.scaling import apply_scaling
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
@@ -264,7 +265,10 @@ async def execute_query_logic(
             # Collect all sql_outputs and calculations_results from the groups
             sql_outputs = []
             groups_info = []
+            narrative_summary_group_prompt = []
+            narrative_summary_group_prompt_idx = 1
             all_non_empty_group_calculation_results = []
+            glossary = backend_response.get("data", {}).get("glossary", [])
             logger.debug("group_results: {group_results}")
             for group_label, group_sql_outputs, group_calculations_results in group_results:
                 sql_outputs.append(
@@ -275,8 +279,29 @@ async def execute_query_logic(
                 )
                 if group_calculations_results:
                     all_non_empty_group_calculation_results.append(f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}")
+                if narrative_summary:
+                    if len(list(group_calculations_results.keys())) == 0: # No calculations results
+                        sub_query_temp = group_sql_outputs[0]["user_query"]
+                        sub_query_result_temp = group_sql_outputs[0]["response"]
+                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                        narrative_summary_group_prompt.append(f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}")
+                        narrative_summary_group_prompt_idx+=1
+                    else: # Calculations results are present
+                        sub_query_temp = group_calculations_results.get("interpretation", "")
+                        sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
+                        sub_query_result_temp = pd.DataFrame(sub_query_result_temp) if sub_query_result_temp else pd.DataFrame()
+                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                        narrative_summary_group_prompt.append(
+                            f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                        )
+                        narrative_summary_group_prompt_idx += 1
+
 
         else:
+            narrative_summary_group_prompt = [] # To prevent error in narrative summary
+
             follow_up = True
             (
                 backend_response,
@@ -297,6 +322,8 @@ async def execute_query_logic(
             all_non_empty_group_calculation_results = "\n\n".join(
                 all_non_empty_group_calculation_results
             )
+        if narrative_summary:
+            narrative_summary_group_prompt = "---\n\n".join(narrative_summary_group_prompt)
         summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,
@@ -307,6 +334,7 @@ async def execute_query_logic(
             narrative_summary,
             sql_outputs,
             all_non_empty_group_calculation_results,
+            narrative_summary_group_prompt,
             follow_up
         )
         logger.debug("generated summary response")
@@ -582,6 +610,7 @@ async def generate_summary_response(
     narrative_summary: bool = False,
     sql_outputs_section = None,
     calculation_section= None,
+    narrative_summary_group_prompt = None,
     follow_up=False
 
 ):
@@ -610,6 +639,7 @@ async def generate_summary_response(
         user_id,
         sql_outputs_section,
         calculation_section,
+        narrative_summary_group_prompt,
         follow_up
     )
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
@@ -943,6 +973,7 @@ def create_summary_prompt(
     user_id,
     sql_outputs_section = None,
     calculation_section = None,
+    narrative_summary_group_prompt=None,
     follow_up=False
 ):
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
@@ -1039,8 +1070,7 @@ def create_summary_prompt(
                 groups_info=groups_info,
                 response_prefix=response_prefix_prompt_param,
                 additional_instructions=additional_instructions_prompt_param,
-                sql_outputs_section=sql_outputs_section,
-                calculation_section=calculation_section
+                sub_queries_and_results=narrative_summary_group_prompt,
             )
         else:
             prompt = ""  # fallback, should not happen
