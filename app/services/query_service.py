@@ -180,7 +180,7 @@ async def execute_query_logic(
             },
             schema_name=payload.schema_name,
         )
-        
+
         follow_up = False
 
         if is_backend_call_needed:
@@ -261,9 +261,9 @@ async def execute_query_logic(
                         )
                         narrative_summary_group_prompt_idx += 1
 
-
         else:
             narrative_summary_group_prompt = [] # To prevent error in narrative summary
+            all_non_empty_group_calculation_results = []
 
             follow_up = True
             (
@@ -279,7 +279,11 @@ async def execute_query_logic(
                 chat_history=chat_history,
                 logger=logger,
             )
-            all_non_empty_group_calculation_results = group_calculations_results
+            if group_calculations_results:
+                for group in group_calculations_results:
+                    all_non_empty_group_calculation_results.append(
+                        f"Original_data:\n {group['original_data']}\n\nSuggested Mathematical Operation:{group['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group['mathematical_analysis']['custom_expression']}"
+                    )
 
         if isinstance(all_non_empty_group_calculation_results, list):
             all_non_empty_group_calculation_results = "\n\n".join(

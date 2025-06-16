@@ -23,54 +23,66 @@ class BackendCallEvaluator:
         rephrased_query = payload.query
         messages = []
 
+        has_sql = True
+        previous_user_query = None
+        previous_rephrased_query = None
+        previous_assistant_response = None
+
         # Fetch last 2 messages: expected to be 1 user + 1 assistant
         recent_messages = await chat_history_instance.get_conversation_messages(
-            n_messages=2
+            n_messages=30
         )
 
+        messages = []
         if recent_messages and recent_messages.get("messages"):
-            messages = recent_messages["messages"]
-
-            has_sql = True
-
-            previous_user_query = None
-            previous_rephrased_query = None
-            previous_assistant_response = None
+            messages = sorted(
+                recent_messages["messages"],
+                key=lambda m: m.get("sentAt") or 0,
+                reverse=True,
+            )
+            recent_messages["messages"] = messages
 
             for msg in messages:
                 content = msg.get("content", {})
                 role = msg.get("role")
 
                 if role == "user":
-                    previous_user_query = content.get("user_query", previous_user_query)
-                    previous_rephrased_query = content.get(
-                        "rephrased_query", previous_rephrased_query
-                    )
+                    if previous_user_query is None:
+                        previous_user_query = content.get("user_query", None)
+                    if previous_rephrased_query is None:
+                        previous_rephrased_query = content.get("rephrased_query", None)
                 elif role == "assistant":
-                    previous_assistant_response = content.get(
-                        "backend_response", previous_assistant_response
-                    )
-                
-                groups_info = content.get("groups_info")
-                
-                if isinstance(groups_info, list):
-                    for group_info in groups_info:
-                        queries = group_info.get("queries")
-                        if not isinstance(queries, list):
-                            continue  # skip malformed group
+                    if previous_assistant_response is None:
+                        previous_assistant_response = content.get(
+                            "backend_response", previous_assistant_response
+                        )
+                        groups_info = content.get("groups_info")
+                        if isinstance(groups_info, list):
+                            for group_info in groups_info:
+                                queries = group_info.get("queries")
+                                if not isinstance(queries, list):
+                                    continue  # skip malformed group
+                                for query in queries:
+                                    if not isinstance(query, dict):
+                                        continue  # skip malformed query
+                                    if not query.get("sql_query"):
+                                        has_sql = False
+                                        break  # break out of queries loop
+                                if not has_sql:
+                                    break  # break out of groups loop
 
-                        for query in queries:
-                            if not isinstance(query, dict):
-                                continue  # skip malformed query
+                # Early exit if both found
+                if (
+                    previous_user_query is not None
+                    and previous_assistant_response is not None
+                ):
+                    break
 
-                            if not query.get("sql_query"):
-                                has_sql = False
-                                break  # break out of queries loop
-
-                        if not has_sql:
-                            break  # break out of groups loop
             if has_sql:
-                if previous_assistant_response.get("response_type") != "ambiguity_clarification":                    
+                if (
+                    previous_assistant_response.get("response_type")
+                    != "ambiguity_clarification"
+                ):
                     # Prepare LLM prompt
                     llm_prompt = should_call_backend_prompt(
                         query=payload.query,
@@ -93,13 +105,17 @@ class BackendCallEvaluator:
                     llm_response_time = time.time() - start_llm_timer
 
                     logger.debug(f"LLM Response Time: {llm_response_time}")
-                    logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
+                    logger.debug(
+                        f"should_call_backend llm decision (raw): {llm_decision_raw}"
+                    )
 
                     # Parse JSON safely
                     llm_response_str = llm_decision_raw.get("response", "")
                     if isinstance(llm_response_str, str):
                         try:
-                            llm_decision = json.loads(llm_response_str.strip().strip("`"))
+                            llm_decision = json.loads(
+                                llm_response_str.strip().strip("`")
+                            )
                             is_backend_call_needed = llm_decision.get(
                                 "backend_call_needed", True
                             )
@@ -128,11 +144,11 @@ def should_call_backend_prompt(
         The previous user question:
         "{previous_user_query}"
 
-        The previous user rephreased query:
-        "{previous_rephrased_query}
+        The previous user rephrased query:
+        "{previous_rephrased_query}"
 
         The assistant's previous response (may include structured data like tables, summaries, or metrics):
-        {json.dumps(previous_assistant_response, indent=2)}
+        "{json.dumps(previous_assistant_response, indent=2)}"
 
         Your task:
         1. Decide whether the latest user question requires a new backend call or can be answered using the previous assistant response.
@@ -334,7 +350,6 @@ async def process_calculations_for_follow_up(auth_token, data, logger, dataframe
     **Input Data:**  
     {data}
     """
-
 
     start_time = time.time()
     llama = PepXLlama(
