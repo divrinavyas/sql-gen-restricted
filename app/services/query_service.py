@@ -21,20 +21,13 @@ from app.utils.convert_df_to_markdown import df_to_markdown
 from app.utils.json_response_formatter import (
     format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
-from app.utils.scaling import apply_scaling
+from app.utils.scaling import (apply_scaling, format_large_number, get_scale_from_glossary, Scale)
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
 SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
 WAREHOUSE_STATE_POLL_API = settings.sql_exec_hostname + "/api/get_warehouse_state"
 WAREHOUSE_START_API = settings.sql_exec_hostname + "/api/start_warehouse"
-
-class Scale(str, Enum):
-    NONE = "None"
-    THOUSANDS = "Thousands"
-    MILLIONS = "Millions"
-    BILLIONS = "Billions"
-    ABSOLUTE = "Absolute"
 
 async def get_warehouse_state():
     ssl_context = get_ssl_context()
@@ -154,36 +147,6 @@ async def timed_request(method, url, headers=None, payload=None, logger=None):
                     message = response_json.get("message", "")
                 raise Exception(status_code, message, tb)
         return response_json
-
-def format_large_number(num, scale = Scale.NONE):
-    """
-    Formats a number into a human-readable string.
-
-    - If scale == 'Thousands', divide by 1,000 and return with 'K'
-    - If scale == 'Millions', divide by 1,000,000 and return with 'M'
-    - If scale == 'Billions', divide by 1,000,000,000 and return with 'B'
-    - If scale == 'Absolute', return rounded number without any suffix
-    - If scale == 'None' or unspecified, auto-scale using M/K logic
-    """
-    try:
-        if scale == Scale.THOUSANDS:
-            return f"{round(num / 1_000, 3):,.2f}K"
-        elif scale == Scale.MILLIONS:
-            return f"{round(num / 1_000_000, 3):,.2f}M"
-        elif scale == Scale.BILLIONS:
-            return f"{round(num / 1_000_000_000, 3):,.2f}B"
-        elif scale == Scale.ABSOLUTE:
-            return f"{round(num, 3):,.2f}"
-        else:
-            # Auto-scale
-            if abs(num) >= 1_000_000:
-                return f"{round(num / 1_000_000, 3):,.2f}M"
-            elif abs(num) >= 1_000:
-                return f"{round(num / 1_000, 3):,.2f}K"
-            else:
-                return f"{round(num, 3):,.2f}"
-    except Exception:
-        return str(num)
 
 async def execute_query_logic(
     payload: QueryPayload, auth_token: str, user_email: str, logger
@@ -799,21 +762,6 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
     }
 
 def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
-    def get_scale_from_glossary():
-        if any(item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", []) for item in
-               glossary):
-            return "Thousands"
-        if any(item.get("term", "").lower() == "millions" and "Scale" in item.get("business_type", []) for item in
-               glossary):
-            return "Millions"
-        if any(item.get("term", "").lower() == "billions" and "Scale" in item.get("business_type", []) for item in
-               glossary):
-            return "Billions"
-        if any(item.get("term", "").lower() == "absolute" and "Scale" in item.get("business_type", []) for item in
-               glossary):
-            return "Absolute"
-        return None
-
     def format_response_with_scaling(response, scale):
         formatted_response_scaled = {}
 
@@ -839,25 +787,8 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
                     # Create DataFrame directly from parsed headers and rows
                     df = pd.DataFrame(data, columns=headers)
 
-                    # Process numeric columns - force conversion for large numbers
-                    for col in df.columns:
-                        # Check for month/date columns - these usually shouldn't be converted to numeric
-                        is_month_col = col.upper() in ['QUARTER', 'QTR', 'Q', 'MNTH', 'MONTH', 'MO', 'MTH', 'MONTH_NAME']
-                        
-                        if not is_month_col:
-                            # Convert to numeric more aggressively for scaling
-                            df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='ignore')
-                        
-                        # Special handling for Quarter/Month columns that got converted to numeric
-                        if is_month_col and pd.api.types.is_numeric_dtype(df[col]):
-                            # Format quarters/months as integers without decimals
-                            df[col] = df[col].astype(int).astype(str)
-                        # Apply scaling to numeric columns that aren't month/date columns
-                        elif pd.api.types.is_numeric_dtype(df[col]):
-                            # For large numbers, default to millions if scale is not specified
-                            actual_scale = Scale.MILLIONS if scale == Scale.NONE else scale
-                            # Apply formatting to all numeric values, even if they're in rows with empty month names
-                            df[col] = df[col].apply(lambda x: format_large_number(x, actual_scale) if pd.notna(x) else '')
+                    # Apply scaling using the apply_scaling function
+                    df = apply_scaling(df, glossary)
 
                     # Convert back to markdown
                     return df_to_markdown(df)
@@ -891,7 +822,7 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
         return formatted_response_scaled if formatted_response_scaled else response
 
     output = "### SQL Outputs & Calculations\n"
-    scale = get_scale_from_glossary()
+    scale = get_scale_from_glossary(glossary)
 
     for group in groups_info:
         group_label = group.get("group_label", "Unknown Group")
@@ -994,7 +925,7 @@ def create_summary_prompt(
         "     - `$-4.3` should be formatted as `$(4.3)`\n"
         "     - `-500K` should be formatted as `(500)K`\n"
         "     - `-$50M` should be formatted as `$(50)M`\n"
-        "     - STRICTLY AVOID double parentheses - `((1.11))%` should be `(1.11)%`\n"
+        "     - STRICTLY AVOID double parentheses - `((1.11))%` should be `(1.11)%` and wrong representations - `$(-2,000.15)M` should be `$(2,000.15)M`\n"
         "     - STRICTLY AVOID parentheses around units - `$(36.36M)` should be `$(36.36)M`\n"
         "     - Always ensure the format is `(number)unit` - currency symbols stay outside parentheses\n"
         "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"

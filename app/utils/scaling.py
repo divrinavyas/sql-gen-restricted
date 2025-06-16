@@ -1,5 +1,6 @@
 import pandas as pd
 from enum import Enum
+
 class Scale(str, Enum):
     NONE = "None"
     THOUSANDS = "Thousands"
@@ -18,6 +19,14 @@ def format_large_number(num, scale = Scale.NONE):
     - If scale == 'None' or unspecified, auto-scale using M/K logic
     """
     try:
+        # Convert scientific notation to float if string
+        if isinstance(num, str):
+            try:
+                num = float(num)
+            except ValueError:
+                return num
+                
+        # Handle explicit scaling
         if scale == Scale.THOUSANDS:
             return f"{round(num / 1_000, 3):,.2f}K"
         elif scale == Scale.MILLIONS:
@@ -27,14 +36,16 @@ def format_large_number(num, scale = Scale.NONE):
         elif scale == Scale.ABSOLUTE:
             return f"{round(num, 3):,.2f}"
         else:
-            # Auto-scale
-            if abs(num) >= 1_000_000:
+            # Auto-scale - handle potential scientific notation values
+            abs_num = abs(float(num))
+            if abs_num >= 1_000_000:
                 return f"{round(num / 1_000_000, 3):,.2f}M"
-            elif abs(num) >= 1_000:
+            elif abs_num >= 1_000:
                 return f"{round(num / 1_000, 3):,.2f}K"
             else:
                 return f"{round(num, 3):,.2f}"
-    except Exception:
+    except Exception as e:
+        # Return the original value as string if any error occurs
         return str(num)
 
 def get_scale_from_glossary(glossary):
