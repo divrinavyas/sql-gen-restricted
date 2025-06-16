@@ -31,6 +31,8 @@ class BackendCallEvaluator:
         if recent_messages and recent_messages.get("messages"):
             messages = recent_messages["messages"]
 
+            has_sql = True
+
             previous_user_query = None
             previous_rephrased_query = None
             previous_assistant_response = None
@@ -48,46 +50,65 @@ class BackendCallEvaluator:
                     previous_assistant_response = content.get(
                         "backend_response", previous_assistant_response
                     )
-            
-            if not previous_assistant_response["response_type"] == "ambiguity_clarification":
-                # Prepare LLM prompt
-                llm_prompt = should_call_backend_prompt(
-                    query=payload.query,
-                    previous_user_query=previous_user_query,
-                    previous_rephrased_query=previous_rephrased_query,
-                    previous_assistant_response=previous_assistant_response,
-                )
-                logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
+                
+                groups_info = content.get("groups_info")
+                
+                if isinstance(groups_info, list):
+                    for group_info in groups_info:
+                        queries = group_info.get("queries")
+                        if not isinstance(queries, list):
+                            continue  # skip malformed group
 
-                # LLM invocation
-                start_llm_timer = time.time()
-                restricted_llm = PepXLlama(
-                    bearer_token=auth_token,
-                    max_token=500,
-                    temperature=0,
-                    top_n=1,
-                    logger=logger,
-                )
-                llm_decision_raw = await restricted_llm.invoke(llm_prompt)
-                llm_response_time = time.time() - start_llm_timer
+                        for query in queries:
+                            if not isinstance(query, dict):
+                                continue  # skip malformed query
 
-                logger.debug(f"LLM Response Time: {llm_response_time}")
-                logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
+                            if not query.get("sql_query"):
+                                has_sql = False
+                                break  # break out of queries loop
 
-                # Parse JSON safely
-                llm_response_str = llm_decision_raw.get("response", "")
-                if isinstance(llm_response_str, str):
-                    try:
-                        llm_decision = json.loads(llm_response_str.strip().strip("`"))
-                        is_backend_call_needed = llm_decision.get(
-                            "backend_call_needed", True
-                        )
-                        rephrased_query = llm_decision.get("rephrased_query", None)
-                    except json.JSONDecodeError as e:
-                        logger.error(f"Failed to parse LLM response as JSON: {e}")
-                        raise ValueError("LLM did not return valid JSON.")
-                else:
-                    raise ValueError("LLM response missing or not a string.")
+                        if not has_sql:
+                            break  # break out of groups loop
+            if has_sql:
+                if previous_assistant_response.get("response_type") != "ambiguity_clarification":                    
+                    # Prepare LLM prompt
+                    llm_prompt = should_call_backend_prompt(
+                        query=payload.query,
+                        previous_user_query=previous_user_query,
+                        previous_rephrased_query=previous_rephrased_query,
+                        previous_assistant_response=previous_assistant_response,
+                    )
+                    logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
+
+                    # LLM invocation
+                    start_llm_timer = time.time()
+                    restricted_llm = PepXLlama(
+                        bearer_token=auth_token,
+                        max_token=500,
+                        temperature=0,
+                        top_n=1,
+                        logger=logger,
+                    )
+                    llm_decision_raw = await restricted_llm.invoke(llm_prompt)
+                    llm_response_time = time.time() - start_llm_timer
+
+                    logger.debug(f"LLM Response Time: {llm_response_time}")
+                    logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
+
+                    # Parse JSON safely
+                    llm_response_str = llm_decision_raw.get("response", "")
+                    if isinstance(llm_response_str, str):
+                        try:
+                            llm_decision = json.loads(llm_response_str.strip().strip("`"))
+                            is_backend_call_needed = llm_decision.get(
+                                "backend_call_needed", True
+                            )
+                            rephrased_query = llm_decision.get("rephrased_query", None)
+                        except json.JSONDecodeError as e:
+                            logger.error(f"Failed to parse LLM response as JSON: {e}")
+                            raise ValueError("LLM did not return valid JSON.")
+                    else:
+                        raise ValueError("LLM response missing or not a string.")
 
         return is_backend_call_needed, rephrased_query, messages
 
