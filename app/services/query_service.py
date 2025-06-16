@@ -323,7 +323,7 @@ async def execute_query_logic(
                 all_non_empty_group_calculation_results
             )
         if narrative_summary:
-            narrative_summary_group_prompt = "---\n\n".join(narrative_summary_group_prompt)
+            narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
         summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,

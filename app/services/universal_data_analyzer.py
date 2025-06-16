@@ -215,8 +215,41 @@ class UniversalDataAnalyzer:
             - "percentage of" for percentage composition formulas
         - Include the column name(s) being analyzed
         - If time periods or contexts are apparent from the data, include them naturally
+        - Use all the sub_query information to create the description
 
         **Description Examples:**
+        Example 1:
+          sub_query_A: "Retrieve NOPBT from Actuals for 2024 for EMEA by BU"
+          sub_query_B: "Retrieve NOPBT from Adjusted ledger for 2024 for EMEA by BU"
+          reference calculation expression: ['(A - B) / B * 100']
+          description should be: What is the percentage growth in NOPBT from Actuals to Adjusted ledger for 2024 for EMEA by BU?
+        
+        Example 2:
+          sub_query_A: "Retrieve Net Revenue from Actuals for 2024 in EMEA by BU"
+          sub_query_B: "Retrieve Net Revenue from Adjusted ledger for 2024 in EMEA by BU"
+          reference calculation expression: ['(A - B) / B * 100']
+          description should be: What is the percentage growth in Net Revenue from Actuals to Adjusted ledger for 2024 for EMEA by BU?
+        
+        Example 3:
+          sub_query_A: "Retrieve Net Revenue from Actuals for EMEA in 2024, split by BU"
+          sub_query_B: "Retrieve Net Revenue from Plan for EMEA in 2024, split by BU"
+          reference calculation expression: ['A - B']
+          description should be: What is the difference between Net Revenue vs Plan for 2024 for EMEA by BU?
+        
+        Example 4:
+          sub_query_A: "Retrieve NOPBT from Actuals for EMEA in 2024, split by BU"
+          sub_query_B: "Retrieve NOPBT from Plan for EMEA in 2024, split by BU"
+          reference calculation expression: ['A - B']
+          description should be: What is the difference between NOPBT vs Plan for 2024 for EMEA by BU?
+        
+        Example 4:
+          sub_query_A: "Retrieve All OpEx from Actuals ledger for 2024 for EMEA, split by BU"
+          sub_query_B: "Retrieve All OpEx from Adjusted ledger for 2024 for EMEA, split by BU"
+          reference calculation expression: ['(A - B) / B * 100']
+          description should be: What is the Opex growth for 2024 for EMEA by BU?
+          
+          
+        Following operations could be available in the input data:
         - `df1['Revenue'] - df2['Revenue']` → "What is the absolute difference in Revenue?"
         - `((df1['NOPBT'] - df2['NOPBT']) / df2['NOPBT']) * 100` → "What is the percentage growth in NOPBT?"
         - `df1['Sales'] / df2['Sales']` → "What is the ratio of Sales?"
