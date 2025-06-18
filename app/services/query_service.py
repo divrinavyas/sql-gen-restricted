@@ -17,11 +17,12 @@ from app.services.chat_history import ChatHistoryManager
 from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
-from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
 from app.utils.json_response_formatter import (
     format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
-from app.utils.scaling import (apply_scaling, format_large_number, get_scale_from_glossary, Scale)
+from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
+from app.utils.scaling import (Scale, apply_scaling, format_large_number,
+                               get_scale_from_glossary)
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
@@ -280,10 +281,9 @@ async def execute_query_logic(
                 logger=logger,
             )
             if group_calculations_results:
-                for group in group_calculations_results:
-                    all_non_empty_group_calculation_results.append(
-                        f"Original_data:\n {group['original_data']}\n\nSuggested Mathematical Operation:{group['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group['mathematical_analysis']['custom_expression']}"
-                    )
+                all_non_empty_group_calculation_results.append(
+                    f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['custom_expression']}"
+                )
 
         if isinstance(all_non_empty_group_calculation_results, list):
             all_non_empty_group_calculation_results = "\n\n".join(
