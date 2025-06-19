@@ -17,6 +17,7 @@ from app.services.chat_history import ChatHistoryManager
 from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
+from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
 from app.utils.json_response_formatter import (
     format_json_response, sanitize_and_parse_json_response)
@@ -180,7 +181,7 @@ async def execute_query_logic(
             },
             schema_name=payload.schema_name,
         )
-        
+
         follow_up = False
 
         if is_backend_call_needed:
@@ -242,24 +243,23 @@ async def execute_query_logic(
                 )
                 if group_calculations_results:
                     all_non_empty_group_calculation_results.append(f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}")
-                if narrative_summary:
-                    if len(list(group_calculations_results.keys())) == 0: # No calculations results
-                        sub_query_temp = group_sql_outputs[0]["user_query"]
-                        sub_query_result_temp = group_sql_outputs[0]["response"]
-                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
-                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
-                        narrative_summary_group_prompt.append(f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}")
-                        narrative_summary_group_prompt_idx+=1
-                    else: # Calculations results are present
-                        sub_query_temp = group_calculations_results.get("interpretation", "")
-                        sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
-                        sub_query_result_temp = pd.DataFrame(sub_query_result_temp) if sub_query_result_temp else pd.DataFrame()
-                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
-                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
-                        narrative_summary_group_prompt.append(
-                            f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
-                        )
-                        narrative_summary_group_prompt_idx += 1
+                if len(list(group_calculations_results.keys())) == 0: # No calculations results
+                    sub_query_temp = group_sql_outputs[0]["user_query"]
+                    sub_query_result_temp = group_sql_outputs[0]["response"]
+                    sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                    sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                    narrative_summary_group_prompt.append(f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}")
+                    narrative_summary_group_prompt_idx+=1
+                else: # Calculations results are present
+                    sub_query_temp = group_calculations_results.get("interpretation", "")
+                    sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
+                    sub_query_result_temp = pd.DataFrame(sub_query_result_temp) if sub_query_result_temp else pd.DataFrame()
+                    sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                    sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                    narrative_summary_group_prompt.append(
+                        f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                    )
+                    narrative_summary_group_prompt_idx += 1
 
 
         else:
@@ -285,8 +285,7 @@ async def execute_query_logic(
             all_non_empty_group_calculation_results = "\n\n".join(
                 all_non_empty_group_calculation_results
             )
-        if narrative_summary:
-            narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
+        narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
         summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,
@@ -441,6 +440,7 @@ async def process_groups(backend_response, user_id, conversation_id, auth_token,
             try:
                 value = result["mathematical_analysis"]["calculations"]["custom_expression"]
                 dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
+                dataframe_idx += 1
             except (KeyError, IndexError, TypeError):
                 pass
 
@@ -474,6 +474,13 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
     sql_queries = group_obj.get("sql_response", [])
     calculation_expressions = group_obj.get("calculation")
     calculation_expressions = [e.strip() for e in calculation_expressions if isinstance(e, str) and e.strip()]
+    if calculation_expressions:
+        volume_flag = False
+        for query_obj in sql_queries:
+            if query_obj.get("metric_category", "").lower() == "volume":
+                volume_flag = True
+                volume_subquery_label = query_obj.get("label")
+                break
     sql_outputs = []
     calculations_results = {}
     sql_time_total = 0  # Initialize SQL time accumulator
@@ -485,7 +492,6 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
         for query_obj in sql_queries
         if query_obj.get("type") == "sql"
     ]
-
 
     logger.debug(f"SQL queries: {[{k: v for k, v in s.items() if k != 'filled_in_prompt'} for s in sql_queries if s.get('type') == 'sql']}")
     # Gather results without raising exceptions immediately
@@ -500,6 +506,16 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
         outputs, sql_time = result
         sql_outputs.extend(outputs)
         sql_time_total += sql_time  # Accumulate SQL time from each query
+
+    # Only dominant volume units should be passed to calculations
+    if calculation_expressions and volume_flag:
+        for sql_output in sql_outputs:
+            if sql_output.get("sql_query_label") == volume_subquery_label:
+                df = sql_output.get("response")
+                df = filter_by_dominant_unit(df, logger)
+                sql_output["response"] = df
+
+
 
     if calculation_expressions:
         try:
@@ -618,7 +634,7 @@ async def generate_summary_response(
 
     logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
     llm_text_response = summary_response.get('response', '')
-    
+
     # Parse and sanitize the LLM response
     parsed_json, parse_success = sanitize_and_parse_json_response(llm_text_response, logger)
     logger.debug(f"sanitized Response: {parsed_json}")
@@ -643,7 +659,7 @@ async def generate_summary_response(
                 is_header = False
                 is_separator = False
                 table_context = ""  # Store text leading to a table for context
-                
+
                 # First pass: split content into sections of text and tables, preserving context
                 for i, line in enumerate(lines):
                     if line.strip().startswith("|") and line.strip().endswith("|"):
@@ -656,7 +672,7 @@ async def generate_summary_response(
                                 sections.append({"type": "text", "content": current_section})
                                 current_section = []
                             current_table = []
-                        
+
                         # Check if it's a table separator (| --- | --- |)
                         if "---" in line and in_table and len(current_table) == 1:
                             is_separator = True
@@ -694,18 +710,18 @@ async def generate_summary_response(
                             in_table = False
                             is_header = False
                         current_section.append(line)
-                
+
                 # Add any remaining content
                 if in_table and current_table:
                     sections.append({"type": "table", "content": current_table, "context": table_context})
                 elif current_section:
                     sections.append({"type": "text", "content": current_section})
-                
+
                 if not follow_up:
                     # Second pass: process each section (preserving order)
                     sort_descending = "higher to lower" in payload.query.lower() or "descending" in payload.query.lower()
                     processed_lines = []
-                    
+
                     # Process each section in order
                     for section in sections:
                         if section["type"] == "text":
@@ -716,23 +732,23 @@ async def generate_summary_response(
                             table = section["content"]
                             headers = []
                             data_rows = []
-                            
+
                             for row in table:
                                 if row[3] in ["header", "separator"]:
                                     headers.append(row[2])
                                 else:
                                     data_rows.append(row)
-                            
+
                             # Sort data rows
                             sorted_data = sorted(
                                 data_rows,
                                 key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
                             )
-                            
+
                             # Combine headers and sorted data
                             processed_lines.extend(headers)
                             processed_lines.extend([row[2] for row in sorted_data])
-                
+
                     # Update the formatted JSON answer
                     formatted_json["answer"] = "\n".join(processed_lines)
 
@@ -776,7 +792,7 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
                     headers = [header.strip() for header in lines[0].split('|') if header.strip()]
                     data_lines = lines[2:]  # Skip header and separator
                     data = []
-                    
+
                     # Process each data line, ensuring we capture empty cells properly
                     for line in data_lines:
                         cells = line.split('|')[1:-1]  # Skip the first and last empty parts from split
@@ -784,7 +800,7 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
                         row_data = [cell.strip() for cell in cells]
                         if len(row_data) == len(headers):
                             data.append(row_data)
-                    
+
                     # Create DataFrame directly from parsed headers and rows
                     df = pd.DataFrame(data, columns=headers)
 
@@ -944,9 +960,13 @@ def create_summary_prompt(
         f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\"\n"
         f"}}\n"
         f"```\n"
-        f"   - The `answer` key is mandatory and must contain the main response\n"
-        f"   - If there is any Calculation Result(s) then it is the main response and should included as the value of `answer` key\n"
+        f"   - The `answer` key is mandatory and must contain the response to main queries\n"
+        f"   - If there is any Calculation Result(s) then it is the response to main query and should included as the value of `answer` key\n"
         f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"
+        f"   - The `calculations` key shows intermediate results and calculation steps taken to produce the final result\n"
+        f"   - The calculation steps should be in a language that can be understood by a user and must not contain suggested expressions.\n"
+        f"   - Do not use dataframe operations like `df['column']` or `df.loc[]` in the calculations value\n"
+        f"   - The `calculations` key should not contain the final result or answer\n"
         f"   - Include other keys only if they are relevant to the query\n"
         f"   - You may add other keys beyond these if needed for better organization\n"
         f"   - All values must be valid markdown strings (not objects or arrays)\n"
@@ -956,14 +976,7 @@ def create_summary_prompt(
         f"   - Ensure the JSON is valid and properly formatted\n"
         f"   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
         f"   - **CRITICAL**: There must be two \\n characters (\\n\\n) before and after each table.\n"
-        f"     ```\n"
-        f"     \\n\\n\n"
-        f"     | Column1 | Column2 |\n"
-        f"     | --- | --- |\n"
-        f"     | Value1 | Value2 |\n"
-        f"     \\n\\n\n"
-        f"     ```\n"
-        f"   - OR\n"
+        f"   - **CRITICAL**: Follow the example below for formatting tables:\n"
         f"   ```\n"
         f"     \\n\\n\n"
         f"     | Column1 | Column2 |\\n"
@@ -1026,8 +1039,7 @@ def create_summary_prompt(
                 if glossary
                 else ""
             )
-            + f"{groups_info}\n\n"
-            + f"Result of Group Calculations: {calculation_section}\n\n"
+            + f"{narrative_summary_group_prompt}\n\n"
             f"### Additional Instructions\n"
             f"1. Generate your response strictly in JSON. The values in the JSON should be in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
@@ -1056,7 +1068,7 @@ def create_summary_prompt(
             + f"{additional_instructions}"
             + f"{json_format_instructions}"
         )
-    
+
     if follow_up:
         prompt += f"""
             ---
