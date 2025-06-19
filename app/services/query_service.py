@@ -22,7 +22,9 @@ from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
 from app.utils.json_response_formatter import (
     format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
-from app.utils.scaling import (apply_scaling, format_large_number, get_scale_from_glossary, Scale)
+from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
+from app.utils.scaling import (Scale, apply_scaling, format_large_number,
+                               get_scale_from_glossary)
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
@@ -261,9 +263,9 @@ async def execute_query_logic(
                     )
                     narrative_summary_group_prompt_idx += 1
 
-
         else:
             narrative_summary_group_prompt = [] # To prevent error in narrative summary
+            all_non_empty_group_calculation_results = []
 
             follow_up = True
             (
@@ -279,7 +281,10 @@ async def execute_query_logic(
                 chat_history=chat_history,
                 logger=logger,
             )
-            all_non_empty_group_calculation_results = group_calculations_results
+            if group_calculations_results:
+                all_non_empty_group_calculation_results.append(
+                    f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['custom_expression']}"
+                )
 
         if isinstance(all_non_empty_group_calculation_results, list):
             all_non_empty_group_calculation_results = "\n\n".join(
