@@ -1,13 +1,10 @@
 import asyncio
 import traceback
 import time
-import requests
-import aiohttp
 
 from fastapi import APIRouter, Depends
 from fastapi import HTTPException
 from pydantic import BaseModel
-from typing import Optional
 
 from app.models.query import (
     QueryPayload,
@@ -28,13 +25,17 @@ from app.utils.keyvault_secrets import get_settings
 settings = get_settings()
 router = APIRouter()
 
+
 # Token exchange models
 class TokenExchangeRequest(BaseModel):
     """Request model for token exchange endpoint."""
+
     okta_token: str
+
 
 class TokenExchangeResponse(BaseModel):
     """Response model for token exchange endpoint."""
+
     microsoft_token: str
 
 
@@ -56,18 +57,10 @@ async def execute_query(
     logger.info(f"Executing query : {payload.query}")
     message = "The server has encountered an issue. Please try again after some time or rephrase the query."
     try:
-        # Exchange the bearer token for a Microsoft token
-        microsoft_token = await exchange_token(bearer_token, logger)
-        
-        # If token exchange fails, continue with the original token
-        if not microsoft_token:
-            logger.warning("Token exchange failed, continuing with original bearer token")
-            microsoft_token = bearer_token
-            
         # Run both tasks in parallel
         warehouse_task = asyncio.create_task(get_warehouse_state())
         query_task = asyncio.create_task(
-            execute_query_logic(payload, microsoft_token, userid, logger)
+            execute_query_logic(payload, bearer_token, userid, logger)
         )
 
         # Wait for warehouse state to complete first
@@ -141,48 +134,3 @@ async def execute_query(
                 "time_taken": round(total_time, 2),
             },
         ) from e
-
-async def exchange_token(bearer_token: str, logger):
-    """
-    Exchanges an Okta bearer token for a Microsoft token using the SQL-Exec service.
-    
-    Args:
-        bearer_token: The Okta token to exchange
-        logger: Logger instance for logging
-        
-    Returns:
-        str: The Microsoft token for Databricks authentication
-    """
-    try:
-        logger.info("Initiating token exchange with SQL-Exec service")
-        sql_exec_host = settings.sql_exec_hostname
-        # sql_exec_host = "http://localhost:6166"
-        exchange_token_url = f"{sql_exec_host}/api/v1/exchange_token"
-        
-        payload = {
-            "okta_token": bearer_token
-        }
-        
-        from app.services import get_ssl_context
-        ssl_context = get_ssl_context()
-        
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                exchange_token_url, 
-                json=payload,
-                ssl=ssl_context
-            ) as response:
-                if response.status != 200:
-                    logger.error(f"Token exchange failed with status {response.status}")
-                    error_detail = await response.text()
-                    logger.error(f"Error details: {error_detail}")
-                    return None
-                
-                response_data = await response.json()
-                microsoft_token = response_data.get("microsoft_token", "")
-                logger.info("Token exchange completed successfully")
-                return microsoft_token
-    except Exception as e:
-        logger.error(f"Error during token exchange: {str(e)}")
-        logger.error(traceback.format_exc())
-        return None
