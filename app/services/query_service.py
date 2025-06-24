@@ -179,26 +179,28 @@ async def timed_request(method, url, headers=None, payload=None, logger=None):
         async with session.request(
             method, url, headers=headers, json=payload, ssl=ssl_context
         ) as response:
-            response_json = await response.json()
-            logger.info(f"Response received from service: {url}")
-            if response.status != 200:
-                status_code = (
-                    response_json["status_code"]
-                    if "status_code" in response_json.keys()
-                    else 500
-                )
-                tb = ""
-                message = ""
-                if "detail" in response_json.keys() and isinstance(
-                    response_json["detail"], dict
-                ):
-                    details = response_json.get("detail")
-                    message = details.get("message", "")
-                    tb = details.get("traceback", "")
-                elif "message" in response_json.keys():
-                    message = response_json.get("message", "")
-                raise Exception(status_code, message, tb)
-        return response_json
+            if response.status == 200:
+                response_json = await response.json()
+                logger.info(f"Response received from service: {url}")
+                return response_json
+
+            # Handle error
+            status_code = response.status
+            tb = ""
+            message = ""
+            try:
+                response_json = await response.json()
+                status_code = response_json.get("status_code", status_code)
+                detail = response_json.get("detail")
+                if isinstance(detail, dict):
+                    message = detail.get("message", str(response_json))
+                    tb = detail.get("traceback", "")
+                else:
+                    message = response_json.get("message", str(response_json))
+            except Exception:
+                message = await response.text()
+
+            raise Exception(status_code, message, tb)
 
 
 async def execute_query_logic(
@@ -246,25 +248,24 @@ async def execute_query_logic(
                 f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
             )
 
-            # Exchange the bearer token for a Microsoft token after fetching backend response
-            microsoft_token = await exchange_token(auth_token, logger)
-
-            # If token exchange fails, continue with the original token
-            if not microsoft_token:
-                logger.warning(
-                    "Token exchange failed, continuing with original bearer token"
-                )
-                microsoft_token = auth_token
-
             narrative_summary = False
             # Only get narrative_summary from backend_response if show_summary is True
             if payload.show_summary:
                 narrative_summary = backend_response.get("data", {}).get(
                     "narrative_summary", ""
                 )
-                logger.debug(
-                    f"Narrative summary: {narrative_summary}"
-                )  # Process groups with needs_data_retrieval=True
+                logger.debug(f"Narrative summary: {narrative_summary}")
+
+            # Check if there's a valid SQL response before exchanging token
+            sql_response = backend_response.get("data", {}).get("sql_query", {})
+            if sql_response and sql_response.get("code", 200) == 200:
+                # Exchange the bearer token for a Microsoft token only if there's a SQL response
+                microsoft_token = await exchange_token(auth_token, logger)
+            else:
+                # Use the original auth token if no SQL response
+                microsoft_token = auth_token
+
+            # Process groups with needs_data_retrieval=True
             group_results, sql_time_total, llm_time_total = await process_groups(
                 backend_response=backend_response,
                 user_id=user_email,
