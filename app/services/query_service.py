@@ -1,3 +1,4 @@
+from app.utils.convert_df_to_records import convert_df_to_records
 import asyncio
 import json
 import string
@@ -224,7 +225,7 @@ async def execute_query_logic(
                     content={"backend_response": backend_response.get("data")},
                     schema_name=payload.schema_name
                 )
-                return build_response(backend_response, [], {}, exec_time)
+                return build_response(backend_response, [], {}, exec_time, charts=[])
 
             # Collect all sql_outputs and calculations_results from the groups
             sql_outputs = []
@@ -291,6 +292,7 @@ async def execute_query_logic(
             )
         if narrative_summary:
             narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
+        #summary_response, summary_time, charts = await generate_summary_response(
         summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,
@@ -348,7 +350,7 @@ async def execute_query_logic(
         logger.debug(f"persist_response: {persist_response}")
 
         return build_response(
-            backend_response, sql_outputs, summary_response, exec_time
+            backend_response, sql_outputs, summary_response, exec_time, charts=charts
         )
     except Exception:
         raise
@@ -620,6 +622,10 @@ async def generate_summary_response(
     summary_response = await llama.invoke(prompt)
     summary_time = time.time() - start_time
 
+    # charts = await generate_chart_metadata(
+    #     summary_response, sql_outputs_section or [], logger, llama
+    # )
+
     logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
     llm_text_response = summary_response.get('response', '')
     
@@ -744,12 +750,65 @@ async def generate_summary_response(
         logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")
     else:
         # If JSON parsing fails, use the fallback response
-        logger.warning(f"Using fallback response structure with original text as answer")
+        logger.warning("Using fallback response structure with original text as answer")
         summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
 
+    #return summary_response, summary_time, charts
     return summary_response, summary_time
 
-def build_response(backend_response, sql_outputs, summary_response, exec_time):
+
+
+
+# Before json.dumps(), convert any DataFrame objects in sql_outputs
+def prepare_sql_outputs_for_json(sql_outputs):
+    """Convert any DataFrames in sql_outputs to JSON-serializable format."""
+    if isinstance(sql_outputs, list):
+        for sql_output in sql_outputs:
+            if isinstance(sql_output, dict) and "queries" in sql_output:
+                for query in sql_output["queries"]:
+                    if "response" in query:
+                        query["response"] = convert_df_to_records(query["response"])
+    return sql_outputs
+
+
+async def generate_chart_metadata(
+    summary_response: dict, sql_outputs: list, logger, llama: PepXLlama
+) -> list:
+    
+    serializable_sql_outputs = prepare_sql_outputs_for_json(sql_outputs)
+    json_result = json.dumps(serializable_sql_outputs)
+        
+    """
+    Use LLM to suggest chart types and metadata based on the summary and sql_outputs.
+    Returns a list of chart metadata dicts.
+    """
+    chart_prompt = (
+        "You are a data visualization expert. Given the following summary and SQL/table outputs, "
+        "suggest the most appropriate chart(s) to visualize the key insights. "
+        "For each chart, return a JSON object with: 'type' (bar, line, pie, etc.), 'data' (labels, datasets), "
+        "'options' (optional), and a short 'title'. If multiple charts are appropriate, return a list.\n"
+        "Summary:\n" + str(summary_response.get("response", "")) + "\n"
+        "SQL Outputs (as JSON):\n" + json_result + "\n"
+        "Respond ONLY with a JSON array of chart objects, no commentary."+ "\n"
+        "Return a pure JSON object only (not a string)."+ "\n"
+        "No explanation, markdown/code block markers, or extra text."+ "\n"
+        "Do not escape quotes or add newlines."+ "\n"
+        "Do not wrap JSON inside quotation marks."+ "\n"
+        "Output must be directly parsable by json.loads()."
+    )
+    try:
+        chart_llm_response = await llama.invoke(chart_prompt)
+        chart_json = chart_llm_response.get("response", "").strip()
+        charts = json.loads(chart_json)
+        if isinstance(charts, dict):
+            charts = [charts]
+        return charts
+    except Exception as e:
+        logger.error(f"Chart LLM suggestion failed: {e}")
+        return []
+
+
+def build_response(backend_response, sql_outputs, summary_response, exec_time, charts = None):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
     if "data" in backend_response:
         backend_response_data = backend_response["data"]
@@ -759,12 +818,16 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Use the JSON response if available, otherwise use the original response
     formatted_summary_response = summary_response.get("json_response", summary_response) if summary_response else {}
 
-    return {
+    response = {
         "backend_response": backend_response,
         "sql_outputs": sql_outputs,
         "summary_response": formatted_summary_response,
         "time_taken": exec_time,
     }
+    if charts is not None:
+        response["charts"] = charts
+    return response
+
 
 def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
     def format_response_with_scaling(response, scale):
@@ -945,12 +1008,19 @@ def create_summary_prompt(
         f"  \"calculations\": \"<Any calculations or mathematical analysis in markdown format (optional)>\",\n"
         f"  \"assumptions\": \"<Any assumptions used in the analysis in markdown format (optional)>\",\n"
         f"  \"glossary\": \"<Glossary information in markdown format (optional)>\",\n"
-        f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\"\n"
+        f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\",\n"
+        f" \"chart_type\": \"<One of 'Bar', 'Line', 'Area', 'Pie' or null if chart is not applicable>\",\n"
+        f" \"chart_data\": \"<If chart is applicable, a valid JSON object containing 'data', using the given 'sql_outputs', 'options' (optional), and a short 'title'. Otherwise, null>\",\n"
         f"}}\n"
         f"```\n"
         f"   - The `answer` key is mandatory and must contain the main response\n"
         f"   - If there is any Calculation Result(s) then it is the main response and should included as the value of `answer` key\n"
         f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"
+        f"   - Decide whether the response can be effectively displayed as a chart using the sql output data: {sql_outputs_section}:\n"
+        f"   - Consider charting if the answer contains numerical comparisons, trends over time,proportions, or categorical data that would enhance the user's understanding.\n"
+        f"   - Only choose one of: 'Bar', 'Line', 'Area', 'Pie' — whichever is most appropriate for the data.\n"
+        f"   - If no chart would add value, set chart_type and chart_data to null.\n"
+        f"   - Ensure 'chart_data' contains only the data that can directly be plotted.\n"
         f"   - Include other keys only if they are relevant to the query\n"
         f"   - You may add other keys beyond these if needed for better organization\n"
         f"   - All values must be valid markdown strings (not objects or arrays)\n"
@@ -1064,7 +1134,6 @@ def create_summary_prompt(
     if follow_up:
         prompt += f"""
             ---
-
             **Important Instructions for Summary Service — Follow-up Queries:**
 
             - This query is a *follow-up* and relies **exclusively** on previously computed tabular outputs provided in the input.
