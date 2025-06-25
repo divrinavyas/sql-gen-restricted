@@ -42,12 +42,14 @@ WAREHOUSE_STATE_POLL_API = settings.sql_exec_hostname + "/api/get_warehouse_stat
 WAREHOUSE_START_API = settings.sql_exec_hostname + "/api/start_warehouse"
 
 
-async def exchange_token(bearer_token: str, logger):
+async def exchange_token(bearer_token: str, user_id: str, conversation_id: str, logger):
     """
     Exchanges an Okta bearer token for a Microsoft token using the SQL-Exec service.
 
     Args:
         bearer_token: The Okta token to exchange
+        user_id: The user ID for the token exchange
+        conversation_id: The conversation ID for tracking purposes
         logger: Logger instance for logging
 
     Returns:
@@ -58,7 +60,11 @@ async def exchange_token(bearer_token: str, logger):
         sql_exec_host = settings.sql_exec_hostname
         exchange_token_url = f"{sql_exec_host}/api/v1/exchange_token"
 
-        payload = {"okta_token": bearer_token}
+        payload = {
+            "okta_token": bearer_token,
+            "user_id": user_id,
+            "conversation_id": conversation_id,
+        }
 
         ssl_context = get_ssl_context()
 
@@ -180,26 +186,28 @@ async def timed_request(method, url, headers=None, payload=None, logger=None):
         async with session.request(
             method, url, headers=headers, json=payload, ssl=ssl_context
         ) as response:
-            response_json = await response.json()
-            logger.info(f"Response received from service: {url}")
-            if response.status != 200:
-                status_code = (
-                    response_json["status_code"]
-                    if "status_code" in response_json.keys()
-                    else 500
-                )
-                tb = ""
-                message = ""
-                if "detail" in response_json.keys() and isinstance(
-                    response_json["detail"], dict
-                ):
-                    details = response_json.get("detail")
-                    message = details.get("message", "")
-                    tb = details.get("traceback", "")
-                elif "message" in response_json.keys():
-                    message = response_json.get("message", "")
-                raise Exception(status_code, message, tb)
-        return response_json
+            if response.status == 200:
+                response_json = await response.json()
+                logger.info(f"Response received from service: {url}")
+                return response_json
+
+            # Handle error
+            status_code = response.status
+            tb = ""
+            message = ""
+            try:
+                response_json = await response.json()
+                status_code = response_json.get("status_code", status_code)
+                detail = response_json.get("detail")
+                if isinstance(detail, dict):
+                    message = detail.get("message", str(response_json))
+                    tb = detail.get("traceback", "")
+                else:
+                    message = response_json.get("message", str(response_json))
+            except Exception:
+                message = await response.text()
+
+            raise Exception(status_code, message, tb)
 
 
 async def execute_query_logic(
@@ -249,7 +257,6 @@ async def execute_query_logic(
             if os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]:
                 # Exchange the bearer token for a Microsoft token after fetching backend response
                 microsoft_token = await exchange_token(auth_token, logger)
-
                 # If token exchange fails, continue with the original token
                 if not microsoft_token:
                     logger.warning(
@@ -258,7 +265,6 @@ async def execute_query_logic(
                     microsoft_token = auth_token
             else:
                 microsoft_token = settings.databricks_access_token
-
             narrative_summary = False
             # Only get narrative_summary from backend_response if show_summary is True
             if payload.show_summary:
@@ -267,12 +273,68 @@ async def execute_query_logic(
                 )
                 logger.debug(
                     f"Narrative summary: {narrative_summary}"
-                )  # Process groups with needs_data_retrieval=True
+                )  # Check if there's a valid SQL response before exchanging token
+            sql_response = backend_response.get("data", {}).get("sql_query", {})
+            if sql_response and sql_response.get("code", 200) == 200:
+                # Exchange the bearer token for a Microsoft token only if there's a SQL response
+                microsoft_token = await exchange_token(
+                    auth_token, user_email, payload.conversation_id, logger
+                )
+                # Check if token exchange failed
+                if microsoft_token is None:
+                    logger.error(
+                        "Token exchange failed, cannot proceed with data retrieval"
+                    )
+                    # Create error response for token exchange failure that matches QAResponse structure
+                    error_response = {
+                        "status": "error",
+                        "data": {
+                            "message_id": payload.message_id,
+                            "question": payload.query,  # Required field
+                            "framed_question": payload.query,
+                            "intent": "authentication_error",
+                            "answer": "I apologize, but I'm currently unable to access the database due to authentication issues. Please try again later or contact support if the problem persists.",
+                            "glossary": [],
+                            "dashboards": [],
+                            "total_dashboards": 0,
+                            "exec_time": backend_response.get("data", {}).get(
+                                "exec_time", {}
+                            ),
+                            "error": "Token exchange failed",
+                        },
+                    }
+                    exec_time = backend_response.get("data", {}).get("exec_time", {})
+                    exec_time.update(
+                        {
+                            "total_backend_time": backend_time,
+                            "sql_exec_time": 0,
+                            "summary_api_time": 0,
+                            "summary_sort_api_time": 0,
+                        }
+                    )
+
+                    # persist assistant message with error
+                    await chat_history.persist(
+                        role="assistant",
+                        message_id=payload.message_id,
+                        content={
+                            "backend_response": backend_response.get("data"),
+                            "error": "Token exchange failed",
+                        },
+                        schema_name=payload.schema_name,
+                    )
+
+                    return build_response(error_response, [], {}, exec_time)
+            else:
+                # Use the original auth token if no SQL response
+                microsoft_token = auth_token
+                # Process groups with needs_data_retrieval=True
             group_results, sql_time_total, llm_time_total = await process_groups(
                 backend_response=backend_response,
                 user_id=user_email,
                 conversation_id=payload.conversation_id,
-                auth_token=microsoft_token,
+                sql_auth_token=microsoft_token,
+                llm_auth_token=auth_token,
                 logger=logger,
             )
             if not group_results:
@@ -323,7 +385,15 @@ async def execute_query_logic(
                         f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
                     )
                 if (
-                    len(list(group_calculations_results.keys())) == 0
+                    not group_calculations_results
+                    or (
+                        isinstance(group_calculations_results, dict)
+                        and len(group_calculations_results.keys()) == 0
+                    )
+                    or (
+                        isinstance(group_calculations_results, list)
+                        and len(group_calculations_results) == 0
+                    )
                 ):  # No calculations results
                     sub_query_temp = group_sql_outputs[0]["user_query"]
                     sub_query_result_temp = group_sql_outputs[0]["response"]
@@ -336,27 +406,28 @@ async def execute_query_logic(
                     )
                     narrative_summary_group_prompt_idx += 1
                 else:  # Calculations results are present
-                    sub_query_temp = group_calculations_results.get(
-                        "interpretation", ""
-                    )
-                    sub_query_result_temp = (
-                        group_calculations_results.get("mathematical_analysis", {})
-                        .get("calculations", {})
-                        .get("custom_expression", "")
-                    )
-                    sub_query_result_temp = (
-                        pd.DataFrame(sub_query_result_temp)
-                        if sub_query_result_temp
-                        else pd.DataFrame()
-                    )
-                    sub_query_result_temp = apply_scaling(
-                        sub_query_result_temp, glossary
-                    )
-                    sub_query_result_temp = df_to_markdown(sub_query_result_temp)
-                    narrative_summary_group_prompt.append(
-                        f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
-                    )
-                    narrative_summary_group_prompt_idx += 1
+                    if isinstance(group_calculations_results, dict):
+                        sub_query_temp = group_calculations_results.get(
+                            "interpretation", ""
+                        )
+                        sub_query_result_temp = (
+                            group_calculations_results.get("mathematical_analysis", {})
+                            .get("calculations", {})
+                            .get("custom_expression", "")
+                        )
+                        sub_query_result_temp = (
+                            pd.DataFrame(sub_query_result_temp)
+                            if sub_query_result_temp
+                            else pd.DataFrame()
+                        )
+                        sub_query_result_temp = apply_scaling(
+                            sub_query_result_temp, glossary
+                        )
+                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                        narrative_summary_group_prompt.append(
+                            f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                        )
+                        narrative_summary_group_prompt_idx += 1
 
         else:
             narrative_summary_group_prompt = []  # To prevent error in narrative summary
@@ -464,7 +535,7 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict, l
 
 
 async def process_groups(
-    backend_response, user_id, conversation_id, auth_token, logger
+    backend_response, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
 ):
     sql_response = backend_response.get("data", {}).get("sql_query", {})
     user_question = backend_response.get("data", {}).get("framed_question", "")
@@ -477,7 +548,6 @@ async def process_groups(
 
     tasks = []
     task_to_label = {}
-
     # Collect groups that need calculation only (no data retrieval)
     false_groups = []
 
@@ -487,7 +557,14 @@ async def process_groups(
 
         if status == 200 and needs_data:
             task = asyncio.create_task(
-                process_group(group_info, user_id, conversation_id, auth_token, logger)
+                process_group(
+                    group_info,
+                    user_id,
+                    conversation_id,
+                    sql_auth_token,
+                    llm_auth_token,
+                    logger,
+                )
             )
             task_to_label[task] = group_label
             tasks.append(task)
@@ -565,7 +642,7 @@ async def process_groups(
         )
 
         false_group_result, false_group_llm_time = await process_calculations_for_group(
-            auth_token, data_prompt, logger, dataframes, group_level=True
+            llm_auth_token, data_prompt, logger, dataframes, group_level=True
         )
 
         llm_time_total += false_group_llm_time
@@ -574,7 +651,9 @@ async def process_groups(
     return processed_results, sql_time_total, llm_time_total
 
 
-async def process_group(group_obj, user_id, conversation_id, auth_token, logger):
+async def process_group(
+    group_obj, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
+):
     sql_queries = group_obj.get("sql_response", [])
     calculation_expressions = group_obj.get("calculation")
     calculation_expressions = [
@@ -590,9 +669,10 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
     sql_outputs = []
     calculations_results = {}
     sql_time_total = 0  # Initialize SQL time accumulator
-    llm_time_total = 0  # Initialize LLM time accumulator    # Process SQL queries in parallel with error handling
+    llm_time_total = 0  # Initialize LLM time accumulator
+    # Process SQL queries in parallel with error handling
     sql_tasks = [
-        process_sql_query(query_obj, user_id, conversation_id, auth_token, logger)
+        process_sql_query(query_obj, user_id, conversation_id, sql_auth_token, logger)
         for query_obj in sql_queries
         if query_obj.get("type") == "sql"
     ]
@@ -653,12 +733,12 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
                     calculations_results,
                     group_llm_time,
                 ) = await process_calculations_for_group(
-                    auth_token, data, logger, dataframes
+                    llm_auth_token, data, logger, dataframes
                 )
                 llm_time_total += group_llm_time  # Accumulate LLM time
             else:
                 logger.warning(
-                    f"Skipping calculations for group - no valid data available"
+                    "Skipping calculations for group - no valid data available"
                 )
         except Exception as e:
             logger.error(f"Error processing calculations: {e}")
