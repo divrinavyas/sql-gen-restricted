@@ -252,7 +252,7 @@ async def execute_query_logic(
             )
             if (os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]) or payload.is_test_suite:
                 # Exchange the bearer token for a Microsoft token after fetching backend response
-                microsoft_token = await exchange_token(auth_token, payload.user_id, payload.conversation_id, logger)
+                microsoft_token = await exchange_token(auth_token, user_email, payload.conversation_id, logger)
                 # If token exchange fails, continue with the original token
                 if not microsoft_token:
                     logger.warning(
@@ -273,9 +273,12 @@ async def execute_query_logic(
             sql_response = backend_response.get("data", {}).get("sql_query", {})
             if sql_response and sql_response.get("code", 200) == 200:
                 # Exchange the bearer token for a Microsoft token only if there's a SQL response
-                microsoft_token = await exchange_token(
-                    auth_token, user_email, payload.conversation_id, logger
-                )
+                if (os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]) or payload.is_test_suite:
+                    microsoft_token = await exchange_token(
+                        auth_token, user_email, payload.conversation_id, logger
+                    )
+                else:
+                    microsoft_token = settings.databricks_access_token
                 # Check if token exchange failed
                 if microsoft_token is None:
                     logger.error(
