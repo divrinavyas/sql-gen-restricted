@@ -4,8 +4,6 @@ import os
 import string
 import time
 import traceback
-import uuid
-from enum import Enum
 
 import aiohttp
 import pandas as pd
@@ -21,7 +19,6 @@ from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
-from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
 from app.utils.json_response_formatter import (
     format_json_response,
     sanitize_and_parse_json_response,
@@ -29,7 +26,6 @@ from app.utils.json_response_formatter import (
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
 from app.utils.scaling import (
-    Scale,
     apply_scaling,
     format_large_number,
     get_scale_from_glossary,
@@ -254,9 +250,9 @@ async def execute_query_logic(
             logger.debug(
                 f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
             )
-            if os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]:
+            if (os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]) or payload.is_test_suite:
                 # Exchange the bearer token for a Microsoft token after fetching backend response
-                microsoft_token = await exchange_token(auth_token, logger)
+                microsoft_token = await exchange_token(auth_token, payload.user_id, payload.conversation_id, logger)
                 # If token exchange fails, continue with the original token
                 if not microsoft_token:
                     logger.warning(
