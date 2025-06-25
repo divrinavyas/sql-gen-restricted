@@ -242,7 +242,7 @@ async def execute_query_logic(
         )
 
         follow_up = False
-
+        microsoft_token = None
         if is_backend_call_needed:
             backend_response, backend_time = await fetch_backend_response(
                 payload, backend_headers, logger
@@ -250,17 +250,6 @@ async def execute_query_logic(
             logger.debug(
                 f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
             )
-            if (os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]) or payload.is_test_suite:
-                # Exchange the bearer token for a Microsoft token after fetching backend response
-                microsoft_token = await exchange_token(auth_token, user_email, payload.conversation_id, logger)
-                # If token exchange fails, continue with the original token
-                if not microsoft_token:
-                    logger.warning(
-                        "Token exchange failed, continuing with original bearer token"
-                    )
-                    microsoft_token = auth_token
-            else:
-                microsoft_token = settings.databricks_access_token
             narrative_summary = False
             # Only get narrative_summary from backend_response if show_summary is True
             if payload.show_summary:
@@ -269,7 +258,8 @@ async def execute_query_logic(
                 )
                 logger.debug(
                     f"Narrative summary: {narrative_summary}"
-                )  # Check if there's a valid SQL response before exchanging token
+                )
+
             sql_response = backend_response.get("data", {}).get("sql_query", {})
             if sql_response and sql_response.get("code", 200) == 200:
                 # Exchange the bearer token for a Microsoft token only if there's a SQL response
@@ -324,10 +314,7 @@ async def execute_query_logic(
                     )
 
                     return build_response(error_response, [], {}, exec_time)
-            else:
-                # Use the original auth token if no SQL response
-                microsoft_token = auth_token
-                # Process groups with needs_data_retrieval=True
+
             group_results, sql_time_total, llm_time_total = await process_groups(
                 backend_response=backend_response,
                 user_id=user_email,
@@ -526,7 +513,7 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict, l
         "POST",
         BACKEND_API_URL,
         headers=backend_headers,
-        payload=payload.dict(),
+        payload=payload.__dict__,
         logger=logger,
     )
     backend_time = time.time() - start_time
@@ -658,8 +645,9 @@ async def process_group(
     calculation_expressions = [
         e.strip() for e in calculation_expressions if isinstance(e, str) and e.strip()
     ]
+    volume_flag = False
+    volume_subquery_label = ""
     if calculation_expressions:
-        volume_flag = False
         for query_obj in sql_queries:
             if query_obj.get("metric_category", "").lower() == "volume":
                 volume_flag = True
