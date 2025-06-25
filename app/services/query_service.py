@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import string
 import time
 import traceback
@@ -245,16 +246,18 @@ async def execute_query_logic(
             logger.debug(
                 f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
             )
+            if os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]:
+                # Exchange the bearer token for a Microsoft token after fetching backend response
+                microsoft_token = await exchange_token(auth_token, logger)
 
-            # Exchange the bearer token for a Microsoft token after fetching backend response
-            microsoft_token = await exchange_token(auth_token, logger)
-
-            # If token exchange fails, continue with the original token
-            if not microsoft_token:
-                logger.warning(
-                    "Token exchange failed, continuing with original bearer token"
-                )
-                microsoft_token = auth_token
+                # If token exchange fails, continue with the original token
+                if not microsoft_token:
+                    logger.warning(
+                        "Token exchange failed, continuing with original bearer token"
+                    )
+                    microsoft_token = auth_token
+            else:
+                microsoft_token = settings.databricks_access_token
 
             narrative_summary = False
             # Only get narrative_summary from backend_response if show_summary is True
