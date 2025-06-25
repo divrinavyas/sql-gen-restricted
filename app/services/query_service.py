@@ -980,8 +980,8 @@ def create_summary_prompt(
     glossary = backend_response.get("data", {}).get("glossary", [])
     intent = backend_response.get("data", {}).get("intent", "")
 
-    serializable_sql_outputs = prepare_sql_outputs_for_json(sql_outputs_section)
-    sql_outputs_json_result = json.dumps(serializable_sql_outputs)
+    # serializable_sql_outputs = prepare_sql_outputs_for_json(sql_outputs_section)
+    # sql_outputs_json_result = json.dumps(serializable_sql_outputs)
     # Instructions for handling sorted data and negative numbers
     additional_instructions = (
         "   - **For Sorted Data**: When displaying sorted data:\n"
@@ -1019,12 +1019,11 @@ def create_summary_prompt(
         f"   - The `answer` key is mandatory and must contain the main response\n"
         f"   - If there is any Calculation Result(s) then it is the main response and should included as the value of `answer` key\n"
         f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"
-        f"   - Decide whether the response can be effectively displayed as a chart using the sql output data: {sql_outputs_json_result}:\n"
-        f"   - Consider charting if the answer contains numerical comparisons, trends over time,proportions, or categorical data that would enhance the user's understanding.\n"
-        f"   - Only choose one of: 'Bar', 'Line', 'Area', 'Pie' — whichever is most appropriate for the data.\n"
-        f"   - If no chart would add value, set chart_type and chart_data to null.\n"
-        f"   - Use 'sql_outputs_section' to generate 'chart_data' and ensure it contains only the data that can directly be plotted.\n"
-        f"   - Return a pure JSON object only, No explanation, markdown or code block markers, or extra text, Do not escape quotes or add newlines.\n"
+        f"   - If SQL output contains numeric data that can be visualized, you must choose a chart_type and chart_data.\n" 
+        f"   - Only if absolutely no numeric data is present should chart_type and chart_data be null.\n"
+        f"   - Decide whether the response can be effectively displayed as a chart using the calculation result.\n"
+        f"   - Set chart_type to ONLY one of: 'Bar', 'Line', 'Area', 'Pie' — whichever is most appropriate for the data.\n"
+        f"   - Ensure chart_data contains only the data that can directly be plotted. It should be pure JSON object, without explanation or markdown. Do not escape quotes or add newlines\n"
         f"   - Include other keys only if they are relevant to the query\n"
         f"   - You may add other keys beyond these if needed for better organization\n"
         f"   - All values must be valid markdown strings (not objects or arrays)\n"

@@ -75,5 +75,5 @@ class FinalResponse(BaseModel):
     summary_response: Optional[dict] = Field(
         default_factory=dict
     )
-    charts: Optional[list[ChartMetadata]] = Field(default_factory=list)
+    #charts: Optional[list[ChartMetadata]] = Field(default_factory=list)
     time_taken: Optional[dict] = Field(default_factory=dict)
