@@ -317,13 +317,13 @@ async def execute_query_logic(
             else:
                 # Use the original auth token if no SQL response
                 microsoft_token = auth_token
-
-            # Process groups with needs_data_retrieval=True
+                # Process groups with needs_data_retrieval=True
             group_results, sql_time_total, llm_time_total = await process_groups(
                 backend_response=backend_response,
                 user_id=user_email,
                 conversation_id=payload.conversation_id,
-                auth_token=microsoft_token,
+                sql_auth_token=microsoft_token,
+                llm_auth_token=auth_token,
                 logger=logger,
             )
             if not group_results:
@@ -524,7 +524,7 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict, l
 
 
 async def process_groups(
-    backend_response, user_id, conversation_id, auth_token, logger
+    backend_response, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
 ):
     sql_response = backend_response.get("data", {}).get("sql_query", {})
     user_question = backend_response.get("data", {}).get("framed_question", "")
@@ -537,7 +537,6 @@ async def process_groups(
 
     tasks = []
     task_to_label = {}
-
     # Collect groups that need calculation only (no data retrieval)
     false_groups = []
 
@@ -547,7 +546,14 @@ async def process_groups(
 
         if status == 200 and needs_data:
             task = asyncio.create_task(
-                process_group(group_info, user_id, conversation_id, auth_token, logger)
+                process_group(
+                    group_info,
+                    user_id,
+                    conversation_id,
+                    sql_auth_token,
+                    llm_auth_token,
+                    logger,
+                )
             )
             task_to_label[task] = group_label
             tasks.append(task)
@@ -625,7 +631,7 @@ async def process_groups(
         )
 
         false_group_result, false_group_llm_time = await process_calculations_for_group(
-            auth_token, data_prompt, logger, dataframes, group_level=True
+            llm_auth_token, data_prompt, logger, dataframes, group_level=True
         )
 
         llm_time_total += false_group_llm_time
@@ -634,7 +640,9 @@ async def process_groups(
     return processed_results, sql_time_total, llm_time_total
 
 
-async def process_group(group_obj, user_id, conversation_id, auth_token, logger):
+async def process_group(
+    group_obj, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
+):
     sql_queries = group_obj.get("sql_response", [])
     calculation_expressions = group_obj.get("calculation")
     calculation_expressions = [
@@ -650,9 +658,10 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
     sql_outputs = []
     calculations_results = {}
     sql_time_total = 0  # Initialize SQL time accumulator
-    llm_time_total = 0  # Initialize LLM time accumulator    # Process SQL queries in parallel with error handling
+    llm_time_total = 0  # Initialize LLM time accumulator
+    # Process SQL queries in parallel with error handling
     sql_tasks = [
-        process_sql_query(query_obj, user_id, conversation_id, auth_token, logger)
+        process_sql_query(query_obj, user_id, conversation_id, sql_auth_token, logger)
         for query_obj in sql_queries
         if query_obj.get("type") == "sql"
     ]
@@ -713,12 +722,12 @@ async def process_group(group_obj, user_id, conversation_id, auth_token, logger)
                     calculations_results,
                     group_llm_time,
                 ) = await process_calculations_for_group(
-                    auth_token, data, logger, dataframes
+                    llm_auth_token, data, logger, dataframes
                 )
                 llm_time_total += group_llm_time  # Accumulate LLM time
             else:
                 logger.warning(
-                    f"Skipping calculations for group - no valid data available"
+                    "Skipping calculations for group - no valid data available"
                 )
         except Exception as e:
             logger.error(f"Error processing calculations: {e}")
