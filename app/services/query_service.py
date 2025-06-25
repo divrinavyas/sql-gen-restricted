@@ -260,45 +260,59 @@ async def execute_query_logic(
                 narrative_summary = backend_response.get("data", {}).get(
                     "narrative_summary", ""
                 )
-                logger.debug(f"Narrative summary: {narrative_summary}")            # Check if there's a valid SQL response before exchanging token
+                logger.debug(
+                    f"Narrative summary: {narrative_summary}"
+                )  # Check if there's a valid SQL response before exchanging token
             sql_response = backend_response.get("data", {}).get("sql_query", {})
             if sql_response and sql_response.get("code", 200) == 200:
                 # Exchange the bearer token for a Microsoft token only if there's a SQL response
                 microsoft_token = await exchange_token(
                     auth_token, user_email, payload.conversation_id, logger
                 )
-                
                 # Check if token exchange failed
                 if microsoft_token is None:
-                    logger.error("Token exchange failed, cannot proceed with data retrieval")
-                    # Create error response for token exchange failure
+                    logger.error(
+                        "Token exchange failed, cannot proceed with data retrieval"
+                    )
+                    # Create error response for token exchange failure that matches QAResponse structure
                     error_response = {
+                        "status": "error",
                         "data": {
                             "message_id": payload.message_id,
+                            "question": payload.query,  # Required field
+                            "framed_question": payload.query,
+                            "intent": "authentication_error",
                             "answer": "I apologize, but I'm currently unable to access the database due to authentication issues. Please try again later or contact support if the problem persists.",
-                            "exec_time": backend_response.get("data", {}).get("exec_time", {}),
-                            "error": "Token exchange failed"
-                        }
+                            "glossary": [],
+                            "dashboards": [],
+                            "total_dashboards": 0,
+                            "exec_time": backend_response.get("data", {}).get(
+                                "exec_time", {}
+                            ),
+                            "error": "Token exchange failed",
+                        },
                     }
                     exec_time = backend_response.get("data", {}).get("exec_time", {})
-                    exec_time.update({
-                        "total_backend_time": backend_time,
-                        "sql_exec_time": 0,
-                        "summary_api_time": 0,
-                        "summary_sort_api_time": 0,
-                    })
-                    
+                    exec_time.update(
+                        {
+                            "total_backend_time": backend_time,
+                            "sql_exec_time": 0,
+                            "summary_api_time": 0,
+                            "summary_sort_api_time": 0,
+                        }
+                    )
+
                     # persist assistant message with error
                     await chat_history.persist(
                         role="assistant",
                         message_id=payload.message_id,
                         content={
                             "backend_response": backend_response.get("data"),
-                            "error": "Token exchange failed"
+                            "error": "Token exchange failed",
                         },
                         schema_name=payload.schema_name,
                     )
-                    
+
                     return build_response(error_response, [], {}, exec_time)
             else:
                 # Use the original auth token if no SQL response
