@@ -41,12 +41,14 @@ WAREHOUSE_STATE_POLL_API = settings.sql_exec_hostname + "/api/get_warehouse_stat
 WAREHOUSE_START_API = settings.sql_exec_hostname + "/api/start_warehouse"
 
 
-async def exchange_token(bearer_token: str, logger):
+async def exchange_token(bearer_token: str, user_id: str, conversation_id: str, logger):
     """
     Exchanges an Okta bearer token for a Microsoft token using the SQL-Exec service.
 
     Args:
         bearer_token: The Okta token to exchange
+        user_id: The user ID for the token exchange
+        conversation_id: The conversation ID for tracking purposes
         logger: Logger instance for logging
 
     Returns:
@@ -57,7 +59,11 @@ async def exchange_token(bearer_token: str, logger):
         sql_exec_host = settings.sql_exec_hostname
         exchange_token_url = f"{sql_exec_host}/api/v1/exchange_token"
 
-        payload = {"okta_token": bearer_token}
+        payload = {
+            "okta_token": bearer_token,
+            "user_id": user_id,
+            "conversation_id": conversation_id,
+        }
 
         ssl_context = get_ssl_context()
 
@@ -254,13 +260,46 @@ async def execute_query_logic(
                 narrative_summary = backend_response.get("data", {}).get(
                     "narrative_summary", ""
                 )
-                logger.debug(f"Narrative summary: {narrative_summary}")
-
-            # Check if there's a valid SQL response before exchanging token
+                logger.debug(f"Narrative summary: {narrative_summary}")            # Check if there's a valid SQL response before exchanging token
             sql_response = backend_response.get("data", {}).get("sql_query", {})
             if sql_response and sql_response.get("code", 200) == 200:
                 # Exchange the bearer token for a Microsoft token only if there's a SQL response
-                microsoft_token = await exchange_token(auth_token, logger)
+                microsoft_token = await exchange_token(
+                    auth_token, user_email, payload.conversation_id, logger
+                )
+                
+                # Check if token exchange failed
+                if microsoft_token is None:
+                    logger.error("Token exchange failed, cannot proceed with data retrieval")
+                    # Create error response for token exchange failure
+                    error_response = {
+                        "data": {
+                            "message_id": payload.message_id,
+                            "answer": "I apologize, but I'm currently unable to access the database due to authentication issues. Please try again later or contact support if the problem persists.",
+                            "exec_time": backend_response.get("data", {}).get("exec_time", {}),
+                            "error": "Token exchange failed"
+                        }
+                    }
+                    exec_time = backend_response.get("data", {}).get("exec_time", {})
+                    exec_time.update({
+                        "total_backend_time": backend_time,
+                        "sql_exec_time": 0,
+                        "summary_api_time": 0,
+                        "summary_sort_api_time": 0,
+                    })
+                    
+                    # persist assistant message with error
+                    await chat_history.persist(
+                        role="assistant",
+                        message_id=payload.message_id,
+                        content={
+                            "backend_response": backend_response.get("data"),
+                            "error": "Token exchange failed"
+                        },
+                        schema_name=payload.schema_name,
+                    )
+                    
+                    return build_response(error_response, [], {}, exec_time)
             else:
                 # Use the original auth token if no SQL response
                 microsoft_token = auth_token
