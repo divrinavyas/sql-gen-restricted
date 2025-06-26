@@ -168,12 +168,12 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
     return sql_outputs, sql_time
 
 
-async def timed_request(method, url, headers=None, payload=None, logger=None):
+async def timed_request(method, url, headers=None, payload=None, params=None, logger=None):
     ssl_context = get_ssl_context()
 
     async with aiohttp.ClientSession() as session:
         async with session.request(
-            method, url, headers=headers, json=payload, ssl=ssl_context
+            method, url, headers=headers, json=payload, params=params, ssl=ssl_context
         ) as response:
             if response.status == 200:
                 response_json = await response.json()
