@@ -10,26 +10,19 @@ import pandas as pd
 
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
-from app.services.backend_call_evaluator import (
-    BackendCallEvaluator,
-    process_previous_messages,
-)
+from app.services.backend_call_evaluator import (BackendCallEvaluator,
+                                                 process_previous_messages)
 from app.services.chat_history import ChatHistoryManager
 from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
 from app.utils.json_response_formatter import (
-    format_json_response,
-    sanitize_and_parse_json_response,
-)
+    format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
-from app.utils.scaling import (
-    apply_scaling,
-    format_large_number,
-    get_scale_from_glossary,
-)
+from app.utils.scaling import (apply_scaling, format_large_number,
+                               get_scale_from_glossary)
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
@@ -263,12 +256,12 @@ async def execute_query_logic(
             sql_response = backend_response.get("data", {}).get("sql_query", {})
             if sql_response and sql_response.get("code", 200) == 200:
                 # Exchange the bearer token for a Microsoft token only if there's a SQL response
-                if (os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]) or payload.is_test_suite:
+                if (os.getenv("KEYVAULT_ENV") in ['TEST-', ""]) or payload.is_test_suite:
+                    microsoft_token = settings.databricks_access_token
+                else:
                     microsoft_token = await exchange_token(
                         auth_token, user_email, payload.conversation_id, logger
                     )
-                else:
-                    microsoft_token = settings.databricks_access_token
                 # Check if token exchange failed
                 if microsoft_token is None:
                     logger.error(
