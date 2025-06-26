@@ -240,7 +240,7 @@ async def execute_query_logic(
             },
             schema_name=payload.schema_name,
         )
-
+        time_elapsed_token_exchange = 0
         follow_up = False
         microsoft_token = None
         if is_backend_call_needed:
@@ -271,7 +271,8 @@ async def execute_query_logic(
                     )
                 else:
                     microsoft_token = settings.databricks_access_token
-                logger.info(f"{[user_email]} - token exchange completed. Time lapsed {time.time() - start:.2f}s")
+                time_elapsed_token_exchange = time.time() - start
+                logger.info(f"{[user_email]} - token exchange completed. Time lapsed {time_elapsed_token_exchange:.2f}s")
                 # Check if token exchange failed
                 if microsoft_token is None:
                     logger.error(
@@ -302,6 +303,7 @@ async def execute_query_logic(
                             "sql_exec_time": 0,
                             "summary_api_time": 0,
                             "summary_sort_api_time": 0,
+                            "token_exchange_time": time_elapsed_token_exchange
                         }
                     )
 
@@ -334,6 +336,7 @@ async def execute_query_logic(
                         "sql_exec_time": 0,
                         "summary_api_time": 0,
                         "summary_sort_api_time": 0,
+                        "token_exchange_time": time_elapsed_token_exchange,
                     }
                 )
                 # persist assistant message
@@ -480,7 +483,8 @@ async def execute_query_logic(
                 "total_backend_time": backend_time,
                 "sql_exec_time": sql_time_total,
                 "summary_api_time": total_summary_time,  # Include LLM time from calculations
-                "summary_sort_api_time": 0,  # No sorting time since sorting is handled in universal_data_analyzer
+                "summary_sort_api_time": 0,
+                "token_exchange_time": time_elapsed_token_exchange
             }
         )
 
