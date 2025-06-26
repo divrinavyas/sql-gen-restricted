@@ -1198,6 +1198,7 @@ def create_summary_prompt(
         "     - STRICTLY AVOID parentheses around units - `$(36.36M)` should be `$(36.36)M`\n"
         "     - Always ensure the format is `(number)unit` - currency symbols stay outside parentheses\n"
         "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
+        "   - **For Data**: Only summarize based on the provided input; do not make up or fabricate any data.”\n"
     )
 
     # JSON format instructions
