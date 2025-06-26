@@ -348,63 +348,41 @@ async def execute_query_logic(
             narrative_summary_group_prompt_idx = 1
             all_non_empty_group_calculation_results = []
             glossary = backend_response.get("data", {}).get("glossary", [])
-            logger.debug("group_results: {group_results}")
+            logger.debug(f"group_results: {group_results}")
             for (
                 group_label,
                 group_sql_outputs,
                 group_calculations_results,
             ) in group_results:
-                sql_outputs.append(
-                    {"group_label": group_label, "queries": group_sql_outputs}
-                )
-                # Group sql_outputs under the sub_master query
-                groups_info.append(
-                    {
-                        "group_label": group_label,
-                        "queries": group_sql_outputs,
-                        "calculation_result": group_calculations_results,
-                    }
-                )
-                if group_calculations_results:
-                    all_non_empty_group_calculation_results.append(
-                        f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
+                if group_sql_outputs:
+                    sql_outputs.append(
+                        {"group_label": group_label, "queries": group_sql_outputs}
                     )
-                if (
-                    not group_calculations_results
-                    or (
-                        isinstance(group_calculations_results, dict)
-                        and len(group_calculations_results.keys()) == 0
+                    # Group sql_outputs under the sub_master query
+                    groups_info.append(
+                        {
+                            "group_label": group_label,
+                            "queries": group_sql_outputs,
+                            "calculation_result": group_calculations_results,
+                        }
                     )
-                    or (
-                        isinstance(group_calculations_results, list)
-                        and len(group_calculations_results) == 0
-                    )
-                ):  # No calculations results
-                    sub_query_temp = group_sql_outputs[0]["user_query"]
-                    sub_query_result_temp = group_sql_outputs[0]["response"]
-                    sub_query_result_temp = apply_scaling(
-                        sub_query_result_temp, glossary
-                    )
-                    sub_query_result_temp = df_to_markdown(sub_query_result_temp)
-                    narrative_summary_group_prompt.append(
-                        f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
-                    )
-                    narrative_summary_group_prompt_idx += 1
-                else:  # Calculations results are present
-                    if isinstance(group_calculations_results, dict):
-                        sub_query_temp = group_calculations_results.get(
-                            "interpretation", ""
+                    if group_calculations_results:
+                        all_non_empty_group_calculation_results.append(
+                            f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
                         )
-                        sub_query_result_temp = (
-                            group_calculations_results.get("mathematical_analysis", {})
-                            .get("calculations", {})
-                            .get("custom_expression", "")
+                    if (
+                        not group_calculations_results
+                        or (
+                            isinstance(group_calculations_results, dict)
+                            and len(group_calculations_results.keys()) == 0
                         )
-                        sub_query_result_temp = (
-                            pd.DataFrame(sub_query_result_temp)
-                            if sub_query_result_temp
-                            else pd.DataFrame()
+                        or (
+                            isinstance(group_calculations_results, list)
+                            and len(group_calculations_results) == 0
                         )
+                    ):  # No calculations results
+                        sub_query_temp = group_sql_outputs[0]["user_query"]
+                        sub_query_result_temp = group_sql_outputs[0]["response"]
                         sub_query_result_temp = apply_scaling(
                             sub_query_result_temp, glossary
                         )
@@ -413,6 +391,29 @@ async def execute_query_logic(
                             f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                         )
                         narrative_summary_group_prompt_idx += 1
+                    else:  # Calculations results are present
+                        if isinstance(group_calculations_results, dict):
+                            sub_query_temp = group_calculations_results.get(
+                                "interpretation", ""
+                            )
+                            sub_query_result_temp = (
+                                group_calculations_results.get("mathematical_analysis", {})
+                                .get("calculations", {})
+                                .get("custom_expression", "")
+                            )
+                            sub_query_result_temp = (
+                                pd.DataFrame(sub_query_result_temp)
+                                if sub_query_result_temp
+                                else pd.DataFrame()
+                            )
+                            sub_query_result_temp = apply_scaling(
+                                sub_query_result_temp, glossary
+                            )
+                            sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                            narrative_summary_group_prompt.append(
+                                f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                            )
+                            narrative_summary_group_prompt_idx += 1
 
         else:
             narrative_summary_group_prompt = []  # To prevent error in narrative summary
