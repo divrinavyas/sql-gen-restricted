@@ -263,12 +263,15 @@ async def execute_query_logic(
             sql_response = backend_response.get("data", {}).get("sql_query", {})
             if sql_response and sql_response.get("code", 200) == 200:
                 # Exchange the bearer token for a Microsoft token only if there's a SQL response
+                logger.info(f"{[user_email]} - Exchanging token for Microsoft token")
+                start = time.time()
                 if (os.getenv("KEYVAULT_ENV") not in ['TEST-', ""]) or payload.is_test_suite:
                     microsoft_token = await exchange_token(
                         auth_token, user_email, payload.conversation_id, logger
                     )
                 else:
                     microsoft_token = settings.databricks_access_token
+                logger.info(f"{[user_email]} - token exchange completed. Time lapsed {time.time() - start:.2f}s")
                 # Check if token exchange failed
                 if microsoft_token is None:
                     logger.error(
