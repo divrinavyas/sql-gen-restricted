@@ -10,6 +10,7 @@ class QueryPayload(BaseModel):
     conversation_id: str
     message_id: str
     show_summary: bool = False
+    is_test_suite: bool = False
     schema_name: Optional[str] = ""
 
 
