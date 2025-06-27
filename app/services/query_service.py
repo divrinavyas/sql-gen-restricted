@@ -66,7 +66,7 @@ async def exchange_token(bearer_token: str, user_id: str, conversation_id: str, 
 
         async with aiohttp.ClientSession() as session:
             async with session.post(
-                    exchange_token_url, json=payload, ssl=ssl_context
+                exchange_token_url, json=payload, ssl=ssl_context
             ) as response:
                 if response.status != 200:
                     logger.error(f"Token exchange failed with status {response.status}")
@@ -137,7 +137,7 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
 
         # Check if the response indicates an error
         if ("error" in sql_response and sql_response["error"] is not None) or (
-                "code" in sql_response and sql_response["code"] != 200
+            "code" in sql_response and sql_response["code"] != 200
         ):
             raise Exception(
                 f"SQL execution failed: {sql_response.get('error', 'Unknown error')}"
@@ -192,13 +192,13 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
 
 
 async def timed_request(
-        method, url, headers=None, payload=None, params=None, logger=None
+    method, url, headers=None, payload=None, params=None, logger=None
 ):
     ssl_context = get_ssl_context()
 
     async with aiohttp.ClientSession() as session:
         async with session.request(
-                method, url, headers=headers, json=payload, params=params, ssl=ssl_context
+            method, url, headers=headers, json=payload, params=params, ssl=ssl_context
         ) as response:
             if response.status == 200:
                 response_json = await response.json()
@@ -225,7 +225,7 @@ async def timed_request(
 
 
 async def execute_query_logic(
-        payload: QueryPayload, auth_token: str, user_email: str, logger
+    payload: QueryPayload, auth_token: str, user_email: str, logger
 ):
     backend_headers = {"x-authorization-token": auth_token, "x-user-email": user_email}
 
@@ -261,6 +261,7 @@ async def execute_query_logic(
         time_elapsed_token_exchange = 0
         follow_up = False
         microsoft_token = None
+        group_calculations_results = {}
         if is_backend_call_needed:
             backend_response, backend_time = await fetch_backend_response(
                 payload, backend_headers, logger
@@ -268,6 +269,35 @@ async def execute_query_logic(
             logger.debug(
                 f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
             )
+            
+            # Check if this is an ambiguity clarification response - no further processing needed
+            response_type = backend_response.get("data", {}).get("response_type", "")
+            if response_type == "ambiguity_clarification":
+                logger.info("Ambiguity clarification response detected - returning without processing")
+                
+                # Create basic exec_time structure
+                exec_time = backend_response.get("data", {}).get("exec_time", {})
+                exec_time.update({
+                    "total_backend_time": backend_time,
+                    "sql_exec_time": 0,
+                    "summary_api_time": 0,
+                    "summary_sort_api_time": 0,
+                    "token_exchange_time": 0,
+                })
+                
+                # persist assistant message for ambiguity clarification
+                await chat_history.persist(
+                    role="assistant",
+                    message_id=backend_response.get("data").get("message_id"),
+                    content={
+                        "backend_response": backend_response.get("data"),
+                        "response_type": "ambiguity_clarification",
+                    },
+                    schema_name=payload.schema_name,
+                )
+                
+                return build_response(backend_response, [], {}, exec_time)
+            
             narrative_summary = False
             # Only get narrative_summary from backend_response if show_summary is True
             if payload.show_summary:
@@ -282,7 +312,7 @@ async def execute_query_logic(
                 logger.info(f"{[user_email]} - Exchanging token for Microsoft token")
                 start = time.time()
                 if (
-                        os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]
+                    os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]
                 ) or payload.is_test_suite:
                     microsoft_token = await exchange_token(
                         auth_token, user_email, payload.conversation_id, logger
@@ -367,20 +397,20 @@ async def execute_query_logic(
             glossary = backend_response.get("data", {}).get("glossary", [])
             logger.debug(f"group_results: {group_results}")
             for (
-                    group_label,
-                    group_sql_outputs,
-                    group_calculations_results,
+                group_label,
+                group_sql_outputs,
+                group_calculations_results,
             ) in group_results:
                 # Check if we have actual data in the group_sql_outputs
                 has_data = False
                 if group_sql_outputs:
                     for sql_output in group_sql_outputs:
                         if (
-                                sql_output.get("status") == "success"
-                                and sql_output.get("response") is not None
-                                and not sql_output.get("is_empty", False)
-                                and isinstance(sql_output.get("response"), pd.DataFrame)
-                                and not sql_output.get("response").empty
+                            sql_output.get("status") == "success"
+                            and sql_output.get("response") is not None
+                            and not sql_output.get("is_empty", False)
+                            and isinstance(sql_output.get("response"), pd.DataFrame)
+                            and not sql_output.get("response").empty
                         ):
                             has_data = True
                             break
@@ -404,15 +434,15 @@ async def execute_query_logic(
                             f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
                         )
                     if (
-                            not group_calculations_results
-                            or (
+                        not group_calculations_results
+                        or (
                             isinstance(group_calculations_results, dict)
                             and len(group_calculations_results.keys()) == 0
-                    )
-                            or (
+                        )
+                        or (
                             isinstance(group_calculations_results, list)
                             and len(group_calculations_results) == 0
-                    )
+                        )
                     ):  # No calculations results
                         sub_query_temp = group_sql_outputs[0]["user_query"]
                         sub_query_result_temp = group_sql_outputs[0]["response"]
@@ -585,7 +615,7 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict, l
 
 
 async def process_groups(
-        backend_response, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
+    backend_response, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
 ):
     sql_response = backend_response.get("data", {}).get("sql_query", {})
     user_question = backend_response.get("data", {}).get("framed_question", "")
@@ -702,7 +732,7 @@ async def process_groups(
 
 
 async def process_group(
-        group_obj, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
+    group_obj, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
 ):
     sql_queries = group_obj.get("sql_response", [])
     calculation_expressions = group_obj.get("calculation")
@@ -779,9 +809,9 @@ async def process_group(
                     # Check if this query has actual data
                     is_empty = sql.get("is_empty", False)
                     if (
-                            not is_empty
-                            and isinstance(response_values, pd.DataFrame)
-                            and not response_values.empty
+                        not is_empty
+                        and isinstance(response_values, pd.DataFrame)
+                        and not response_values.empty
                     ):
                         has_actual_data = True
                         dataframes[f"df_{str(df_idx)}"] = response_values
@@ -800,8 +830,8 @@ async def process_group(
             if len(prompt_parts):
                 data = "\n".join(prompt_parts)
                 data = (
-                        data
-                        + f"\n reference calculation expression: {calculation_expressions}"
+                    data
+                    + f"\n reference calculation expression: {calculation_expressions}"
                 )
 
                 # Only perform calculations if we have actual data
@@ -843,7 +873,7 @@ async def process_group(
 
 
 async def process_calculations_for_group(
-        auth_token, data, logger, dataframes, group_level=False
+    auth_token, data, logger, dataframes, group_level=False
 ):
     analyzer = UniversalDataAnalyzer(logger)
     calculations_results = {}
@@ -866,17 +896,17 @@ async def process_calculations_for_group(
 
 
 async def generate_summary_response(
-        payload: QueryPayload,
-        auth_token: str,
-        backend_response: dict,
-        groups_info: list,
-        logger,
-        user_id: str,
-        narrative_summary: bool = False,
-        sql_outputs_section=None,
-        calculation_section=None,
-        narrative_summary_group_prompt=None,
-        follow_up=False,
+    payload: QueryPayload,
+    auth_token: str,
+    backend_response: dict,
+    groups_info: list,
+    logger,
+    user_id: str,
+    narrative_summary: bool = False,
+    sql_outputs_section=None,
+    calculation_section=None,
+    narrative_summary_group_prompt=None,
+    follow_up=False,
 ):
     if not groups_info:
         logger.warning(
@@ -1042,8 +1072,8 @@ async def generate_summary_response(
                 if not follow_up:
                     # Second pass: process each section (preserving order)
                     sort_descending = (
-                            "higher to lower" in payload.query.lower()
-                            or "descending" in payload.query.lower()
+                        "higher to lower" in payload.query.lower()
+                        or "descending" in payload.query.lower()
                     )
                     processed_lines = []
 
@@ -1142,8 +1172,8 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
                     # Process each data line, ensuring we capture empty cells properly
                     for line in data_lines:
                         cells = line.split("|")[
-                                1:-1
-                                ]  # Skip the first and last empty parts from split
+                            1:-1
+                        ]  # Skip the first and last empty parts from split
                         # Ensure we have enough cells for all headers
                         row_data = [cell.strip() for cell in cells]
                         if len(row_data) == len(headers):
@@ -1237,7 +1267,7 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
                 raw_response = query.get("response", {})
 
                 if is_empty or (
-                        isinstance(raw_response, pd.DataFrame) and raw_response.empty
+                    isinstance(raw_response, pd.DataFrame) and raw_response.empty
                 ):
                     formatted_response = "No data found for this query."
                     response_str = json.dumps(formatted_response, indent=4)
@@ -1291,7 +1321,7 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
 
 def generate_response_prefix(user_query, framed_query):
     if user_query.strip().lower().rstrip(
-            string.punctuation
+        string.punctuation
     ) != framed_query.strip().lower().rstrip(string.punctuation):
         return (
             f'Make a new key in response "framed_query". This key is mandatory Its value is '
@@ -1301,16 +1331,16 @@ def generate_response_prefix(user_query, framed_query):
 
 
 def create_summary_prompt(
-        payload,
-        backend_response,
-        groups_info,
-        response_prefix,
-        narrative_summary,
-        user_id,
-        sql_outputs_section=None,
-        calculation_section=None,
-        narrative_summary_group_prompt=None,
-        follow_up=False,
+    payload,
+    backend_response,
+    groups_info,
+    response_prefix,
+    narrative_summary,
+    user_id,
+    sql_outputs_section=None,
+    calculation_section=None,
+    narrative_summary_group_prompt=None,
+    follow_up=False,
 ):
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
     glossary = backend_response.get("data", {}).get("glossary", [])
@@ -1412,52 +1442,52 @@ def create_summary_prompt(
             prompt = ""  # fallback, should not happen
     else:
         prompt = (
-                f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
-                f"Below is the detailed information provided for generating the best possible answer. Use this information "
-                f"to craft a well-organized, clear, and comprehensive response in Markdown format. Be specific and base your response strictly "
-                f"on the provided details without introducing any additional information.\n\n"
-                f"### User Query\n"
-                f"{payload.query}\n\n"
-                f"### Intent\n"
-                f"{intent}\n\n"
-                + (
-                    f"### Terms and Types\n{json.dumps(terms_and_types, indent=4)}\n\n"
-                    if terms_and_types
-                    else ""
-                )
-                + (
-                    f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n"
-                    if glossary
-                    else ""
-                )
-                + f"{narrative_summary_group_prompt}\n\n"
-                  f"### Additional Instructions\n"
-                  f"1. Generate your response strictly in JSON. The values in the JSON should be in **Markdown format**.\n"
-                  f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
-                  f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-                  f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
-                  f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
-                  f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
-                  f"3. When SQL results contain multiple values or units:\n"
-                  f"     - Display all values with their corresponding units\n"
-                  f"     - Format as a clear table or list that shows each value-unit pair\n"
-                  f"     - Do not combine or aggregate these values unless specifically requested\n"
-                + f"{response_prefix if response_prefix else ''}"
-                  f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
-                  f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
-                  f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
-                  f"5. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
-                  f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
-                  f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
-                  f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
-                  f"8. Use **tables** when necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
-                  f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
-                  f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
-                  f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
-                  f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
-                  f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
-                + f"{additional_instructions}"
-                + f"{json_format_instructions}"
+            f"You are an intelligent assistant capable of providing insightful and context-aware responses. "
+            f"Below is the detailed information provided for generating the best possible answer. Use this information "
+            f"to craft a well-organized, clear, and comprehensive response in Markdown format. Be specific and base your response strictly "
+            f"on the provided details without introducing any additional information.\n\n"
+            f"### User Query\n"
+            f"{payload.query}\n\n"
+            f"### Intent\n"
+            f"{intent}\n\n"
+            + (
+                f"### Terms and Types\n{json.dumps(terms_and_types, indent=4)}\n\n"
+                if terms_and_types
+                else ""
+            )
+            + (
+                f"### Glossary\n{json.dumps(glossary, indent=4)}\n\n"
+                if glossary
+                else ""
+            )
+            + f"{narrative_summary_group_prompt}\n\n"
+            f"### Additional Instructions\n"
+            f"1. Generate your response strictly in JSON. The values in the JSON should be in **Markdown format**.\n"
+            f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
+            f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
+            f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
+            f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
+            f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
+            f"3. When SQL results contain multiple values or units:\n"
+            f"     - Display all values with their corresponding units\n"
+            f"     - Format as a clear table or list that shows each value-unit pair\n"
+            f"     - Do not combine or aggregate these values unless specifically requested\n"
+            + f"{response_prefix if response_prefix else ''}"
+            f"4. Use the following extracted **terms and types**, glossary, and assumptions (if any) to provide the response. If a term has multiple types, select the type explicitly mentioned in the User Query ({payload.query}).\n"
+            f"   - If terms do not have corresponding data or full forms, do not abbreviate or shorten them.\n"
+            f"   - Mention assumptions provided in the subquery, and ensure they are explained in detail.\n"
+            f"5. Explicitly mention that the following extracted glossary (if provided) were used to provide the response without referencing the SQL outputs or mentioning SQL details explicitly.\n"
+            f"   - Do not include multiple types for a term in the response. Always select a single type that aligns with the User Query.\n"
+            f"6. Do not include any mention of unavailable, missing, or `None` data in your response.\n"
+            f"7. Use only the provided terms, glossary, intent, and assumptions as the foundation of your response. Do not include any additional, unrelated information.\n"
+            f"8. Use **tables** when necessary to clearly present data. Tables should have headers and align data properly for easy readability.\n"
+            f"9. Ensure your response is concise, clear, and strictly follows the provided details.\n"
+            f"10. Avoid phrases like 'Based on the provided user query.' Instead, use conversational phrasing like 'To answer your query' or 'In regard to your question' or 'Based on the query you asked.'\n"
+            f"11. **Important**: Do not alter the formatting of numeric values in the SQL outputs or anywhere. Preserve the formatting (e.g., `1.5M`, `2.3B`, `500K`) as provided.\n"
+            f"   - You may format amounts and percentages in bold (e.g., **$10.2M**, **45%**, **1,234.5M Lbs**)\n"
+            f"   - Ensure bold formatting enhances readability rather than cluttering the response\n"
+            + f"{additional_instructions}"
+            + f"{json_format_instructions}"
         )
 
     if follow_up:
