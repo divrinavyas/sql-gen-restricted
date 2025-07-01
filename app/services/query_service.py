@@ -273,17 +273,21 @@ async def execute_query_logic(
             # Check if this is an ambiguity clarification response - no further processing needed
             response_type = backend_response.get("data", {}).get("response_type", "")
             if response_type == "ambiguity_clarification":
-                logger.info("Ambiguity clarification response detected - returning without processing")
+                logger.info(
+                    "Ambiguity clarification response detected - returning without processing"
+                )
 
                 # Create basic exec_time structure
                 exec_time = backend_response.get("data", {}).get("exec_time", {})
-                exec_time.update({
-                    "total_backend_time": backend_time,
-                    "sql_exec_time": 0,
-                    "summary_api_time": 0,
-                    "summary_sort_api_time": 0,
-                    "token_exchange_time": 0,
-                })
+                exec_time.update(
+                    {
+                        "total_backend_time": backend_time,
+                        "sql_exec_time": 0,
+                        "summary_api_time": 0,
+                        "summary_sort_api_time": 0,
+                        "token_exchange_time": 0,
+                    }
+                )
 
                 # persist assistant message for ambiguity clarification
                 await chat_history.persist(
@@ -444,11 +448,20 @@ async def execute_query_logic(
                         )
                     ):  # No calculations results
                         sub_query_temp = group_sql_outputs[0]["user_query"]
-                        sub_query_result_temp = group_sql_outputs[0]["response"]
-                        sub_query_result_temp = apply_scaling(
-                            sub_query_result_temp, glossary
-                        )
-                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+
+                        # Check if the query returned empty data
+                        is_empty = group_sql_outputs[0].get("is_empty", False)
+                        if is_empty:
+                            sub_query_result_temp = "No data found for this query."
+                        else:
+                            sub_query_result_temp = group_sql_outputs[0]["response"]
+                            sub_query_result_temp = apply_scaling(
+                                sub_query_result_temp, glossary
+                            )
+                            sub_query_result_temp = df_to_markdown(
+                                sub_query_result_temp
+                            )
+
                         narrative_summary_group_prompt.append(
                             f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                         )
@@ -467,7 +480,11 @@ async def execute_query_logic(
                             )
 
                             # Handle different types of calculation results
-                            if sub_query_result_temp:
+                            if (
+                                sub_query_result_temp
+                                and sub_query_result_temp
+                                != "No data available for calculations"
+                            ):
                                 try:
                                     # If it's already a list/dict that can be converted to DataFrame
                                     if isinstance(sub_query_result_temp, (list, dict)):
@@ -498,6 +515,13 @@ async def execute_query_logic(
                                         f"Could not convert calculation result to DataFrame: {e}. Using string representation."
                                     )
                                     sub_query_result_temp = str(sub_query_result_temp)
+                            elif (
+                                sub_query_result_temp
+                                == "No data available for calculations"
+                            ):
+                                sub_query_result_temp = (
+                                    "No data found for this calculation."
+                                )
                             else:
                                 sub_query_result_temp = (
                                     "No calculation result available"
@@ -1371,11 +1395,11 @@ def create_summary_prompt(
         f"12. **IMPORTANT: Return your response in JSON format** with the following structure:\n"
         f"```json\n"
         f"{{\n"
-        f"  \"answer\": \"<Your detailed answer in markdown format>\",\n"
-        f"  \"calculations\": \"<Any calculations or mathematical analysis in markdown format (optional)>\",\n"
-        f"  \"assumptions\": \"<Any assumptions used in the analysis in markdown format (optional)>\",\n"
-        f"  \"glossary\": \"<Glossary information in markdown format (optional)>\",\n"
-        f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\",\n"
+        f'  "answer": "<Your detailed answer in markdown format>",\n'
+        f'  "calculations": "<Any calculations or mathematical analysis in markdown format (optional)>",\n'
+        f'  "assumptions": "<Any assumptions used in the analysis in markdown format (optional)>",\n'
+        f'  "glossary": "<Glossary information in markdown format (optional)>",\n'
+        f'  "additional_information": "<Any other relevant information in markdown format (optional)>",\n'
         f" \"chart_type\": \"<One of 'Bar', 'Line', 'Area', 'Pie' or null if user did not ask for graph or visualization>\",\n"
         f" \"chart_data\": \"<A valid JSON object containing 'data', 'options' (optional), and a short 'title', if user explicitly asked for graph or visualization. Otherwise, null>\",\n"
         f"}}\n"
