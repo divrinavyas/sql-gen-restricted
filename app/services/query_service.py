@@ -1,6 +1,5 @@
 import asyncio
 import json
-import os
 import string
 import time
 import traceback
@@ -10,79 +9,24 @@ import pandas as pd
 
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
-from app.services.backend_call_evaluator import (
-    BackendCallEvaluator,
-    process_previous_messages,
-)
+from app.services.backend_call_evaluator import (BackendCallEvaluator,
+                                                 process_previous_messages)
 from app.services.chat_history import ChatHistoryManager
 from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
-from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
 from app.utils.json_response_formatter import (
-    format_json_response,
-    sanitize_and_parse_json_response,
-)
+    format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
-from app.utils.scaling import (
-    apply_scaling,
-    format_large_number,
-    get_scale_from_glossary,
-)
+from app.utils.scaling import (apply_scaling, format_large_number,
+                               get_scale_from_glossary)
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
 SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
 WAREHOUSE_STATE_POLL_API = settings.sql_exec_hostname + "/api/get_warehouse_state"
 WAREHOUSE_START_API = settings.sql_exec_hostname + "/api/start_warehouse"
-
-
-async def exchange_token(bearer_token: str, user_id: str, conversation_id: str, logger):
-    """
-    Exchanges an Okta bearer token for a Microsoft token using the SQL-Exec service.
-
-    Args:
-        bearer_token: The Okta token to exchange
-        user_id: The user ID for the token exchange
-        conversation_id: The conversation ID for tracking purposes
-        logger: Logger instance for logging
-
-    Returns:
-        str: The Microsoft token for Databricks authentication
-    """
-    try:
-        logger.info("Initiating token exchange with SQL-Exec service")
-        sql_exec_host = settings.sql_exec_hostname
-        exchange_token_url = f"{sql_exec_host}/api/v1/exchange_token"
-
-        payload = {
-            "okta_token": bearer_token,
-            "user_id": user_id,
-            "conversation_id": conversation_id,
-        }
-
-        ssl_context = get_ssl_context()
-
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                exchange_token_url, json=payload, ssl=ssl_context
-            ) as response:
-                if response.status != 200:
-                    logger.error(f"Token exchange failed with status {response.status}")
-                    error_detail = await response.text()
-                    logger.error(f"Error details: {error_detail}")
-                    return None
-
-                response_data = await response.json()
-                microsoft_token = response_data.get("microsoft_token", "")
-                logger.info("Token exchange completed successfully")
-                return microsoft_token
-    except Exception as e:
-        logger.error(f"Error during token exchange: {str(e)}")
-        logger.error(traceback.format_exc())
-        return None
-
 
 async def get_warehouse_state():
     ssl_context = get_ssl_context()
@@ -104,7 +48,7 @@ async def start_warehouse():
                 return {"state": "failed", "message": result["message"]}
 
 
-async def process_sql_query(query_object, user_id, conversation_id, auth_token, logger):
+async def process_sql_query(query_object, user_id, conversation_id, logger):
     """Process individual SQL queries concurrently with error handling."""
     question = query_object.get("subquery")
     sql = query_object.get("sql")
@@ -125,9 +69,9 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
                 "sql_query": sql,
                 "conversation_id": conversation_id,
                 "user_id": user_id,
-                "is_sdvs": False,
+                "is_sdvs": False
             },
-            headers={"x-authorization-token": auth_token},
+            headers=None,
             logger=logger,
         )
         sql_time = time.time() - sql_start_time
@@ -148,32 +92,16 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
         # Load the records JSON as a pandas DataFrame
         processed_output = pd.DataFrame(response_data)
 
-        # Check if the DataFrame is empty (no data returned)
-        if processed_output.empty or len(response_data) == 0:
-            logger.warning(f"SQL query returned no data: {sql}")
-            sql_outputs.append(
-                {
-                    "user_query": question,
-                    "sql_query": sql,
-                    "sql_query_label": label,
-                    "response": processed_output,
-                    "assumptions": query_object.get("assumptions"),
-                    "status": "success",
-                    "is_empty": True,
-                }
-            )
-        else:
-            sql_outputs.append(
-                {
-                    "user_query": question,
-                    "sql_query": sql,
-                    "sql_query_label": label,
-                    "response": processed_output,
-                    "assumptions": query_object.get("assumptions"),
-                    "status": "success",
-                    "is_empty": False,
-                }
-            )
+        sql_outputs.append(
+            {
+                "user_query": question,
+                "sql_query": sql,
+                "sql_query_label": label,
+                "response": processed_output,
+                "assumptions": query_object.get("assumptions"),
+                "status": "success",
+            }
+        )
 
     except Exception as e:
         logger.error(f"Failed to execute SQL query: {sql}. Error: {str(e)}")
@@ -191,38 +119,33 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
     return sql_outputs, sql_time
 
 
-async def timed_request(
-    method, url, headers=None, payload=None, params=None, logger=None
-):
+async def timed_request(method, url, headers=None, payload=None, logger=None):
     ssl_context = get_ssl_context()
 
     async with aiohttp.ClientSession() as session:
         async with session.request(
-            method, url, headers=headers, json=payload, params=params, ssl=ssl_context
+            method, url, headers=headers, json=payload, ssl=ssl_context
         ) as response:
-            if response.status == 200:
-                response_json = await response.json()
-                logger.info(f"Response received from service: {url}")
-                return response_json
-
-            # Handle error
-            status_code = response.status
-            tb = ""
-            message = ""
-            try:
-                response_json = await response.json()
-                status_code = response_json.get("status_code", status_code)
-                detail = response_json.get("detail")
-                if isinstance(detail, dict):
-                    message = detail.get("message", str(response_json))
-                    tb = detail.get("traceback", "")
-                else:
-                    message = response_json.get("message", str(response_json))
-            except Exception:
-                message = await response.text()
-
-            raise Exception(status_code, message, tb)
-
+            response_json = await response.json()
+            logger.info(f"Response received from service: {url}")
+            if response.status != 200:
+                status_code = (
+                    response_json["status_code"]
+                    if "status_code" in response_json.keys()
+                    else 500
+                )
+                tb = ""
+                message = ""
+                if "detail" in response_json.keys() and isinstance(
+                    response_json["detail"], dict
+                ):
+                    details = response_json.get("detail")
+                    message = details.get("message", "")
+                    tb = details.get("traceback", "")
+                elif "message" in response_json.keys():
+                    message = response_json.get("message", "")
+                raise Exception(status_code, message, tb)
+        return response_json
 
 async def execute_query_logic(
     payload: QueryPayload, auth_token: str, user_email: str, logger
@@ -237,15 +160,13 @@ async def execute_query_logic(
             logger=logger,
         )
 
-        (
-            is_backend_call_needed,
-            rephrased_query,
-            messages,
-        ) = await BackendCallEvaluator.evaluate(
-            logger=logger,
-            payload=payload,
-            auth_token=auth_token,
-            chat_history_instance=chat_history,
+        is_backend_call_needed, rephrased_query, messages = await (
+            BackendCallEvaluator.evaluate(
+                logger=logger,
+                payload=payload,
+                auth_token=auth_token,
+                chat_history_instance=chat_history,
+            )
         )
 
         # persist user message
@@ -258,10 +179,9 @@ async def execute_query_logic(
             },
             schema_name=payload.schema_name,
         )
-        time_elapsed_token_exchange = 0
+
         follow_up = False
-        microsoft_token = None
-        group_calculations_results = {}
+
         if is_backend_call_needed:
             backend_response, backend_time = await fetch_backend_response(
                 payload, backend_headers, logger
@@ -269,35 +189,6 @@ async def execute_query_logic(
             logger.debug(
                 f"execute_query_logic completed in {backend_time} - backend_response is: {backend_response}"
             )
-
-            # Check if this is an ambiguity clarification response - no further processing needed
-            response_type = backend_response.get("data", {}).get("response_type", "")
-            if response_type == "ambiguity_clarification":
-                logger.info("Ambiguity clarification response detected - returning without processing")
-
-                # Create basic exec_time structure
-                exec_time = backend_response.get("data", {}).get("exec_time", {})
-                exec_time.update({
-                    "total_backend_time": backend_time,
-                    "sql_exec_time": 0,
-                    "summary_api_time": 0,
-                    "summary_sort_api_time": 0,
-                    "token_exchange_time": 0,
-                })
-
-                # persist assistant message for ambiguity clarification
-                await chat_history.persist(
-                    role="assistant",
-                    message_id=backend_response.get("data").get("message_id"),
-                    content={
-                        "backend_response": backend_response.get("data"),
-                        "response_type": "ambiguity_clarification",
-                    },
-                    schema_name=payload.schema_name,
-                )
-
-                return build_response(backend_response, [], {}, exec_time)
-
             narrative_summary = False
             # Only get narrative_summary from backend_response if show_summary is True
             if payload.show_summary:
@@ -306,209 +197,71 @@ async def execute_query_logic(
                 )
                 logger.debug(f"Narrative summary: {narrative_summary}")
 
-            sql_response = backend_response.get("data", {}).get("sql_query", {})
-            if sql_response and sql_response.get("code", 200) == 200:
-                # Exchange the bearer token for a Microsoft token only if there's a SQL response
-                logger.info(f"{[user_email]} - Exchanging token for Microsoft token")
-                start = time.time()
-                if (
-                    os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]
-                ) or payload.is_test_suite:
-                    microsoft_token = await exchange_token(
-                        auth_token, user_email, payload.conversation_id, logger
-                    )
-                else:
-                    microsoft_token = settings.databricks_access_token
-                time_elapsed_token_exchange = time.time() - start
-                logger.info(
-                    f"{[user_email]} - token exchange completed. Time lapsed {time_elapsed_token_exchange:.2f}s"
-                )
-                # Check if token exchange failed
-                if microsoft_token is None:
-                    logger.error(
-                        "Token exchange failed, cannot proceed with data retrieval"
-                    )
-                    # Create error response for token exchange failure that matches QAResponse structure
-                    error_response = {
-                        "status": "error",
-                        "data": {
-                            "message_id": payload.message_id,
-                            "question": payload.query,  # Required field
-                            "framed_question": payload.query,
-                            "intent": "authentication_error",
-                            "answer": "I apologize, but I'm currently unable to access the database due to authentication issues. Please try again later or contact support if the problem persists.",
-                            "glossary": [],
-                            "dashboards": [],
-                            "total_dashboards": 0,
-                            "exec_time": backend_response.get("data", {}).get(
-                                "exec_time", {}
-                            ),
-                            "error": "Token exchange failed",
-                        },
-                    }
-                    exec_time = backend_response.get("data", {}).get("exec_time", {})
-                    exec_time.update(
-                        {
-                            "total_backend_time": backend_time,
-                            "sql_exec_time": 0,
-                            "summary_api_time": 0,
-                            "summary_sort_api_time": 0,
-                            "token_exchange_time": time_elapsed_token_exchange,
-                        }
-                    )
-
-                    # persist assistant message with error
-                    await chat_history.persist(
-                        role="assistant",
-                        message_id=payload.message_id,
-                        content={
-                            "backend_response": backend_response.get("data"),
-                            "error": "Token exchange failed",
-                        },
-                        schema_name=payload.schema_name,
-                    )
-
-                    return build_response(error_response, [], {}, exec_time)
-
+            # Process groups with needs_data_retrieval=True
             group_results, sql_time_total, llm_time_total = await process_groups(
                 backend_response=backend_response,
                 user_id=user_email,
                 conversation_id=payload.conversation_id,
-                sql_auth_token=microsoft_token,
-                llm_auth_token=auth_token,
+                auth_token=auth_token,
                 logger=logger,
             )
-
-            # Continue processing even if group_results is empty - let generate_summary_response handle it
             if not group_results:
-                logger.warning(
-                    "No groups returned from process_groups, but continuing with summary generation"
+                exec_time = backend_response.get("data").get("exec_time", {})
+                exec_time.update(
+                    {
+                        "total_backend_time": backend_time,
+                        "sql_exec_time": 0,
+                        "summary_api_time": 0,
+                        "summary_sort_api_time": 0,
+                    }
                 )
-                # Create empty groups_info for summary generation
-                groups_info = []
-                sql_outputs = []
-            else:
-                # Collect all sql_outputs and calculations_results from the groups
-                sql_outputs = []
-                groups_info = []
+                # persist assistant message
+                await chat_history.persist(
+                    role="assistant",
+                    message_id=payload.message_id,
+                    content={"backend_response": backend_response.get("data")},
+                    schema_name=payload.schema_name
+                )
+                return build_response(backend_response, [], {}, exec_time)
+
+            # Collect all sql_outputs and calculations_results from the groups
+            sql_outputs = []
+            groups_info = []
             narrative_summary_group_prompt = []
             narrative_summary_group_prompt_idx = 1
             all_non_empty_group_calculation_results = []
             glossary = backend_response.get("data", {}).get("glossary", [])
-            logger.debug(f"group_results: {group_results}")
-            for (
-                group_label,
-                group_sql_outputs,
-                group_calculations_results,
-            ) in group_results:
-                # Check if we have actual data in the group_sql_outputs
-                has_data = False
-                if group_sql_outputs:
-                    for sql_output in group_sql_outputs:
-                        if (
-                            sql_output.get("status") == "success"
-                            and sql_output.get("response") is not None
-                            and not sql_output.get("is_empty", False)
-                            and isinstance(sql_output.get("response"), pd.DataFrame)
-                            and not sql_output.get("response").empty
-                        ):
-                            has_data = True
-                            break
-
-                # Always include groups in sql_outputs for tracking, but mark empty ones
-                if group_sql_outputs:
-                    sql_outputs.append(
-                        {"group_label": group_label, "queries": group_sql_outputs}
-                    )
-                    # Group sql_outputs under the sub_master query
-                    groups_info.append(
-                        {
-                            "group_label": group_label,
-                            "queries": group_sql_outputs,
-                            "calculation_result": group_calculations_results,
-                        }
-                    )
-                    if group_calculations_results:
-                        all_non_empty_group_calculation_results.append(
-                            f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
-                        )
-                    if (
-                        not group_calculations_results
-                        or (
-                            isinstance(group_calculations_results, dict)
-                            and len(group_calculations_results.keys()) == 0
-                        )
-                        or (
-                            isinstance(group_calculations_results, list)
-                            and len(group_calculations_results) == 0
-                        )
-                    ):  # No calculations results
+            logger.debug("group_results: {group_results}")
+            for group_label, group_sql_outputs, group_calculations_results in group_results:
+                sql_outputs.append(
+                    {"group_label": group_label, "queries": group_sql_outputs})
+                # Group sql_outputs under the sub_master query
+                groups_info.append(
+                    {"group_label": group_label, "queries": group_sql_outputs, "calculation_result": group_calculations_results}
+                )
+                if group_calculations_results:
+                    all_non_empty_group_calculation_results.append(f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}")
+                if narrative_summary:
+                    if len(list(group_calculations_results.keys())) == 0: # No calculations results
                         sub_query_temp = group_sql_outputs[0]["user_query"]
                         sub_query_result_temp = group_sql_outputs[0]["response"]
-                        sub_query_result_temp = apply_scaling(
-                            sub_query_result_temp, glossary
-                        )
+                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                        narrative_summary_group_prompt.append(f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}")
+                        narrative_summary_group_prompt_idx+=1
+                    else: # Calculations results are present
+                        sub_query_temp = group_calculations_results.get("interpretation", "")
+                        sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
+                        sub_query_result_temp = pd.DataFrame(sub_query_result_temp) if sub_query_result_temp else pd.DataFrame()
+                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
                         sub_query_result_temp = df_to_markdown(sub_query_result_temp)
                         narrative_summary_group_prompt.append(
                             f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                         )
                         narrative_summary_group_prompt_idx += 1
-                    else:  # Calculations results are present
-                        if isinstance(group_calculations_results, dict):
-                            sub_query_temp = group_calculations_results.get(
-                                "interpretation", ""
-                            )
-                            sub_query_result_temp = (
-                                group_calculations_results.get(
-                                    "mathematical_analysis", {}
-                                )
-                                .get("calculations", {})
-                                .get("custom_expression", "")
-                            )
-
-                            # Handle different types of calculation results
-                            if sub_query_result_temp:
-                                try:
-                                    # If it's already a list/dict that can be converted to DataFrame
-                                    if isinstance(sub_query_result_temp, (list, dict)):
-                                        if isinstance(sub_query_result_temp, dict):
-                                            # Convert dict to single-row DataFrame
-                                            sub_query_result_temp = pd.DataFrame(
-                                                [sub_query_result_temp]
-                                            )
-                                        else:
-                                            # Assume it's a list of records
-                                            sub_query_result_temp = pd.DataFrame(
-                                                sub_query_result_temp
-                                            )
-                                    else:
-                                        # For strings or other types, create a simple DataFrame
-                                        sub_query_result_temp = pd.DataFrame(
-                                            {"Result": [str(sub_query_result_temp)]}
-                                        )
-
-                                    sub_query_result_temp = apply_scaling(
-                                        sub_query_result_temp, glossary
-                                    )
-                                    sub_query_result_temp = df_to_markdown(
-                                        sub_query_result_temp
-                                    )
-                                except Exception as e:
-                                    logger.warning(
-                                        f"Could not convert calculation result to DataFrame: {e}. Using string representation."
-                                    )
-                                    sub_query_result_temp = str(sub_query_result_temp)
-                            else:
-                                sub_query_result_temp = (
-                                    "No calculation result available"
-                                )
-                            narrative_summary_group_prompt.append(
-                                f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
-                            )
-                            narrative_summary_group_prompt_idx += 1
 
         else:
-            narrative_summary_group_prompt = []  # To prevent error in narrative summary
+            narrative_summary_group_prompt = [] # To prevent error in narrative summary
             all_non_empty_group_calculation_results = []
 
             follow_up = True
@@ -534,9 +287,8 @@ async def execute_query_logic(
             all_non_empty_group_calculation_results = "\n\n".join(
                 all_non_empty_group_calculation_results
             )
-        narrative_summary_group_prompt = "\n\n---\n\n".join(
-            narrative_summary_group_prompt
-        )
+        if narrative_summary:
+            narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
         summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,
@@ -548,7 +300,7 @@ async def execute_query_logic(
             sql_outputs,
             all_non_empty_group_calculation_results,
             narrative_summary_group_prompt,
-            follow_up,
+            follow_up
         )
         logger.debug("generated summary response")
 
@@ -569,8 +321,7 @@ async def execute_query_logic(
                 "total_backend_time": backend_time,
                 "sql_exec_time": sql_time_total,
                 "summary_api_time": total_summary_time,  # Include LLM time from calculations
-                "summary_sort_api_time": 0,
-                "token_exchange_time": time_elapsed_token_exchange,
+                "summary_sort_api_time": 0,  # No sorting time since sorting is handled in universal_data_analyzer
             }
         )
 
@@ -586,7 +337,8 @@ async def execute_query_logic(
                 "groups_info": chat_history.serialize_group_info(groups_info),
                 "narrative_summary": narrative_summary,
                 "sql_outputs": chat_history.serialize_group_info(sql_outputs),
-                "group_calculations_results": group_calculations_results,
+                "group_calculations_results": group_calculations_results
+
             },
             schema_name=payload.schema_name,
         )
@@ -606,16 +358,14 @@ async def fetch_backend_response(payload: QueryPayload, backend_headers: dict, l
         "POST",
         BACKEND_API_URL,
         headers=backend_headers,
-        payload=payload.__dict__,
+        payload=payload.dict(),
         logger=logger,
     )
     backend_time = time.time() - start_time
     return backend_response.get("response"), backend_time
 
 
-async def process_groups(
-    backend_response, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
-):
+async def process_groups(backend_response, user_id, conversation_id, auth_token, logger):
     sql_response = backend_response.get("data", {}).get("sql_query", {})
     user_question = backend_response.get("data", {}).get("framed_question", "")
     if not sql_response or sql_response.get("code", 200) != 200:
@@ -627,6 +377,7 @@ async def process_groups(
 
     tasks = []
     task_to_label = {}
+
     # Collect groups that need calculation only (no data retrieval)
     false_groups = []
 
@@ -636,33 +387,25 @@ async def process_groups(
 
         if status == 200 and needs_data:
             task = asyncio.create_task(
-                process_group(
-                    group_info,
-                    user_id,
-                    conversation_id,
-                    sql_auth_token,
-                    llm_auth_token,
-                    logger,
-                )
+                process_group(group_info, user_id, conversation_id, auth_token, logger)
             )
             task_to_label[task] = group_label
             tasks.append(task)
         elif not needs_data:
-            false_groups.append(
-                {
-                    "label": group_label,
-                    "info": group_info,
-                    "calculation_expr": group_info.get("calculation"),
-                }
-            )
+            false_groups.append({
+                "label": group_label,
+                "info": group_info,
+                "calculation_expr": group_info.get("calculation")
+            })
 
     if not tasks and not false_groups:
-        return [], 0, 0  # Return empty list instead of empty dict
+        return {}, 0, 0
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
     labeled_results = {
-        task_to_label[task]: result for task, result in zip(tasks, results)
+        task_to_label[task]: result
+        for task, result in zip(tasks, results)
     }
 
     processed_results = []
@@ -683,9 +426,10 @@ async def process_groups(
         llm_time_total += llm_time
 
         # Save results for use by false groups
-        calculation_inputs.append(
-            {"group_label": group_label, "calculation_result": calc_results}
-        )
+        calculation_inputs.append({
+            "group_label": group_label,
+            "calculation_result": calc_results
+        })
 
     # Process each "false" group separately
     for false_group in false_groups:
@@ -697,16 +441,14 @@ async def process_groups(
             value = None
 
             try:
-                value = result["mathematical_analysis"]["calculations"][
-                    "custom_expression"
-                ]
+                value = result["mathematical_analysis"]["calculations"]["custom_expression"]
                 dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
-                dataframe_idx += 1
             except (KeyError, IndexError, TypeError):
                 pass
 
             prompt_lines.append(
-                f"### group: {item['group_label']}\n- calculation_result: {value}"
+                f"### group: {item['group_label']}\n"
+                f"- calculation_result: {value}"
             )
 
         data_prompt = "\n\n".join(prompt_lines)
@@ -716,12 +458,12 @@ async def process_groups(
             f"**Suggested Calculation Expression:**\n{false_group['calculation_expr']}\n\n"
             f"Here, `cal1`, `cal2`, etc., refer to the results from the groups above — "
             f"i.e., `cal1` is the result from group 1, `cal2` from group 2, and so on.\n"
-            f'The goal is to answer the following question: "{user_question}".\n'
+            f"The goal is to answer the following question: \"{user_question}\".\n"
             f"The groups listed above contain the intermediate values required to perform this calculation."
         )
 
         false_group_result, false_group_llm_time = await process_calculations_for_group(
-            llm_auth_token, data_prompt, logger, dataframes, group_level=True
+            auth_token, data_prompt, logger, dataframes, group_level=True
         )
 
         llm_time_total += false_group_llm_time
@@ -730,36 +472,24 @@ async def process_groups(
     return processed_results, sql_time_total, llm_time_total
 
 
-async def process_group(
-    group_obj, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
-):
+async def process_group(group_obj, user_id, conversation_id, auth_token, logger):
     sql_queries = group_obj.get("sql_response", [])
     calculation_expressions = group_obj.get("calculation")
-    calculation_expressions = [
-        e.strip() for e in calculation_expressions if isinstance(e, str) and e.strip()
-    ]
-    volume_flag = False
-    volume_subquery_label = ""
-    if calculation_expressions:
-        for query_obj in sql_queries:
-            if query_obj.get("metric_category", "").lower() == "volume":
-                volume_flag = True
-                volume_subquery_label = query_obj.get("label")
-                break
+    calculation_expressions = [e.strip() for e in calculation_expressions if isinstance(e, str) and e.strip()]
     sql_outputs = []
     calculations_results = {}
     sql_time_total = 0  # Initialize SQL time accumulator
     llm_time_total = 0  # Initialize LLM time accumulator
+
     # Process SQL queries in parallel with error handling
     sql_tasks = [
-        process_sql_query(query_obj, user_id, conversation_id, sql_auth_token, logger)
+        process_sql_query(query_obj, user_id, conversation_id, logger)
         for query_obj in sql_queries
         if query_obj.get("type") == "sql"
     ]
 
-    logger.debug(
-        f"SQL queries: {[{k: v for k, v in s.items() if k != 'filled_in_prompt'} for s in sql_queries if s.get('type') == 'sql']}"
-    )
+
+    logger.debug(f"SQL queries: {[{k: v for k, v in s.items() if k != 'filled_in_prompt'} for s in sql_queries if s.get('type') == 'sql']}")
     # Gather results without raising exceptions immediately
     sql_results = await asyncio.gather(*sql_tasks, return_exceptions=True)
     logger.debug(f"SQL results: {sql_results}")
@@ -773,92 +503,37 @@ async def process_group(
         sql_outputs.extend(outputs)
         sql_time_total += sql_time  # Accumulate SQL time from each query
 
-    # Only dominant volume units should be passed to calculations
-    if calculation_expressions and volume_flag:
-        for sql_output in sql_outputs:
-            if sql_output.get("sql_query_label") == volume_subquery_label:
-                df = sql_output.get("response")
-                # Only apply filter if DataFrame is not empty and has data
-                if df is not None and isinstance(df, pd.DataFrame) and not df.empty:
-                    try:
-                        df = filter_by_dominant_unit(df, logger)
-                        sql_output["response"] = df
-                    except Exception as e:
-                        logger.warning(
-                            f"Could not apply volume unit filter: {e}. Using original data."
-                        )
-                else:
-                    logger.warning(
-                        f"Skipping volume filter for empty DataFrame in label {volume_subquery_label}"
-                    )
-
     if calculation_expressions:
         try:
             prompt_parts = []
-            dataframes = dict()
+            dataframes=dict()
             df_idx = 1
-            has_actual_data = False
-
             for sql in sql_outputs:
                 if sql.get("status") == "success" and sql.get("response") is not None:
                     label = sql.get("sql_query_label")
                     question = sql.get("user_query")
                     response_values = sql["response"]
-
-                    # Check if this query has actual data
-                    is_empty = sql.get("is_empty", False)
-                    if (
-                        not is_empty
-                        and isinstance(response_values, pd.DataFrame)
-                        and not response_values.empty
-                    ):
-                        has_actual_data = True
-                        dataframes[f"df_{str(df_idx)}"] = response_values
-                        df_idx += 1
+                    dataframes[f"df_{str(df_idx)}"] = response_values
+                    df_idx+=1
+                    # Convert DataFrame to markdown table if applicable
+                    if isinstance(response_values, pd.DataFrame):
                         response_md = df_to_markdown(response_values)
                     else:
-                        # Handle empty data case
-                        response_md = "No data found for this query."
-
+                        response_md = str(response_values)
                     prompt_parts.append(
                         f"### query_label: {label}\n"
                         f"- sub_query: {question}\n"
                         f"- answer (as table):\n{response_md}\n"
                     )
-
             if len(prompt_parts):
                 data = "\n".join(prompt_parts)
-                data = (
-                    data
-                    + f"\n reference calculation expression: {calculation_expressions}"
-                )
-
-                # Only perform calculations if we have actual data
-                if has_actual_data:
-                    (
-                        calculations_results,
-                        group_llm_time,
-                    ) = await process_calculations_for_group(
-                        llm_auth_token, data, logger, dataframes
-                    )
-                    llm_time_total += group_llm_time  # Accumulate LLM time
-                else:
-                    logger.warning(
-                        "All queries returned empty data - creating empty calculations result"
-                    )
-                    calculations_results = {
-                        "mathematical_analysis": {
-                            "suggested_expression": calculation_expressions,
-                            "calculations": {
-                                "custom_expression": "No data available for calculations"
-                            },
-                        },
-                        "original_data": "No data found in any of the sub-queries",
-                        "interpretation": "Unable to perform calculations due to lack of data",
-                    }
+                data = data + f"\n reference calculation expression: {calculation_expressions}"
+                calculations_results, group_llm_time = await process_calculations_for_group(
+                    auth_token, data, logger, dataframes)
+                llm_time_total += group_llm_time  # Accumulate LLM time
             else:
                 logger.warning(
-                    "Skipping calculations for group - no valid data available"
+                    f"Skipping calculations for group - no valid data available"
                 )
         except Exception as e:
             logger.error(f"Error processing calculations: {e}")
@@ -871,9 +546,7 @@ async def process_group(
     )
 
 
-async def process_calculations_for_group(
-    auth_token, data, logger, dataframes, group_level=False
-):
+async def process_calculations_for_group(auth_token, data, logger, dataframes, group_level = False):
     analyzer = UniversalDataAnalyzer(logger)
     calculations_results = {}
     llm_time = 0  # Initialize LLM time
@@ -883,9 +556,7 @@ async def process_calculations_for_group(
         llm_start_time = time.time()
 
         # Process calculations in parallel
-        calculations_results = await analyzer.analyze_data(
-            auth_token, data, dataframes, group_level
-        )
+        calculations_results = await analyzer.analyze_data(auth_token, data, dataframes, group_level)
         # Calculate LLM processing time
         llm_time = time.time() - llm_start_time
     except Exception as e:
@@ -902,31 +573,24 @@ async def generate_summary_response(
     logger,
     user_id: str,
     narrative_summary: bool = False,
-    sql_outputs_section=None,
-    calculation_section=None,
-    narrative_summary_group_prompt=None,
-    follow_up=False,
+    sql_outputs_section = None,
+    calculation_section= None,
+    narrative_summary_group_prompt = None,
+    follow_up=False
+
 ):
     if not groups_info:
-        logger.warning(
-            "No groups_info provided, but continuing with summary generation for empty data case"
-        )
-        # Continue with empty data - let the LLM handle the "no data" response
+        return {}, 0
 
     start_time = time.time()
     glossary = backend_response.get("data", {}).get("glossary", [])
-    group_info = generate_group_info(
-        groups_info or [], glossary, narrative_summary, logger
-    )
+    group_info = generate_group_info(groups_info, glossary, narrative_summary, logger)
 
     # Remove SQL Queries for narrative summary queries
     if narrative_summary:
         for sql_output_section in sql_outputs_section:
             queries = sql_output_section.get("queries", [])
-            sql_output_section["queries"] = [
-                {k: v for k, v in query.items() if k != "sql_query"}
-                for query in queries
-            ]
+            sql_output_section["queries"] = [{k: v for k, v in query.items() if k != 'sql_query'} for query in queries]
 
     response_prefix = generate_response_prefix(
         payload.query, backend_response.get("data", {}).get("framed_question", "")
@@ -941,7 +605,7 @@ async def generate_summary_response(
         sql_outputs_section,
         calculation_section,
         narrative_summary_group_prompt,
-        follow_up,
+        follow_up
     )
     logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
     llama = PepXLlama(
@@ -955,12 +619,10 @@ async def generate_summary_response(
     summary_time = time.time() - start_time
 
     logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
-    llm_text_response = summary_response.get("response", "")
-
+    llm_text_response = summary_response.get('response', '')
+    
     # Parse and sanitize the LLM response
-    parsed_json, parse_success = sanitize_and_parse_json_response(
-        llm_text_response, logger
-    )
+    parsed_json, parse_success = sanitize_and_parse_json_response(llm_text_response, logger)
     logger.debug(f"sanitized Response: {parsed_json}")
 
     if parse_success:
@@ -972,10 +634,7 @@ async def generate_summary_response(
         # Ensure sorting order is maintained in the answer
         if "answer" in formatted_json:
             time_related_keywords = ["day", "month", "period", "year", "quarter"]
-            is_time_related = any(
-                keyword in formatted_json["answer"].lower()
-                for keyword in time_related_keywords
-            )
+            is_time_related = any(keyword in formatted_json["answer"].lower() for keyword in time_related_keywords)
 
             if not is_time_related:
                 lines = formatted_json["answer"].split("\n")
@@ -986,7 +645,7 @@ async def generate_summary_response(
                 is_header = False
                 is_separator = False
                 table_context = ""  # Store text leading to a table for context
-
+                
                 # First pass: split content into sections of text and tables, preserving context
                 for i, line in enumerate(lines):
                     if line.strip().startswith("|") and line.strip().endswith("|"):
@@ -996,12 +655,10 @@ async def generate_summary_response(
                             # Store text context that comes before this table
                             if current_section:
                                 table_context = "\n".join(current_section)
-                                sections.append(
-                                    {"type": "text", "content": current_section}
-                                )
+                                sections.append({"type": "text", "content": current_section})
                                 current_section = []
                             current_table = []
-
+                        
                         # Check if it's a table separator (| --- | --- |)
                         if "---" in line and in_table and len(current_table) == 1:
                             is_separator = True
@@ -1019,22 +676,12 @@ async def generate_summary_response(
                                     region = parts[1].strip()
                                     value_text = parts[2].strip()
                                     # Extract numeric value
-                                    value_str = (
-                                        value_text.replace("$", "")
-                                        .replace(",", "")
-                                        .replace("(", "-")
-                                        .replace(")", "")
-                                        .replace("M", "")
-                                    )
+                                    value_str = value_text.replace("$", "").replace(",", "").replace("(", "-").replace(")", "").replace("M", "")
                                     try:
                                         value = float(value_str)
-                                        current_table.append(
-                                            (region, value, line, "data")
-                                        )
+                                        current_table.append((region, value, line, "data"))
                                     except ValueError:
-                                        current_table.append(
-                                            (region, None, line, "data")
-                                        )
+                                        current_table.append((region, None, line, "data"))
                                 else:
                                     current_table.append((None, None, line, "data"))
                             except Exception:
@@ -1044,38 +691,23 @@ async def generate_summary_response(
                         if in_table:
                             # End of table - add it to sections with its context
                             if current_table:
-                                sections.append(
-                                    {
-                                        "type": "table",
-                                        "content": current_table,
-                                        "context": table_context,
-                                    }
-                                )
+                                sections.append({"type": "table", "content": current_table, "context": table_context})
                                 table_context = ""
                             in_table = False
                             is_header = False
                         current_section.append(line)
-
+                
                 # Add any remaining content
                 if in_table and current_table:
-                    sections.append(
-                        {
-                            "type": "table",
-                            "content": current_table,
-                            "context": table_context,
-                        }
-                    )
+                    sections.append({"type": "table", "content": current_table, "context": table_context})
                 elif current_section:
                     sections.append({"type": "text", "content": current_section})
-
+                
                 if not follow_up:
                     # Second pass: process each section (preserving order)
-                    sort_descending = (
-                        "higher to lower" in payload.query.lower()
-                        or "descending" in payload.query.lower()
-                    )
+                    sort_descending = "higher to lower" in payload.query.lower() or "descending" in payload.query.lower()
                     processed_lines = []
-
+                    
                     # Process each section in order
                     for section in sections:
                         if section["type"] == "text":
@@ -1086,46 +718,34 @@ async def generate_summary_response(
                             table = section["content"]
                             headers = []
                             data_rows = []
-
+                            
                             for row in table:
                                 if row[3] in ["header", "separator"]:
                                     headers.append(row[2])
                                 else:
                                     data_rows.append(row)
-
+                            
                             # Sort data rows
                             sorted_data = sorted(
                                 data_rows,
-                                key=lambda x: (
-                                    x[1] is None,
-                                    -x[1]
-                                    if sort_descending and x[1] is not None
-                                    else x[1],
-                                ),
+                                key=lambda x: (x[1] is None, -x[1] if sort_descending and x[1] is not None else x[1])
                             )
-
+                            
                             # Combine headers and sorted data
                             processed_lines.extend(headers)
                             processed_lines.extend([row[2] for row in sorted_data])
-
+                
                     # Update the formatted JSON answer
                     formatted_json["answer"] = "\n".join(processed_lines)
 
         summary_response["json_response"] = formatted_json
-        logger.debug(
-            f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}"
-        )
+        logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")
     else:
         # If JSON parsing fails, use the fallback response
-        logger.warning(
-            f"Using fallback response structure with original text as answer"
-        )
-        summary_response["json_response"] = (
-            parsed_json  # This will be {"answer": llm_text_response}
-        )
+        logger.warning(f"Using fallback response structure with original text as answer")
+        summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
 
     return summary_response, summary_time
-
 
 def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
@@ -1135,11 +755,7 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
         backend_response_data.pop("sql_query", None)
 
     # Use the JSON response if available, otherwise use the original response
-    formatted_summary_response = (
-        summary_response.get("json_response", summary_response)
-        if summary_response
-        else {}
-    )
+    formatted_summary_response = summary_response.get("json_response", summary_response) if summary_response else {}
 
     return {
         "backend_response": backend_response,
@@ -1148,36 +764,29 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time):
         "time_taken": exec_time,
     }
 
-
 def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
     def format_response_with_scaling(response, scale):
         formatted_response_scaled = {}
 
         # Check if the response is a markdown string representing a DataFrame
-        if isinstance(response, str) and response.strip().startswith("|"):
+        if isinstance(response, str) and response.strip().startswith('|'):
             try:
                 # Convert markdown string to pandas DataFrame without using StringIO
-                lines = response.strip().split("\n")
+                lines = response.strip().split('\n')
                 if len(lines) >= 2:  # Ensure we have at least header and separator
                     # Extract headers and rows
-                    headers = [
-                        header.strip()
-                        for header in lines[0].split("|")
-                        if header.strip()
-                    ]
+                    headers = [header.strip() for header in lines[0].split('|') if header.strip()]
                     data_lines = lines[2:]  # Skip header and separator
                     data = []
-
+                    
                     # Process each data line, ensuring we capture empty cells properly
                     for line in data_lines:
-                        cells = line.split("|")[
-                            1:-1
-                        ]  # Skip the first and last empty parts from split
+                        cells = line.split('|')[1:-1]  # Skip the first and last empty parts from split
                         # Ensure we have enough cells for all headers
                         row_data = [cell.strip() for cell in cells]
                         if len(row_data) == len(headers):
                             data.append(row_data)
-
+                    
                     # Create DataFrame directly from parsed headers and rows
                     df = pd.DataFrame(data, columns=headers)
 
@@ -1195,31 +804,22 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
             for key, value in response.items():
                 if key == "values" and isinstance(value, list):
                     formatted_response_scaled[key] = [
-                        format_large_number(v, scale)
-                        if isinstance(v, (int, float))
-                        else v
-                        for v in value
+                        format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in value
                     ]
                 else:
                     formatted_key = key
 
                     if isinstance(value, list):
                         formatted_response_scaled[formatted_key] = [
-                            format_large_number(v, scale)
-                            if isinstance(v, (int, float))
-                            else v
-                            for v in value
+                            format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in value
                         ]
                     elif isinstance(value, (int, float)):
-                        formatted_response_scaled[formatted_key] = format_large_number(
-                            value, scale
-                        )
+                        formatted_response_scaled[formatted_key] = format_large_number(value, scale)
                     else:
                         formatted_response_scaled[formatted_key] = value
         elif isinstance(response, list):
             formatted_response_scaled = [
-                format_large_number(v, scale) if isinstance(v, (int, float)) else v
-                for v in response
+                format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in response
             ]
 
         return formatted_response_scaled if formatted_response_scaled else response
@@ -1227,71 +827,41 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
     output = "### SQL Outputs & Calculations\n"
     scale = get_scale_from_glossary(glossary)
 
-    if not groups_info:
-        # Handle empty groups case
-        output += "\nNo data was returned from the database queries.\n"
-        output += "This could be due to:\n"
-        output += "- No matching records for the specified criteria\n"
-        output += "- Filters that are too restrictive\n"
-        output += (
-            "- Data not being available for the requested time period or dimensions\n"
-        )
-    else:
-        for group in groups_info:
-            group_label = group.get("group_label", "Unknown Group")
-            queries = group.get("queries", [])
-            if is_narrative_summary:
-                queries = [
-                    {k: v for k, v in query.items() if k != "sql_query"}
-                    for query in queries
-                ]
-            calc = group.get("calculation_result", {})
-            math_analysis = calc.get("mathematical_analysis", {})
-            expressions = math_analysis.get("suggested_expression", [])
-            results = math_analysis.get("calculations", {}).get("custom_expression", [])
-            if not results:
-                results = math_analysis.get("custom_expression", [])
+    for group in groups_info:
+        group_label = group.get("group_label", "Unknown Group")
+        queries = group.get("queries", [])
+        if is_narrative_summary:
+            queries = [{k: v for k, v in query.items() if k != 'sql_query'} for query in queries]
+        calc = group.get("calculation_result", {})
+        math_analysis = calc.get("mathematical_analysis", {})
+        expressions = math_analysis.get("suggested_expression", [])
+        results = math_analysis.get("calculations", {}).get("custom_expression", [])
+        if not results:
+            results = math_analysis.get("custom_expression", [])
 
-            section = f"\n#### Group: {group_label}\n"
+        section = f"\n#### Group: {group_label}\n"
 
         if not queries:
             section += f"Performs group level calculation: {expressions}, where 1, 2, 3 ... are Group Labels.\n"
         else:
             for idx, query in enumerate(queries, 1):
-                # Check if this query has empty data
-                is_empty = query.get("is_empty", False)
-                status = query.get("status", "unknown")
-
                 # Use df_to_markdown utility for DataFrame conversion
                 raw_response = query.get("response", {})
-
-                if is_empty or (
-                    isinstance(raw_response, pd.DataFrame) and raw_response.empty
-                ):
-                    formatted_response = "No data found for this query."
-                    response_str = json.dumps(formatted_response, indent=4)
-                elif isinstance(raw_response, pd.DataFrame):
+                if isinstance(raw_response, pd.DataFrame):
                     raw_response = df_to_markdown(raw_response)
-                    formatted_response = format_response_with_scaling(
-                        raw_response, scale
-                    )
-                    response_str = json.dumps(formatted_response, indent=4)
                 else:
                     raw_response = str(raw_response)
-                    formatted_response = format_response_with_scaling(
-                        raw_response, scale
-                    )
-                    response_str = json.dumps(formatted_response, indent=4)
+                formatted_response = format_response_with_scaling(raw_response, scale)
 
                 query_label = query.get("sql_query_label", f"Query {idx}")
                 user_query = query.get("user_query", "N/A")
                 assumptions = json.dumps(query.get("assumptions", {}), indent=4)
+                response_str = json.dumps(formatted_response, indent=4)
 
                 section += (
                     f"**{query_label}: Sub Query**: {user_query}\n"
                     f"**Assumptions**: {assumptions}\n"
-                    f"**Answer**: {response_str}\n"
-                    f"**Status**: {status}\n\n"
+                    f"**Answer**: {response_str}\n\n"
                 )
 
         if expressions or results:
@@ -1317,14 +887,13 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
 
     return res
 
-
 def generate_response_prefix(user_query, framed_query):
     if user_query.strip().lower().rstrip(
         string.punctuation
     ) != framed_query.strip().lower().rstrip(string.punctuation):
         return (
-            f'Make a new key in response "framed_query". This key is mandatory Its value is '
-            f'"This response is based on the framed query: {framed_query}"\n'
+            f"Make a new key in response \"framed_query\". This key is mandatory Its value is "
+            f"\"This response is based on the framed query: {framed_query}\"\n"
         )
     return ""
 
@@ -1336,10 +905,10 @@ def create_summary_prompt(
     response_prefix,
     narrative_summary,
     user_id,
-    sql_outputs_section=None,
-    calculation_section=None,
+    sql_outputs_section = None,
+    calculation_section = None,
     narrative_summary_group_prompt=None,
-    follow_up=False,
+    follow_up=False
 ):
     terms_and_types = backend_response.get("data", {}).get("terms_and_types", [])
     glossary = backend_response.get("data", {}).get("glossary", [])
@@ -1363,7 +932,6 @@ def create_summary_prompt(
         "     - STRICTLY AVOID parentheses around units - `$(36.36M)` should be `$(36.36)M`\n"
         "     - Always ensure the format is `(number)unit` - currency symbols stay outside parentheses\n"
         "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
-        "   - **For Data**: Only summarize based on the provided input; do not make up or fabricate any data.”\n"
     )
 
     # JSON format instructions
@@ -1371,20 +939,26 @@ def create_summary_prompt(
         f"12. **IMPORTANT: Return your response in JSON format** with the following structure:\n"
         f"```json\n"
         f"{{\n"
-        f'  "answer": "<Your detailed answer in markdown format>",\n'
-        f'  "calculations": "<Any calculations or mathematical analysis in markdown format (optional)>",\n'
-        f'  "assumptions": "<Any assumptions used in the analysis in markdown format (optional)>",\n'
-        f'  "glossary": "<Glossary information in markdown format (optional)>",\n'
-        f'  "additional_information": "<Any other relevant information in markdown format (optional)>"\n'
+        f"  \"answer\": \"<Your detailed answer in markdown format>\",\n"
+        f"  \"calculations\": \"<Any calculations or mathematical analysis in markdown format (optional)>\",\n"
+        f"  \"assumptions\": \"<Any assumptions used in the analysis in markdown format (optional)>\",\n"
+        f"  \"glossary\": \"<Glossary information in markdown format (optional)>\",\n"
+        f"  \"additional_information\": \"<Any other relevant information in markdown format (optional)>\",\n"
+        f" \"chart_type\": \"<One of 'Bar', 'Line', 'Area', 'Pie' or null if user did not ask for graph or visualization>\",\n"
+        f" \"chart_data\": \"<A valid JSON object containing 'data', 'options' (optional), and a short 'title', if user explicitly asked for graph or visualization. Otherwise, null>\",\n"
         f"}}\n"
         f"```\n"
-        f"   - The `answer` key is mandatory and must contain the response to main queries\n"
-        f"   - If there is any Calculation Result(s) then it is the response to main query and should included as the value of `answer` key\n"
+        f"   - The `answer` key is mandatory and must contain the main response\n"
+        f"   - If there is any Calculation Result(s) then it is the main response and should included as the value of `answer` key\n"
         f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"
-        f"   - The `calculations` key shows intermediate results and calculation steps taken to produce the final result\n"
-        f"   - The calculation steps should be in a language that can be understood by a user and must not contain suggested expressions.\n"
-        f"   - Do not use dataframe operations like `df['column']` or `df.loc[]` in the calculations value\n"
-        f"   - The `calculations` key should not contain the final result or answer\n"
+        f" 	 - Based on the User query, check if user explicitly asked for chart, graph or visualization. \n"
+        f" 		    - If Yes, user has asked for visuals/graph: \n"
+        f"                 * Check if user mentioned a specific chart type, then set chart_type to the user-requested chart type\n"
+        f"                 * Else, set chart_type to the most appropriate graph (Bar, Line, Area, or Pie), based on the data.\n"
+        f"      	- If user does not explicitly ask for any chart or visualization, set chart_type and chart_data to null:\n"
+        f" 	- Populate chart_data with a JSON object in this format:\n"
+        f"	    {{ 'data': [ {{ 'label': '<category_or_x_axis_label_1>', 'value': <numeric_value_1> }}, {{ 'label': '<category_or_x_axis_label_2>', 'value': <numeric_value_2> }} ], 'options': {{ 'title': '<Short title of the chart>', 'xAxisLabel': '<Label for x-axis>', 'yAxisLabel': '<Label for y-axis>' }} }}"
+        f"	- Ensure chart_data is a valid JSON object (no markdown, no escape characters, no newlines). Do not wrap chart_data in any other string or format.\n"
         f"   - Include other keys only if they are relevant to the query\n"
         f"   - You may add other keys beyond these if needed for better organization\n"
         f"   - All values must be valid markdown strings (not objects or arrays)\n"
@@ -1394,7 +968,14 @@ def create_summary_prompt(
         f"   - Ensure the JSON is valid and properly formatted\n"
         f"   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
         f"   - **CRITICAL**: There must be two \\n characters (\\n\\n) before and after each table.\n"
-        f"   - **CRITICAL**: Follow the example below for formatting tables:\n"
+        f"     ```\n"
+        f"     \\n\\n\n"
+        f"     | Column1 | Column2 |\n"
+        f"     | --- | --- |\n"
+        f"     | Value1 | Value2 |\n"
+        f"     \\n\\n\n"
+        f"     ```\n"
+        f"   - OR\n"
         f"   ```\n"
         f"     \\n\\n\n"
         f"     | Column1 | Column2 |\\n"
@@ -1408,11 +989,10 @@ def create_summary_prompt(
     )
 
     if narrative_summary:
+
         kg_service = KnowledgeGraphService()
-        all_terms = kg_service.get_all_terms(
-            list(terms_and_types.keys()) if terms_and_types else [], user_id=user_id
-        )
-        prompt_template = None
+        all_terms = kg_service.get_all_terms(list(terms_and_types.keys()) if terms_and_types else [], user_id=user_id)
+        prompt_template=None
         for term in all_terms:
             if "ComplexMetric" in term["business_type"]:
                 term = kg_service.get_term(term["_id"], user_id=user_id)
@@ -1421,9 +1001,7 @@ def create_summary_prompt(
         # If a prompt_template was found from KG, format it using the variables from lines 740-746
         if prompt_template:
             response_prefix_prompt_param = response_prefix if response_prefix else ""
-            additional_instructions_prompt_param = (
-                additional_instructions if additional_instructions else ""
-            )
+            additional_instructions_prompt_param = additional_instructions if additional_instructions else ""
             sql_outputs_section = sql_outputs_section if sql_outputs_section else ""
             calculation_section = calculation_section if calculation_section else ""
 
@@ -1459,12 +1037,13 @@ def create_summary_prompt(
                 if glossary
                 else ""
             )
-            + f"{narrative_summary_group_prompt}\n\n"
+            + f"{groups_info}\n\n"
+            + f"Result of Group Calculations: {calculation_section}\n\n"
             f"### Additional Instructions\n"
             f"1. Generate your response strictly in JSON. The values in the JSON should be in **Markdown format**.\n"
             f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
             f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
-            f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
+            f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of just 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
             f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
             f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
             f"3. When SQL results contain multiple values or units:\n"
@@ -1488,7 +1067,7 @@ def create_summary_prompt(
             + f"{additional_instructions}"
             + f"{json_format_instructions}"
         )
-
+    
     if follow_up:
         prompt += f"""
             ---
@@ -1511,3 +1090,6 @@ def create_summary_prompt(
             """
 
     return prompt
+
+
+# Sorting functionality is now handled in universal_data_analyzer.py
