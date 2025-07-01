@@ -329,8 +329,8 @@ async def execute_query_logic(
                         "Token exchange failed, cannot proceed with data retrieval"
                     )
                     # Create error response for token exchange failure that matches QAResponse structure
-                    error_response = {
-                        "status": "error",
+                    response = {
+                        "status": "success",
                         "data": {
                             "message_id": payload.message_id,
                             "question": payload.query,  # Required field
@@ -368,7 +368,7 @@ async def execute_query_logic(
                         schema_name=payload.schema_name,
                     )
 
-                    return build_response(error_response, [], {}, exec_time)
+                    return build_response(response, [], {}, exec_time)
 
             group_results, sql_time_total, llm_time_total = await process_groups(
                 backend_response=backend_response,
