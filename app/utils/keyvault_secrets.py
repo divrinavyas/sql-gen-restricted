@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     redis_max_history_length: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-MAX-HISTORY-LENGTH-R")
     redis_history_expiry: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-HISTORY-EXPIRY-R")
 
+    databricks_access_token: Optional[str] = Field(
+        default=None, validation_alias=f"{ENV}DATABRICKS-ACCESS-TOKEN"
+    )
+
     def __init__(self, **kwargs):
         logger.info("Initializing Settings configuration")
 
@@ -77,6 +81,7 @@ class Settings(BaseSettings):
             "redis_port": os.getenv(f"{ENV}REDIS-PORT-R"),
             "redis_max_history_length": os.getenv(f"{ENV}REDIS-MAX-HISTORY-LENGTH-R"),
             "redis_history_expiry": os.getenv(f"{ENV}REDIS-HISTORY-EXPIRY-R"),
+            "databricks_access_token": os.getenv(f"{ENV}DATABRICKS-ACCESS-TOKEN")
         }
 
         # Merge configuration sources
@@ -121,7 +126,8 @@ class Settings(BaseSettings):
                 "REDIS-HOSTNAME-R": "redis_hostname",
                 "REDIS-PORT-R": "redis_port",
                 "REDIS-MAX-HISTORY-LENGTH-R": "redis_max_history_length",
-                "REDIS-HISTORY-EXPIRY-R": "redis_history_expiry"
+                "REDIS-HISTORY-EXPIRY-R": "redis_history_expiry",
+                "DATABRICKS-ACCESS-TOKEN": "databricks_access_token"
             }
 
             # Fetch and override with Azure Key Vault secrets if they exist

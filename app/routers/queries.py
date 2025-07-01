@@ -4,6 +4,7 @@ import time
 
 from fastapi import APIRouter, Depends
 from fastapi import HTTPException
+from pydantic import BaseModel
 
 from app.models.query import (
     QueryPayload,
@@ -19,8 +20,23 @@ from app.services.query_service import (
 )
 from app.utils.logger import get_logger, transaction_context, user_context
 from app.utils.convert_df_to_records import convert_df_to_records
+from app.utils.keyvault_secrets import get_settings
 
+settings = get_settings()
 router = APIRouter()
+
+
+# Token exchange models
+class TokenExchangeRequest(BaseModel):
+    """Request model for token exchange endpoint."""
+
+    okta_token: str
+
+
+class TokenExchangeResponse(BaseModel):
+    """Response model for token exchange endpoint."""
+
+    microsoft_token: str
 
 
 @router.post(
@@ -117,4 +133,4 @@ async def execute_query(
                 "traceback": full_traceback,
                 "time_taken": round(total_time, 2),
             },
-        )
+        ) from e

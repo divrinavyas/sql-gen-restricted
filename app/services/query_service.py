@@ -1,11 +1,8 @@
-from app.utils.convert_df_to_records import convert_df_to_records
 import asyncio
 import json
 import string
 import time
 import traceback
-import uuid
-from enum import Enum
 
 import aiohttp
 import pandas as pd
@@ -22,7 +19,7 @@ from app.utils.json_response_formatter import (
     format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
-from app.utils.scaling import (Scale, apply_scaling, format_large_number,
+from app.utils.scaling import (apply_scaling, format_large_number,
                                get_scale_from_glossary)
 
 settings = get_settings()
@@ -225,7 +222,7 @@ async def execute_query_logic(
                     content={"backend_response": backend_response.get("data")},
                     schema_name=payload.schema_name
                 )
-                return build_response(backend_response, [], {}, exec_time, charts=[])
+                return build_response(backend_response, [], {}, exec_time)
 
             # Collect all sql_outputs and calculations_results from the groups
             sql_outputs = []
@@ -292,7 +289,6 @@ async def execute_query_logic(
             )
         if narrative_summary:
             narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
-        #summary_response, summary_time, charts = await generate_summary_response(
         summary_response, summary_time = await generate_summary_response(
             payload,
             auth_token,
@@ -350,7 +346,6 @@ async def execute_query_logic(
         logger.debug(f"persist_response: {persist_response}")
 
         return build_response(
-            #backend_response, sql_outputs, summary_response, exec_time, charts=charts
             backend_response, sql_outputs, summary_response, exec_time
         )
     except Exception:
@@ -623,10 +618,6 @@ async def generate_summary_response(
     summary_response = await llama.invoke(prompt)
     summary_time = time.time() - start_time
 
-    # charts = await generate_chart_metadata(
-    #     summary_response, sql_outputs_section or [], logger, llama
-    # )
-
     logger.debug(f"Summary response from LLM: {summary_response.get('response', '')}")
     llm_text_response = summary_response.get('response', '')
     
@@ -751,65 +742,12 @@ async def generate_summary_response(
         logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")
     else:
         # If JSON parsing fails, use the fallback response
-        logger.warning("Using fallback response structure with original text as answer")
+        logger.warning(f"Using fallback response structure with original text as answer")
         summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
 
-    #return summary_response, summary_time, charts
     return summary_response, summary_time
 
-
-
-
-# Before json.dumps(), convert any DataFrame objects in sql_outputs
-def prepare_sql_outputs_for_json(sql_outputs):
-    """Convert any DataFrames in sql_outputs to JSON-serializable format."""
-    if isinstance(sql_outputs, list):
-        for sql_output in sql_outputs:
-            if isinstance(sql_output, dict) and "queries" in sql_output:
-                for query in sql_output["queries"]:
-                    if "response" in query:
-                        query["response"] = convert_df_to_records(query["response"])
-    return sql_outputs
-
-
-async def generate_chart_metadata(
-    summary_response: dict, sql_outputs: list, logger, llama: PepXLlama
-) -> list:
-    
-    serializable_sql_outputs = prepare_sql_outputs_for_json(sql_outputs)
-    json_result = json.dumps(serializable_sql_outputs)
-        
-    """
-    Use LLM to suggest chart types and metadata based on the summary and sql_outputs.
-    Returns a list of chart metadata dicts.
-    """
-    chart_prompt = (
-        "You are a data visualization expert. Given the following summary and SQL/table outputs, "
-        "suggest the most appropriate chart(s) to visualize the key insights. "
-        "For each chart, return a JSON object with: 'type' (bar, line, pie, etc.), 'data' (labels, datasets), "
-        "'options' (optional), and a short 'title'. If multiple charts are appropriate, return a list.\n"
-        "Summary:\n" + str(summary_response.get("response", "")) + "\n"
-        "SQL Outputs (as JSON):\n" + json_result + "\n"
-        "Respond ONLY with a JSON array of chart objects, no commentary."+ "\n"
-        "Return a pure JSON object only (not a string)."+ "\n"
-        "No explanation, markdown/code block markers, or extra text."+ "\n"
-        "Do not escape quotes or add newlines."+ "\n"
-        "Do not wrap JSON inside quotation marks."+ "\n"
-        "Output must be directly parsable by json.loads()."
-    )
-    try:
-        chart_llm_response = await llama.invoke(chart_prompt)
-        chart_json = chart_llm_response.get("response", "").strip()
-        charts = json.loads(chart_json)
-        if isinstance(charts, dict):
-            charts = [charts]
-        return charts
-    except Exception as e:
-        logger.error(f"Chart LLM suggestion failed: {e}")
-        return []
-
-
-def build_response(backend_response, sql_outputs, summary_response, exec_time, charts = None):
+def build_response(backend_response, sql_outputs, summary_response, exec_time):
     # Remove 'question', 'terms', and 'sql_query' from the backend_response if they exist
     if "data" in backend_response:
         backend_response_data = backend_response["data"]
@@ -819,16 +757,12 @@ def build_response(backend_response, sql_outputs, summary_response, exec_time, c
     # Use the JSON response if available, otherwise use the original response
     formatted_summary_response = summary_response.get("json_response", summary_response) if summary_response else {}
 
-    response = {
+    return {
         "backend_response": backend_response,
         "sql_outputs": sql_outputs,
         "summary_response": formatted_summary_response,
         "time_taken": exec_time,
     }
-    if charts is not None:
-        response["charts"] = charts
-    return response
-
 
 def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
     def format_response_with_scaling(response, scale):
@@ -980,8 +914,6 @@ def create_summary_prompt(
     glossary = backend_response.get("data", {}).get("glossary", [])
     intent = backend_response.get("data", {}).get("intent", "")
 
-    # serializable_sql_outputs = prepare_sql_outputs_for_json(sql_outputs_section)
-    # sql_outputs_json_result = json.dumps(serializable_sql_outputs)
     # Instructions for handling sorted data and negative numbers
     additional_instructions = (
         "   - **For Sorted Data**: When displaying sorted data:\n"
@@ -1018,11 +950,11 @@ def create_summary_prompt(
         f"```\n"
         f"   - The `answer` key is mandatory and must contain the main response\n"
         f"   - If there is any Calculation Result(s) then it is the main response and should included as the value of `answer` key\n"
-        f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"  
+        f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"
         f" 	 - Based on the User query, check if user explicitly asked for chart, graph or visualization. \n"
         f" 		    - If Yes, user has asked for visuals/graph: \n"
         f"                 * Check if user mentioned a specific chart type, then set chart_type to the user-requested chart type\n"
-		f"                 * Else, set chart_tyoe to the most appropriate graph (Bar, Line, Area, or Pie), based on the data.\n"
+        f"                 * Else, set chart_type to the most appropriate graph (Bar, Line, Area, or Pie), based on the data.\n"
         f"      	- If user does not explicitly ask for any chart or visualization, set chart_type and chart_data to null:\n"
         f" 	- Populate chart_data with a JSON object in this format:\n"
         f"	    {{ 'data': [ {{ 'label': '<category_or_x_axis_label_1>', 'value': <numeric_value_1> }}, {{ 'label': '<category_or_x_axis_label_2>', 'value': <numeric_value_2> }} ], 'options': {{ 'title': '<Short title of the chart>', 'xAxisLabel': '<Label for x-axis>', 'yAxisLabel': '<Label for y-axis>' }} }}"
@@ -1055,7 +987,6 @@ def create_summary_prompt(
         f"   - Do NOT use bullet points for data that should be in tabular format\n"
         f"   - **Strictly** do not use word **ledger** in any manner in entire response."
     )
-
 
     if narrative_summary:
 
@@ -1140,6 +1071,7 @@ def create_summary_prompt(
     if follow_up:
         prompt += f"""
             ---
+
             **Important Instructions for Summary Service — Follow-up Queries:**
 
             - This query is a *follow-up* and relies **exclusively** on previously computed tabular outputs provided in the input.
