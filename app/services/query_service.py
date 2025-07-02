@@ -724,8 +724,15 @@ async def process_groups(
                 value = result["mathematical_analysis"]["calculations"][
                     "custom_expression"
                 ]
-                dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
-                dataframe_idx += 1
+                # Only create DataFrame if value is a valid data structure
+                if isinstance(value, (list, dict)) and value:
+                    dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
+                    dataframe_idx += 1
+                elif isinstance(value, str):
+                    # Log that we're skipping DataFrame creation for string values
+                    logger.debug(
+                        f"Skipping DataFrame creation for string value: {value}"
+                    )
             except (KeyError, IndexError, TypeError):
                 pass
 
