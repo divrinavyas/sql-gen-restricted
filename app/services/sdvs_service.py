@@ -560,12 +560,12 @@ class SDVS:
 
                 ref_table_query = f"""select TABLE_NM, COLUMN_NM, TYPE_NM as Type, TYPE_ACTION as Action
                                 from {CATALOG_NAME}.{CFG_SCHEMA}.attributedomaintypes;"""
-                ref_response = await self.fetch_sql_data(ref_table_query, logger, email)
+                ref_response = await self.fetch_sql_data(ref_table_query, microsoft_token, logger, email)
 
                 schema_ref_query = (
                     f"""select * from {CATALOG_NAME}.{CFG_SCHEMA}.schemametadata;"""
                 )
-                response = await self.fetch_sql_data(schema_ref_query, logger, email)
+                response = await self.fetch_sql_data(schema_ref_query, microsoft_token, logger, email)
                 # print(response)
                 data = response
                 type_ref = {}
@@ -1028,6 +1028,7 @@ class SDVS:
                 microsoft_token = await exchange_token(
                     bearer_token, email, "sdvs_validation_job", logger
                 )
+                print(settings.databricks_access_token)
 
             # Track mismatch flags
             domain_mismatch_found = False

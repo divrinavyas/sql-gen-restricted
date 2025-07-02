@@ -273,17 +273,21 @@ async def execute_query_logic(
             # Check if this is an ambiguity clarification response - no further processing needed
             response_type = backend_response.get("data", {}).get("response_type", "")
             if response_type == "ambiguity_clarification":
-                logger.info("Ambiguity clarification response detected - returning without processing")
+                logger.info(
+                    "Ambiguity clarification response detected - returning without processing"
+                )
 
                 # Create basic exec_time structure
                 exec_time = backend_response.get("data", {}).get("exec_time", {})
-                exec_time.update({
-                    "total_backend_time": backend_time,
-                    "sql_exec_time": 0,
-                    "summary_api_time": 0,
-                    "summary_sort_api_time": 0,
-                    "token_exchange_time": 0,
-                })
+                exec_time.update(
+                    {
+                        "total_backend_time": backend_time,
+                        "sql_exec_time": 0,
+                        "summary_api_time": 0,
+                        "summary_sort_api_time": 0,
+                        "token_exchange_time": 0,
+                    }
+                )
 
                 # persist assistant message for ambiguity clarification
                 await chat_history.persist(
@@ -329,8 +333,8 @@ async def execute_query_logic(
                         "Token exchange failed, cannot proceed with data retrieval"
                     )
                     # Create error response for token exchange failure that matches QAResponse structure
-                    error_response = {
-                        "status": "error",
+                    response = {
+                        "status": "success",
                         "data": {
                             "message_id": payload.message_id,
                             "question": payload.query,  # Required field
@@ -368,7 +372,7 @@ async def execute_query_logic(
                         schema_name=payload.schema_name,
                     )
 
-                    return build_response(error_response, [], {}, exec_time)
+                    return build_response(response, [], {}, exec_time)
 
             group_results, sql_time_total, llm_time_total = await process_groups(
                 backend_response=backend_response,
@@ -444,11 +448,20 @@ async def execute_query_logic(
                         )
                     ):  # No calculations results
                         sub_query_temp = group_sql_outputs[0]["user_query"]
-                        sub_query_result_temp = group_sql_outputs[0]["response"]
-                        sub_query_result_temp = apply_scaling(
-                            sub_query_result_temp, glossary
-                        )
-                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+
+                        # Check if the query returned empty data
+                        is_empty = group_sql_outputs[0].get("is_empty", False)
+                        if is_empty:
+                            sub_query_result_temp = "No data found for this query."
+                        else:
+                            sub_query_result_temp = group_sql_outputs[0]["response"]
+                            sub_query_result_temp = apply_scaling(
+                                sub_query_result_temp, glossary
+                            )
+                            sub_query_result_temp = df_to_markdown(
+                                sub_query_result_temp
+                            )
+
                         narrative_summary_group_prompt.append(
                             f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                         )
@@ -467,7 +480,11 @@ async def execute_query_logic(
                             )
 
                             # Handle different types of calculation results
-                            if sub_query_result_temp:
+                            if (
+                                sub_query_result_temp
+                                and sub_query_result_temp
+                                != "No data available for calculations"
+                            ):
                                 try:
                                     # If it's already a list/dict that can be converted to DataFrame
                                     if isinstance(sub_query_result_temp, (list, dict)):
@@ -498,6 +515,13 @@ async def execute_query_logic(
                                         f"Could not convert calculation result to DataFrame: {e}. Using string representation."
                                     )
                                     sub_query_result_temp = str(sub_query_result_temp)
+                            elif (
+                                sub_query_result_temp
+                                == "No data available for calculations"
+                            ):
+                                sub_query_result_temp = (
+                                    "No data found for this calculation."
+                                )
                             else:
                                 sub_query_result_temp = (
                                     "No calculation result available"
@@ -700,8 +724,15 @@ async def process_groups(
                 value = result["mathematical_analysis"]["calculations"][
                     "custom_expression"
                 ]
-                dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
-                dataframe_idx += 1
+                # Only create DataFrame if value is a valid data structure
+                if isinstance(value, (list, dict)) and value:
+                    dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
+                    dataframe_idx += 1
+                elif isinstance(value, str):
+                    # Log that we're skipping DataFrame creation for string values
+                    logger.debug(
+                        f"Skipping DataFrame creation for string value: {value}"
+                    )
             except (KeyError, IndexError, TypeError):
                 pass
 
@@ -1375,16 +1406,22 @@ def create_summary_prompt(
         f'  "calculations": "<Any calculations or mathematical analysis in markdown format (optional)>",\n'
         f'  "assumptions": "<Any assumptions used in the analysis in markdown format (optional)>",\n'
         f'  "glossary": "<Glossary information in markdown format (optional)>",\n'
-        f'  "additional_information": "<Any other relevant information in markdown format (optional)>"\n'
+        f'  "additional_information": "<Any other relevant information in markdown format (optional)>",\n'
+        f" \"chart_type\": \"<One of 'Bar', 'Line', 'Area', 'Pie' or null if user did not ask for graph or visualization>\",\n"
+        f" \"chart_data\": \"<A valid JSON object containing 'data', 'options' (optional), and a short 'title', if user explicitly asked for graph or visualization. Otherwise, null>\",\n"
         f"}}\n"
         f"```\n"
-        f"   - The `answer` key is mandatory and must contain the response to main queries\n"
-        f"   - If there is any Calculation Result(s) then it is the response to main query and should included as the value of `answer` key\n"
+        f"   - The `answer` key is mandatory and must contain the main response\n"
+        f"   - If there is any Calculation Result(s) then it is the main response and should included as the value of `answer` key\n"
         f"   - The `calculations` key is optional and contains the data of Groups/sub-queries and not the Calculation Result(s)\n"
-        f"   - The `calculations` key shows intermediate results and calculation steps taken to produce the final result\n"
-        f"   - The calculation steps should be in a language that can be understood by a user and must not contain suggested expressions.\n"
-        f"   - Do not use dataframe operations like `df['column']` or `df.loc[]` in the calculations value\n"
-        f"   - The `calculations` key should not contain the final result or answer\n"
+        f" 	 - Based on the User query, check if user explicitly asked for chart, graph or visualization. \n"
+        f" 		    - If Yes, user has asked for visuals/graph: \n"
+        f"                 * Check if user mentioned a specific chart type, then set chart_type to the user-requested chart type\n"
+        f"                 * Else, set chart_type to the most appropriate graph (Bar, Line, Area, or Pie), based on the data.\n"
+        f"      	- If user does not explicitly ask for any chart or visualization, set chart_type and chart_data to null:\n"
+        f" 	- Populate chart_data with a JSON object in this format:\n"
+        f"	    {{ 'data': [ {{ 'label': '<category_or_x_axis_label_1>', 'value': <numeric_value_1> }}, {{ 'label': '<category_or_x_axis_label_2>', 'value': <numeric_value_2> }} ], 'options': {{ 'title': '<Short title of the chart>', 'xAxisLabel': '<Label for x-axis>', 'yAxisLabel': '<Label for y-axis>' }} }}"
+        f"	- Ensure chart_data is a valid JSON object (no markdown, no escape characters, no newlines). Do not wrap chart_data in any other string or format.\n"
         f"   - Include other keys only if they are relevant to the query\n"
         f"   - You may add other keys beyond these if needed for better organization\n"
         f"   - All values must be valid markdown strings (not objects or arrays)\n"
@@ -1394,7 +1431,14 @@ def create_summary_prompt(
         f"   - Ensure the JSON is valid and properly formatted\n"
         f"   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
         f"   - **CRITICAL**: There must be two \\n characters (\\n\\n) before and after each table.\n"
-        f"   - **CRITICAL**: Follow the example below for formatting tables:\n"
+        f"     ```\n"
+        f"     \\n\\n\n"
+        f"     | Column1 | Column2 |\n"
+        f"     | --- | --- |\n"
+        f"     | Value1 | Value2 |\n"
+        f"     \\n\\n\n"
+        f"     ```\n"
+        f"   - OR\n"
         f"   ```\n"
         f"     \\n\\n\n"
         f"     | Column1 | Column2 |\\n"

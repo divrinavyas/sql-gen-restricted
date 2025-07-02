@@ -62,10 +62,19 @@ class SQLOutput(BaseModel):
     queries: List[SQLQueryResult] = Field(default_factory=list)
 
 
+class ChartMetadata(BaseModel):
+    type: str  # e.g., 'bar', 'line', 'pie', etc.
+    data: dict  # chart.js/recharts compatible data
+    options: Optional[dict] = None
+    title: Optional[str] = None
+    description: Optional[str] = None
+
+
 class FinalResponse(BaseModel):
     backend_response: QAResponse
     sql_outputs: Optional[list] = Field(default_factory=list)
     summary_response: Optional[dict] = Field(
         default_factory=dict
     )
+    #charts: Optional[list[ChartMetadata]] = Field(default_factory=list)
     time_taken: Optional[dict] = Field(default_factory=dict)
