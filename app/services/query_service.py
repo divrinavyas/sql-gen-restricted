@@ -4,6 +4,8 @@ import os
 import string
 import time
 import traceback
+import uuid
+from enum import Enum
 
 import aiohttp
 import pandas as pd
@@ -26,6 +28,7 @@ from app.utils.json_response_formatter import (
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
 from app.utils.scaling import (
+    Scale,
     apply_scaling,
     format_large_number,
     get_scale_from_glossary,
@@ -1431,14 +1434,7 @@ def create_summary_prompt(
         f"   - Ensure the JSON is valid and properly formatted\n"
         f"   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
         f"   - **CRITICAL**: There must be two \\n characters (\\n\\n) before and after each table.\n"
-        f"     ```\n"
-        f"     \\n\\n\n"
-        f"     | Column1 | Column2 |\n"
-        f"     | --- | --- |\n"
-        f"     | Value1 | Value2 |\n"
-        f"     \\n\\n\n"
-        f"     ```\n"
-        f"   - OR\n"
+        f"   - **CRITICAL**: Follow the example below for formatting tables:\n"
         f"   ```\n"
         f"     \\n\\n\n"
         f"     | Column1 | Column2 |\\n"
