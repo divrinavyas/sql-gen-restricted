@@ -4,32 +4,27 @@ import os
 import string
 import time
 import traceback
+import uuid
+from enum import Enum
 
 import aiohttp
 import pandas as pd
 
 from app.models.query import QueryPayload
 from app.services import get_ssl_context
-from app.services.backend_call_evaluator import (
-    BackendCallEvaluator,
-    process_previous_messages,
-)
+from app.services.backend_call_evaluator import (BackendCallEvaluator,
+                                                 process_previous_messages)
 from app.services.chat_history import ChatHistoryManager
 from app.services.knowledge_graph_service import KnowledgeGraphService
 from app.services.query_llama import PepXLlama
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
 from app.utils.json_response_formatter import (
-    format_json_response,
-    sanitize_and_parse_json_response,
-)
+    format_json_response, sanitize_and_parse_json_response)
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
-from app.utils.scaling import (
-    apply_scaling,
-    format_large_number,
-    get_scale_from_glossary,
-)
+from app.utils.scaling import (Scale, apply_scaling, format_large_number,
+                               get_scale_from_glossary)
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
@@ -237,16 +232,19 @@ async def execute_query_logic(
             logger=logger,
         )
 
+        backend_call_eval = BackendCallEvaluator()
+
         (
             is_backend_call_needed,
             rephrased_query,
-            messages,
-        ) = await BackendCallEvaluator.evaluate(
+            context_bundle,
+        ) = await backend_call_eval.evaluate(
             logger=logger,
             payload=payload,
             auth_token=auth_token,
             chat_history_instance=chat_history,
         )
+		
 
         # persist user message
         persist_response = await chat_history.persist(
@@ -543,16 +541,34 @@ async def execute_query_logic(
                 sql_outputs,
                 group_calculations_results,
             ) = await process_previous_messages(
-                messages=messages,
-                rephrased_query=rephrased_query,
                 auth_token=auth_token,
-                chat_history=chat_history,
+                query=payload.query,
+                rephrased_query=rephrased_query,
+                context_bundle=context_bundle,
                 logger=logger,
             )
             if group_calculations_results:
-                all_non_empty_group_calculation_results.append(
-                    f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['custom_expression']}"
-                )
+                scale = get_scale_from_glossary(
+                    backend_response.get("data", {}).get("glossary")
+                ) or 'Millions'
+                custom_exp = group_calculations_results['mathematical_analysis']['calculations']['custom_expression']
+                updated_items = []
+                for item in custom_exp:
+                    v = item.get("result")
+                    if isinstance(v, (int, float)):
+                        item["result"] = format_large_number(v, scale)
+                    updated_items.append(item)
+
+                # Convert list of dicts to string and store it
+                scaled_custom_expression = json.dumps(updated_items)
+                try:
+                    all_non_empty_group_calculation_results.append(
+                        f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{scaled_custom_expression}"
+                    )
+                except Exception as e:
+                    all_non_empty_group_calculation_results.append(
+                        f"Original_data:\n {group_calculations_results['original_data']}"
+                    )
 
         if isinstance(all_non_empty_group_calculation_results, list):
             all_non_empty_group_calculation_results = "\n\n".join(
@@ -1248,10 +1264,20 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
                     else:
                         formatted_response_scaled[formatted_key] = value
         elif isinstance(response, list):
-            formatted_response_scaled = [
-                format_large_number(v, scale) if isinstance(v, (int, float)) else v
-                for v in response
-            ]
+            if isinstance(response[0], dict):
+                formatted_response_scaled = []
+                for item in response:
+                    formatted_item = {
+                        k: format_large_number(v, scale) if isinstance(v, (int, float)) else v
+                        for k, v in item.items()
+                    }
+                    formatted_response_scaled.append(formatted_item)
+
+            else:
+                formatted_response_scaled = [
+                    format_large_number(v, scale) if isinstance(v, (int, float)) else v
+                    for v in response
+                ]
 
         return formatted_response_scaled if formatted_response_scaled else response
 
@@ -1303,6 +1329,11 @@ def generate_group_info(groups_info, glossary, is_narrative_summary, logger):
                     response_str = json.dumps(formatted_response, indent=4)
                 elif isinstance(raw_response, pd.DataFrame):
                     raw_response = df_to_markdown(raw_response)
+                    formatted_response = format_response_with_scaling(
+                        raw_response, scale
+                    )
+                    response_str = json.dumps(formatted_response, indent=4)
+                elif isinstance(raw_response, list):
                     formatted_response = format_response_with_scaling(
                         raw_response, scale
                     )
@@ -1431,14 +1462,7 @@ def create_summary_prompt(
         f"   - Ensure the JSON is valid and properly formatted\n"
         f"   - **CRITICAL**: For any tabular data, use proper Markdown tables with newline characters (or explicitely mention \\n) between rows:\n"
         f"   - **CRITICAL**: There must be two \\n characters (\\n\\n) before and after each table.\n"
-        f"     ```\n"
-        f"     \\n\\n\n"
-        f"     | Column1 | Column2 |\n"
-        f"     | --- | --- |\n"
-        f"     | Value1 | Value2 |\n"
-        f"     \\n\\n\n"
-        f"     ```\n"
-        f"   - OR\n"
+        f"   - **CRITICAL**: Follow the example below for formatting tables:\n"
         f"   ```\n"
         f"     \\n\\n\n"
         f"     | Column1 | Column2 |\\n"
@@ -1549,7 +1573,10 @@ def create_summary_prompt(
             - Avoid introducing any external data, terminology, or calculations beyond what is provided.
             - Ensure precision and alignment with the original query intent, strictly adhering to the provided data constraints.
             
-            Group Calculation Results:
+            Groups info (previously computed tabular outputs):
+            {groups_info}
+
+            Group Calculation Results (if any):
             {calculation_section}
             ---
             """
