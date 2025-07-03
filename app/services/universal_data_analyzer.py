@@ -243,7 +243,7 @@ class UniversalDataAnalyzer:
           reference calculation expression: ['A - B']
           description should be: What is the difference between NOPBT vs Plan for 2024 for EMEA by BU?
         
-        Example 4:
+        Example 5:
           sub_query_A: "Retrieve All OpEx from Actuals ledger for 2024 for EMEA, split by BU"
           sub_query_B: "Retrieve All OpEx from Adjusted ledger for 2024 for EMEA, split by BU"
           reference calculation expression: ['(A - B) / B * 100']
