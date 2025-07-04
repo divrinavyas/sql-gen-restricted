@@ -554,10 +554,13 @@ async def execute_query_logic(
                 custom_exp = group_calculations_results['mathematical_analysis']['calculations']['custom_expression']
                 updated_items = []
                 for item in custom_exp:
-                    v = item.get("result")
-                    if isinstance(v, (int, float)):
-                        item["result"] = format_large_number(v, scale)
-                    updated_items.append(item)
+                    updated_item = {}
+                    for k, v in item.items():
+                        if isinstance(v, (int, float)):
+                            updated_item[k] = format_large_number(v, scale)
+                        else:
+                            updated_item[k] = v
+                    updated_items.append(updated_item)
 
                 # Convert list of dicts to string and store it
                 scaled_custom_expression = json.dumps(updated_items)
