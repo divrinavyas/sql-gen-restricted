@@ -78,10 +78,10 @@ app-chart:
   resources: 
     limits:
       cpu: "2"
-      memory: "3Gi"
+      memory: "16Gi"
     requests:
       cpu: "512m"
-      memory: "1481Mi"
+      memory: "4Gi"
   
   env:
   - name: APP_NAME 
