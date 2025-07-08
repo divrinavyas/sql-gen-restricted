@@ -95,13 +95,13 @@ class SQLExecData(BaseModel):
 
 class SummaryResponse(BaseModel):
     answer: str
-    calculations: Optional[str]
-    assumptions: Optional[str]
-    glossary: Optional[str]
-    additional_information: Optional[str]
+    calculations: Optional[str] = None
+    assumptions: Optional[str] = None
+    glossary: Optional[str] = None
+    additional_information: Optional[str] = None
     chart_type: Optional[str] = None
     chart_data: Optional[str] = None
-    framed_query: Optional[str]
+    framed_query: Optional[str] = None
 
 
 class SQLQueryResult(BaseModel):
