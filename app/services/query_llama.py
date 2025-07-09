@@ -41,7 +41,6 @@ def get_headers(bearer_token: str) -> Dict[str, str]:
 
     Args:
         bearer_token (str): Used for authorization on apigee gateway.
-    Returns:
         Dict[str, str]: Headers dictionary.
     """
     settings = get_settings()
@@ -213,6 +212,7 @@ class PepXLlama:
         try:
             self.logger.info(f"Invoking Llama model: {self.model}")
             start_time = time.time()
+            
             async with aiohttp.ClientSession() as session:
                 async with session.post(
                     endpoint, headers=headers, json=body, ssl=ssl_context
