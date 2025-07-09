@@ -94,7 +94,7 @@ class SQLExecData(BaseModel):
     data: List[List[int]]
 
 class SummaryResponse(BaseModel):
-    answer: str = None
+    answer: Optional[str] = None
     calculations: Optional[str] = None
     assumptions: Optional[str] = None
     glossary: Optional[str] = None
