@@ -49,19 +49,25 @@ class UserSecurityProfileService:
                 logger.error("Token exchange failed")
                 raise Exception("Token exchange failed")
 
-            # Step 2: Execute SQL query with catalog name from Key Vault
+            # Step 2: Execute SQL query with catalog name and security schema from Key Vault
             catalog_name = settings.catalog_name
+            security_schema = settings.security_schema
+
             if not catalog_name:
                 logger.error("Catalog name not found in Key Vault settings")
                 raise Exception("Catalog name not configured")
 
+            if not security_schema:
+                logger.error("Security schema not found in Key Vault settings")
+                raise Exception("Security schema not configured")
+
             sql_query = f"""
             SELECT user_access_level, user_access 
-            FROM {catalog_name}.cockpitgpt_security.user_security_mapping 
+            FROM {catalog_name}.{security_schema}.user_security_mapping 
             WHERE user_id = "{user_id}" AND is_active = "true"
             """
 
-            logger.info(f"Executing SQL query for user security mapping with catalog: {catalog_name}")
+            logger.info(f"Executing SQL query for user security mapping with catalog: {catalog_name}, security schema: {security_schema}")
             sql_response = await timed_request(
                 method="POST",
                 url=SQL_EXEC_API_URL,
