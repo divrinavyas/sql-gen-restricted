@@ -213,14 +213,7 @@ class PepXLlama:
             self.logger.info(f"Invoking Llama model: {self.model}")
             start_time = time.time()
             
-            # Create timeout configuration
-            timeout = aiohttp.ClientTimeout(
-                total=300,  # Total timeout of 5 minutes
-                connect=30,  # Connection timeout of 30 seconds
-                sock_read=120  # Socket read timeout of 2 minutes
-            )
-            
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with aiohttp.ClientSession() as session:
                 async with session.post(
                     endpoint, headers=headers, json=body, ssl=ssl_context
                 ) as response:
@@ -237,9 +230,6 @@ class PepXLlama:
                             f"Error in Llama invoke. Status: {response.status}, Reason: {res}"
                         )
                         response.raise_for_status()
-        except aiohttp.ClientTimeoutError as e:
-            self.logger.error(f"Connection timeout to LLM service: {e}")
-            raise
         except Exception as e:
             self.logger.error(f"Failed generating response. Reason: {e}")
             traceback.print_exc()
