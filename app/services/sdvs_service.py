@@ -6,9 +6,10 @@ import uuid
 from typing import Dict, List
 from urllib.parse import quote
 
-from app.services.query_service import exchange_token, timed_request
 from app.utils import constants
+from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
+from app.utils.timed_request import timed_request
 
 settings = get_settings()
 
