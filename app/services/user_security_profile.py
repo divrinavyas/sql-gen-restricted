@@ -81,6 +81,7 @@ class UserSecurityProfileService:
                 logger=logger,
             )
 
+            is_databricks_available = True
             # Check if the response indicates an error
             if ("error" in sql_response and sql_response["error"] is not None) or (
                 "code" in sql_response and sql_response["code"] != 200
@@ -92,14 +93,17 @@ class UserSecurityProfileService:
             data = sql_response.get("data", {})
             if not data:
                 logger.warning("No data returned from SQL query")
-                return {"geography": "", "category": ""}
+                is_databricks_available = False
+                return {"geography": "", "category": "", "is_databricks_available": is_databricks_available}
 
             # Convert to DataFrame for easier processing
             df = pd.DataFrame(data)
             logger.info(f"Retrieved {len(df)} rows from user security mapping")
 
             # Step 4: Apply business logic to determine geography and category
-            return self._process_security_data(df, logger)
+            access_profile = self._process_security_data(df, logger)
+            access_profile["is_databricks_available"] = is_databricks_available
+            return access_profile
 
         except Exception as e:
             logger.error(f"Error in get_user_security_profile: {str(e)}")
