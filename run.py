@@ -6,7 +6,7 @@ from fastapi import FastAPI
 
 from app.config.app_config import (configure_logging, create_app_configuration,
                                    setup_app_config)
-from app.routers import chat_history, queries, sdvs
+from app.routers import chat_history, queries, sdvs, user_security_profile
 
 
 def create_app():
@@ -22,7 +22,8 @@ def create_app():
     app.include_router(queries.router, tags=["Query"])
     app.include_router(chat_history.router, tags=["Conversations"])
     app.include_router(sdvs.router, tags=["SDVS"])
-    
+    app.include_router(user_security_profile.router, tags=["User Security Profile"])
+
     return app
 
 # Load environment variables

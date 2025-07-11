@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     ingestion_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}TLM")
     cfg_schema: Optional[str] = Field(default=None, validation_alias=f"{ENV}CFG-SCHEMA")
     catalog_name: Optional[str] = Field(default=None, validation_alias=f"{ENV}CATALOG-NAME")
+    security_schema: Optional[str] = Field(default=None, validation_alias=f"{ENV}SECURITY-SCHEMA")
     kg_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}KNOWLEDGE-GRAPH-HOSTNAME")
     sql_exec_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SQL-EXEC-HOSTNAME")
     summary_service_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SUMMARY-SERVICE-HOSTNAME")
@@ -65,6 +66,7 @@ class Settings(BaseSettings):
             "ingestion_hostname": os.getenv(f"{ENV}TLM"),
             "cfg_schema": os.getenv(f"{ENV}CFG-SCHEMA"),
             "catalog_name": os.getenv(f"{ENV}CATALOG-NAME"),
+            "security_schema": os.getenv(f"{ENV}SECURITY-SCHEMA"),
             "kg_hostname": os.getenv(f"{ENV}KNOWLEDGE-GRAPH-HOSTNAME"),
             "sql_exec_hostname": os.getenv(f"{ENV}SQL-EXEC-HOSTNAME"),
             "summary_service_hostname": os.getenv(f"{ENV}SUMMARY-SERVICE-HOSTNAME"),
@@ -111,6 +113,7 @@ class Settings(BaseSettings):
                 "TLM": "ingestion_hostname",
                 "CFG-SCHEMA": "cfg_schema",
                 "CATALOG-NAME": "catalog_name",
+                "SECURITY-SCHEMA": "security_schema",
                 "KNOWLEDGE-GRAPH-HOSTNAME": "kg_hostname",
                 "SQL-EXEC-HOSTNAME": "sql_exec_hostname",
                 "SUMMARY-SERVICE-HOSTNAME": "summary_service_hostname",
