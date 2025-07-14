@@ -379,7 +379,7 @@ async def process_calculations_for_follow_up(auth_token, data, dataframes, logge
     start_time = time.time()
     llama = PepXLlama(
         bearer_token=auth_token,
-        model="llama-3.3-70b-instruct",
+        model="llama-3.3-70b-optimized",
         max_token=1000,
         temperature=0,
         top_n=1,
