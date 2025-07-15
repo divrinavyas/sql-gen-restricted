@@ -32,7 +32,7 @@ class PepGenAPIVersion(Enum):
 
 class Models(Enum):
     LLAMA_INSTRUCT_3_1 = "llama-3.1-70b-instruct"
-    LLAMA_INSTRUCT_3_3 = "llama-3.3-70b-instruct"
+    LLAMA_INSTRUCT_3_3 = "llama-3.3-70b-optimized"
 
 def get_headers(bearer_token: str) -> Dict[str, str]:
     """
@@ -80,7 +80,7 @@ class PepXLlama:
     def __init__(
         self,
         bearer_token: str = "",
-        model: str = "llama-3.3-70b-instruct",
+        model: str = "llama-3.3-70b-optimized",
         max_token: int = 500,
         temperature: float = 0,
         top_n: int = 1,
