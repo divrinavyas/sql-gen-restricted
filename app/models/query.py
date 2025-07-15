@@ -11,7 +11,7 @@ class QueryPayload(BaseModel):
     message_id: str
     show_summary: bool = False
     is_test_suite: bool = False
-    schema_name: Optional[str] = ""
+    schema_name: Optional[str] = "sem_glbl_fincl_cpgpt_dev"
 
 
 class ErrorResponse(BaseModel):
@@ -93,6 +93,7 @@ class BackendResponse(BaseModel):
 class SQLExecData(BaseModel):
     data: List[List[int]]
 
+
 class SummaryResponse(BaseModel):
     answer: Optional[str] = None
     calculations: Optional[str] = None
@@ -128,7 +129,7 @@ class ChartMetadata(BaseModel):
 
 class QueryExecutionPipelineResponse(BaseModel):
     backend_response: BackendResponse
-    sql_outputs: List[Any] = [] # TODO: make it more precise
+    sql_outputs: List[Any] = []  # TODO: make it more precise
     summary_response: SummaryResponse = {}
     time_taken: Dict[str, Any]  # TODO: make it more precise
 
@@ -137,5 +138,5 @@ class FinalResponse(BaseModel):
     backend_response: BackendResponse
     sql_outputs: Optional[list] = Field(default_factory=list)
     summary_response: SummaryResponse
-    #charts: Optional[list[ChartMetadata]] = Field(default_factory=list)
+    # charts: Optional[list[ChartMetadata]] = Field(default_factory=list)
     time_taken: Optional[dict] = Field(default_factory=dict)
