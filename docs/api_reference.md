@@ -1,0 +1,155 @@
+# API Reference Documentation
+
+## Overview
+This document provides a comprehensive reference for all public API endpoints exposed by the Cockpit GenAI Restricted Query Service. All endpoints require authentication via bearer token and user email headers.
+
+---
+
+## Authentication
+- **Headers Required:**
+  - `X-Authorization-Token`: Bearer token for authentication (can be empty string in test environments)
+  - `X-User-Email`: User's email address (can be empty string)
+- **All endpoints require these headers.**
+- **Token Exchange:** The service performs automatic Okta-to-Microsoft token exchange for Databricks access
+
+---
+
+## Endpoints
+
+### 1. Execute Query
+- **POST** `/api/v2/execute_query`
+- **Description:** Submit a natural language business query and receive structured results and summaries.
+- **Request Body:**
+  - `query` (str, required): User's business question
+  - `chat_title` (str, required): Title for the chat session
+  - `conversation_id` (str, required): Conversation identifier
+  - `message_id` (str, required): Message identifier
+  - `show_summary` (bool, optional, default: false): Whether to return a narrative summary
+  - `is_test_suite` (bool, optional, default: false): For test automation
+  - `schema_name` (str, optional, default: "sem_glbl_fincl_cpgpt_dev"): Target schema
+- **Response:**
+  - `backend_response`: Backend processing details (BackendResponse object)
+    - `status` (str): Response status
+    - `data` (BackendData): Contains message_id, question, framed_question, intent, glossary, answer, dashboards, sql_query, exec_time, etc.
+  - `sql_outputs`: List of SQL query results grouped by sub-master
+    - Each group contains `sub_master` (str) and `queries` array with SQLQueryResult objects
+    - SQLQueryResult includes: user_query, sql_query, response, assumptions, status, error (if any), is_empty flag
+  - `summary_response`: LLM-generated summary (SummaryResponse object)
+    - Fields: answer, calculations, assumptions, glossary, additional_information, chart_type, chart_data, framed_query
+  - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time
+- **Authentication:** Required
+- **Error Codes:** 400 (Bad Request), 404 (Not Found), 500 (Internal Error)
+- **Special Features:**
+  - Automatic warehouse state monitoring and startup via parallel execution
+  - DataFrame to JSON conversion for tabular data
+  - Parallel warehouse and query execution for performance
+  - Follow-up query detection and context bundle processing
+  - Token exchange (Okta-to-Microsoft) for Databricks access
+  - Fallback responses for authentication failures
+- **Example Request:**
+```json
+{
+  "query": "What is the growth of NR in Europe sector in Dec YTD 2024?",
+  "chat_title": "Q4 Analysis",
+  "conversation_id": "abc123",
+  "message_id": "msg001",
+  "show_summary": true,
+  "schema_name": "sem_glbl_fincl_cpgpt_dev"
+}
+```
+
+---
+
+### 2. Get Conversations
+- **GET** `/api/v2/conversations`
+- **Description:** Retrieve recent user conversations from MongoDB and Redis storage.
+- **Query Parameters:**
+  - `n_conversations` (int, optional): Number of conversations to return (default: 30, minimum: 1)
+- **Response:**
+  - `conversations`: List of conversation objects with conversationId, userId, chatTitle, dateCreated
+- **Authentication:** Required
+
+---
+
+### 3. Get Conversation Messages
+- **GET** `/api/v2/conversations/{conversation_id}/messages`
+- **Description:** Retrieve all messages for a specific conversation.
+- **Path Parameters:**
+  - `conversation_id` (str, required): Conversation identifier
+- **Query Parameters:**
+  - `n_messages` (int, optional): Number of recent messages to return (default: 30, minimum: 1)
+- **Response:**
+  - `userId`: User identifier
+  - `conversationId`: Conversation identifier  
+  - `messages`: List of message objects with message_id, role, content, schema_name, sentAt
+- **Authentication:** Required
+
+---
+
+### 4. User Security Profile
+- **GET** `/api/v2/user-security-profile`
+- **Description:** Retrieve user security profile information including hierarchical geography and category access.
+- **Response:**
+  - `geography`: Geographic access level (Global, MU, BU, OU/Country, Region)
+  - `category`: Category access restrictions or null for unrestricted
+  - `is_databricks_available`: Boolean indicating Databricks connectivity status
+- **Authentication:** Required
+- **Business Logic:** Hierarchical access processing (Global > MU > BU > OU/Country > Region)
+
+---
+
+### 5. SDVS Service
+- **GET** `/api/v2/sdvs`
+- **Description:** Trigger SDVS workflow to synchronize schema, domain values, and glossary terms between Databricks and Knowledge Graph.
+- **Response:**
+  - Status of SDVS operations (post_terms_response, update_terms_response, etc.)
+  - Batch processing results (processes glossary terms in batches of 5)
+- **Authentication:** Required
+- **Technical Details:**
+  - Performs token exchange (Okta-to-Microsoft) for Databricks access
+  - Fetches domain values from `attributedomains` table
+  - Synchronizes glossary terms with Knowledge Graph API
+  - Handles deduplication and batch processing for API protection
+
+- **GET** `/api/v2/sdvs/validate`
+- **Description:** Validate SDVS configuration and connectivity between Databricks and Knowledge Graph.
+- **Response:**
+  - Validation status for domain values and schema metadata synchronization
+  - Connectivity test results for both Databricks and Knowledge Graph endpoints
+- **Authentication:** Required
+- **Technical Details:**
+  - Validates bi-directional sync capabilities
+  - Tests SQL execution permissions on security schemas
+  - Verifies Knowledge Graph API accessibility
+
+---
+
+### 6. Health Check
+- **GET** `/alive_check`
+- **Description:** Health check endpoint to verify service availability.
+- **Response:**
+  - Simple status message confirming service is running
+- **Authentication:** Not required
+
+---
+
+## Error Handling
+- All endpoints return structured error responses with `error`, `message`, and (for 500) `traceback` fields.
+- Common error codes: 400 (validation), 401 (auth), 404 (not found), 500 (internal error)
+- **500 Internal Server Error** responses include detailed traceback information for debugging
+- **Token Exchange Failures** return fallback responses with authentication_error intent
+- **Warehouse Unavailability** is handled gracefully with automated startup attempts
+- **SQL Execution Errors** are captured in individual query results with status and error fields
+
+---
+
+## Example Error Response
+```json
+{
+  "error": "Invalid request",
+  "message": "Missing required field: query"
+}
+```
+
+---
+_Last updated: July 17, 2025_
