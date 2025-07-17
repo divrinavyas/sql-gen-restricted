@@ -156,4 +156,6 @@ app/.DS_Store
 .github
 /documents
 .idea
-.vscode
+.vscode/
+captured_prompts/
+deb/
