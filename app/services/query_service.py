@@ -7,6 +7,7 @@ import pandas as pd
 from app.models.query import BackendResponse
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
+from app.utils.per_volume_checker import is_per_volume_question
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
 from app.utils.timed_request import timed_request
@@ -17,12 +18,14 @@ SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
 
 async def process_groups(
     backend_response: BackendResponse,
+    user_original_question: str,
     user_id,
     conversation_id,
     sql_auth_token,
     llm_auth_token,
     logger,
 ):
+    logger.info("process_groups")
     sql_response = backend_response.data.sql_query
     user_question = backend_response.data.framed_question
     if not sql_response or sql_response.get("code", 200) != 200:
@@ -45,6 +48,7 @@ async def process_groups(
             task = asyncio.create_task(
                 process_group(
                     group_info,
+                    user_original_question,
                     user_id,
                     conversation_id,
                     sql_auth_token,
@@ -145,8 +149,9 @@ async def process_groups(
 
 
 async def process_group(
-    group_obj, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
+    group_obj, user_original_question, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
 ):
+    logger.info("processing group")
     sql_queries = group_obj.get("sql_response", [])
     calculation_expressions = group_obj.get("calculation")
     calculation_expressions = [
@@ -187,8 +192,12 @@ async def process_group(
         sql_outputs.extend(outputs)
         sql_time_total += sql_time  # Accumulate SQL time from each query
 
+    logger.info(f"per_volume flag {is_per_volume_question(user_original_question)}")
+    logger.info(f"calulation_expressions: {calculation_expressions}")
+    logger.info(f"volume_flag: {volume_flag}")
     # Only dominant volume units should be passed to calculations
-    if calculation_expressions and volume_flag:
+    if calculation_expressions and volume_flag and is_per_volume_question(user_original_question):
+
         for sql_output in sql_outputs:
             if sql_output.get("sql_query_label") == volume_subquery_label:
                 df = sql_output.get("response")

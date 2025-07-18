@@ -139,15 +139,18 @@ class QueryExecutionPipeline:
                     self.logger.info(f"{self.user_email} - attempting token exchange")
                     start = time.time()
 
+                    self.logger.info(f"Keyvault environment check: {os.getenv('KEYVAULT_ENV')}")
                     if (
                         os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]
                     ) or self.payload.is_test_suite:
+                        self.logger.info("Token exchange needed")
                         microsoft_token = await exchange_token(
                             self.auth_token,
                             self.user_email,
                             self.payload.conversation_id,
                             self.logger,
                         )
+                        self.logger.info("token exchange done")
                     else:
                         microsoft_token = settings.databricks_access_token
 
@@ -192,6 +195,7 @@ class QueryExecutionPipeline:
 
                 group_results, sql_time_total, llm_time_total = await process_groups(
                     backend_response=backend_response,
+                    user_original_question=self.payload.query,
                     user_id=self.user_email,
                     conversation_id=self.payload.conversation_id,
                     sql_auth_token=microsoft_token,
