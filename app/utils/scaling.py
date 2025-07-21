@@ -1,5 +1,7 @@
-import pandas as pd
 from enum import Enum
+
+import pandas as pd
+
 
 class Scale(str, Enum):
     NONE = "None"
@@ -8,7 +10,8 @@ class Scale(str, Enum):
     BILLIONS = "Billions"
     ABSOLUTE = "Absolute"
 
-def format_large_number(num, scale = Scale.NONE):
+
+def format_large_number(num, scale=Scale.NONE):
     """
     Formats a number into a human-readable string.
 
@@ -25,7 +28,7 @@ def format_large_number(num, scale = Scale.NONE):
                 num = float(num)
             except ValueError:
                 return num
-                
+
         # Handle explicit scaling
         if scale == Scale.THOUSANDS:
             return f"{round(num / 1_000, 3):,.2f}K"
@@ -44,22 +47,19 @@ def format_large_number(num, scale = Scale.NONE):
                 return f"{round(num / 1_000, 3):,.2f}K"
             else:
                 return f"{round(num, 3):,.2f}"
-    except Exception as e:
+    except Exception:
         # Return the original value as string if any error occurs
         return str(num)
 
+
 def get_scale_from_glossary(glossary):
-    if any(item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", []) for item in
-           glossary):
+    if any(item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", []) for item in glossary):
         return "Thousands"
-    if any(item.get("term", "").lower() == "millions" and "Scale" in item.get("business_type", []) for item in
-           glossary):
+    if any(item.get("term", "").lower() == "millions" and "Scale" in item.get("business_type", []) for item in glossary):
         return "Millions"
-    if any(item.get("term", "").lower() == "billions" and "Scale" in item.get("business_type", []) for item in
-           glossary):
+    if any(item.get("term", "").lower() == "billions" and "Scale" in item.get("business_type", []) for item in glossary):
         return "Billions"
-    if any(item.get("term", "").lower() == "absolute" and "Scale" in item.get("business_type", []) for item in
-           glossary):
+    if any(item.get("term", "").lower() == "absolute" and "Scale" in item.get("business_type", []) for item in glossary):
         return "Absolute"
     return None
 
@@ -75,8 +75,18 @@ def apply_scaling(df, glossary):
     Returns:
     pd.DataFrame: The DataFrame with scaled numeric columns.
     """
+    # Add null check before accessing df.empty
+    if df is None:
+        # Log the issue and return None or empty DataFrame
+        from app.utils.logger import get_logger
+
+        logger = get_logger()
+        logger.warning("apply_scaling received None instead of DataFrame")
+        return None  # or return pd.DataFrame() if you prefer empty DataFrame
+
     # Ensure the DataFrame is not empty
     if df.empty:
+        logger.warning("apply_scaling received empty DataFrame")
         return df
 
     # Create a copy to avoid modifying the original DataFrame
@@ -85,34 +95,29 @@ def apply_scaling(df, glossary):
     scale = get_scale_from_glossary(glossary)
 
     try:
-    # Process numeric columns - force conversion for large numbers
+        # Process numeric columns - force conversion for large numbers
         for col in result_df.columns:
             # Check for month/date columns - these usually shouldn't be converted to numeric
-            is_month_col = col.upper() in ['QUARTER', 'QTR', 'Q', 'MNTH', 'MONTH', 'MO', 'MTH', 'MONTH_NAME']
+            is_month_col = col.upper() in ["QUARTER", "QTR", "Q", "MNTH", "MONTH", "MO", "MTH", "MONTH_NAME"]
 
             try:
                 if not is_month_col:
                     # Convert to numeric more aggressively for scaling
-                    result_df[col] = pd.to_numeric(
-                        result_df[col].astype(str).str.replace(',', ''),
-                        errors='ignore'
-                    )
+                    result_df[col] = pd.to_numeric(result_df[col].astype(str).str.replace(",", ""), errors="ignore")
 
                 # Special handling for Quarter/Month columns that got converted to numeric
                 if is_month_col and pd.api.types.is_numeric_dtype(result_df[col]):
                     # Format quarters/months as integers without decimals
-                    result_df[col] = result_df[col].fillna('').astype(str)
+                    result_df[col] = result_df[col].fillna("").astype(str)
                     # Only convert to int values that can be converted
-                    mask = result_df[col].str.match(r'^\d+\.?\d*$')
+                    mask = result_df[col].str.match(r"^\d+\.?\d*$")
                     result_df.loc[mask, col] = result_df.loc[mask, col].astype(float).astype(int).astype(str)
                 # Apply scaling to numeric columns that aren't month/date columns
                 elif pd.api.types.is_numeric_dtype(result_df[col]):
                     # For large numbers, default to millions if scale is not specified
                     actual_scale = Scale.MILLIONS if scale == Scale.NONE else scale
                     # Apply formatting to all numeric values, even if they're in rows with empty month names
-                    result_df[col] = result_df[col].apply(
-                        lambda x: format_large_number(x, actual_scale) if pd.notna(x) else ''
-                    )
+                    result_df[col] = result_df[col].apply(lambda x: format_large_number(x, actual_scale) if pd.notna(x) else "")
             except Exception as e:
                 # Log error and continue with next column
                 print(f"Error processing column '{col}': {str(e)}")

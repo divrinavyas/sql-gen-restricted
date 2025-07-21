@@ -1,5 +1,6 @@
-import pandas as pd
 from typing import List, Tuple
+
+import pandas as pd
 
 
 def get_common_non_float_columns(df1: pd.DataFrame, df2: pd.DataFrame) -> List[str]:
@@ -13,20 +14,10 @@ def get_common_non_float_columns(df1: pd.DataFrame, df2: pd.DataFrame) -> List[s
     Returns:
         List[str]: List of common non-float column names
     """
-    df1_non_float_cols = [
-        col
-        for col in df1.columns
-        if df1[col].dtype != "float64" and df1[col].dtype != "float32"
-    ]
-    df2_non_float_cols = [
-        col
-        for col in df2.columns
-        if df2[col].dtype != "float64" and df2[col].dtype != "float32"
-    ]
+    df1_non_float_cols = [col for col in df1.columns if df1[col].dtype != "float64" and df1[col].dtype != "float32"]
+    df2_non_float_cols = [col for col in df2.columns if df2[col].dtype != "float64" and df2[col].dtype != "float32"]
 
-    common_non_float_cols = list(
-        set(df1_non_float_cols).intersection(set(df2_non_float_cols))
-    )
+    common_non_float_cols = list(set(df1_non_float_cols).intersection(set(df2_non_float_cols)))
 
     if len(common_non_float_cols) == 0:
         common_non_float_cols = df1_non_float_cols
@@ -34,9 +25,7 @@ def get_common_non_float_columns(df1: pd.DataFrame, df2: pd.DataFrame) -> List[s
     return common_non_float_cols
 
 
-def align_dataframes(
-    df1: pd.DataFrame, df2: pd.DataFrame
-) -> Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
+def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
     """
     Aligns two dataframes by ensuring they have the same rows.
     Non-float columns are considered index columns for matching.
@@ -51,21 +40,11 @@ def align_dataframes(
             - Aligned dataframes (df1_aligned, df2_aligned)
             - List of common non-float columns used for alignment
     """  # Identify non-float columns in each dataframe
-    df1_non_float_cols = [
-        col
-        for col in df1.columns
-        if df1[col].dtype != "float64" and df1[col].dtype != "float32"
-    ]
-    df2_non_float_cols = [
-        col
-        for col in df2.columns
-        if df2[col].dtype != "float64" and df2[col].dtype != "float32"
-    ]
+    df1_non_float_cols = [col for col in df1.columns if df1[col].dtype != "float64" and df1[col].dtype != "float32"]
+    df2_non_float_cols = [col for col in df2.columns if df2[col].dtype != "float64" and df2[col].dtype != "float32"]
 
     # Find common non-float columns to use as index for alignment
-    common_non_float_cols = list(
-        set(df1_non_float_cols).intersection(set(df2_non_float_cols))
-    )
+    common_non_float_cols = list(set(df1_non_float_cols).intersection(set(df2_non_float_cols)))
 
     # First check if the dataframes have the same number of rows already
     if df1.shape[0] == df2.shape[0] and df1.index.equals(df2.index):
@@ -111,6 +90,10 @@ def transform_column_names_for_display(df: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: DataFrame with transformed column names
     """
+    # Add null check before accessing df.copy()
+    if df is None:
+        return None
+
     # Create a copy to avoid modifying the original DataFrame
     df_copy = df.copy()
 
