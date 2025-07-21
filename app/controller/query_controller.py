@@ -4,18 +4,27 @@ import time
 
 import pandas as pd
 
-from app.models.query import (BackendResponse, QueryExecutionPipelineResponse,
-                              QueryPayload)
-from app.services.backend_call_evaluator import (BackendCallEvaluator,
-                                                 process_previous_messages)
+from app.models.query import (
+    BackendResponse,
+    QueryExecutionPipelineResponse,
+    QueryPayload,
+)
+from app.services.backend_call_evaluator import (
+    BackendCallEvaluator,
+    process_previous_messages,
+)
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
-from app.utils.scaling import (apply_scaling, format_large_number,
-                               get_scale_from_glossary)
+from app.utils.dataframe_operations import transform_column_names_for_display
+from app.utils.scaling import (
+    apply_scaling,
+    format_large_number,
+    get_scale_from_glossary,
+)
 from app.utils.timed_request import timed_request
 
 settings = get_settings()
@@ -23,7 +32,6 @@ BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
 
 
 class QueryExecutionPipeline:
-
     def __init__(self, user_email: str, auth_token: str, payload: QueryPayload, logger):
         self.user_email = user_email
         self.auth_token = auth_token
@@ -60,9 +68,11 @@ class QueryExecutionPipeline:
             group_calculations_results = {}
 
             # Evaluate if we need a backend call or no (in case of follow up queries)
-            follow_up, rephrased_query, context_bundle = (
-                await self.backend_call_eval.evaluate()
-            )
+            (
+                follow_up,
+                rephrased_query,
+                context_bundle,
+            ) = await self.backend_call_eval.evaluate()
 
             # Persist user message
             persist_response = await self.chat_history.persist(
@@ -139,7 +149,9 @@ class QueryExecutionPipeline:
                     self.logger.info(f"{self.user_email} - attempting token exchange")
                     start = time.time()
 
-                    self.logger.info(f"Keyvault environment check: {os.getenv('KEYVAULT_ENV')}")
+                    self.logger.info(
+                        f"Keyvault environment check: {os.getenv('KEYVAULT_ENV')}"
+                    )
                     if (
                         os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]
                     ) or self.payload.is_test_suite:
@@ -263,6 +275,12 @@ class QueryExecutionPipeline:
                                 sub_query_result_temp = apply_scaling(
                                     sub_query_result_temp, glossary
                                 )
+                                # Transform column names for better display
+                                sub_query_result_temp = (
+                                    transform_column_names_for_display(
+                                        sub_query_result_temp
+                                    )
+                                )
                                 sub_query_result_temp = df_to_markdown(
                                     sub_query_result_temp
                                 )
@@ -313,6 +331,12 @@ class QueryExecutionPipeline:
 
                                         sub_query_result_temp = apply_scaling(
                                             sub_query_result_temp, glossary
+                                        )
+                                        # Transform column names for better display
+                                        sub_query_result_temp = (
+                                            transform_column_names_for_display(
+                                                sub_query_result_temp
+                                            )
                                         )
                                         sub_query_result_temp = df_to_markdown(
                                             sub_query_result_temp

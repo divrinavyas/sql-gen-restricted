@@ -10,6 +10,7 @@ from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
 from app.utils.per_volume_checker import is_per_volume_question
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
+from app.utils.dataframe_operations import transform_column_names_for_display
 from app.utils.timed_request import timed_request
 
 settings = get_settings()
@@ -149,7 +150,13 @@ async def process_groups(
 
 
 async def process_group(
-    group_obj, user_original_question, user_id, conversation_id, sql_auth_token, llm_auth_token, logger
+    group_obj,
+    user_original_question,
+    user_id,
+    conversation_id,
+    sql_auth_token,
+    llm_auth_token,
+    logger,
 ):
     logger.info("processing group")
     sql_queries = group_obj.get("sql_response", [])
@@ -196,8 +203,11 @@ async def process_group(
     logger.info(f"calulation_expressions: {calculation_expressions}")
     logger.info(f"volume_flag: {volume_flag}")
     # Only dominant volume units should be passed to calculations
-    if calculation_expressions and volume_flag and is_per_volume_question(user_original_question):
-
+    if (
+        calculation_expressions
+        and volume_flag
+        and is_per_volume_question(user_original_question)
+    ):
         for sql_output in sql_outputs:
             if sql_output.get("sql_query_label") == volume_subquery_label:
                 df = sql_output.get("response")
@@ -238,7 +248,11 @@ async def process_group(
                         has_actual_data = True
                         dataframes[f"df_{str(df_idx)}"] = response_values
                         df_idx += 1
-                        response_md = df_to_markdown(response_values)
+                        # Transform column names for better display before converting to markdown
+                        response_values_display = transform_column_names_for_display(
+                            response_values
+                        )
+                        response_md = df_to_markdown(response_values_display)
                     else:
                         # Handle empty data case
                         response_md = "No data found for this query."
