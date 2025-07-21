@@ -247,15 +247,22 @@ class QueryExecutionPipeline:
                             if is_empty:
                                 sub_query_result_temp = "No data found for this query."
                             else:
-                                sub_query_result_temp = group_sql_outputs[0]["response"]
-                                sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
-                                # Transform column names for better display
-                                sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
-                                sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                                # Check if we have a valid response before processing
+                                response_data = group_sql_outputs[0].get("response")
+                                if response_data is None:
+                                    # This indicates a system error (SQL execution failed, connection issue, etc.)
+                                    sub_query_result_temp = "Unable to retrieve any data maybe due to a system issue. Please try again or contact support if the problem persists."
+                                    self.logger.error(f"SQL query returned None response for user query: {group_sql_outputs[0].get('user_query', 'Unknown')}")
+                                else:
+                                    sub_query_result_temp = response_data
+                                    sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                                    # Transform column names for better display
+                                    sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
+                                    sub_query_result_temp = df_to_markdown(sub_query_result_temp)
 
-                                # Handle case where DataFrame processing resulted in None/empty
-                                if sub_query_result_temp is None or sub_query_result_temp.strip() == "":
-                                    sub_query_result_temp = "N/A - Data processing resulted in no output"
+                                    # Handle case where DataFrame processing resulted in None/empty
+                                    if sub_query_result_temp is None or sub_query_result_temp.strip() == "":
+                                        sub_query_result_temp = "Data processing completed but produced no output. This may indicate access issues or an issue with data formatting."
 
                             narrative_summary_group_prompt.append(f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}")
                             narrative_summary_group_prompt_idx += 1
