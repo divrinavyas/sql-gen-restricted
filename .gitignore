@@ -151,6 +151,7 @@ cython_debug/
 .DS_Store
 app/.DS_Store
 
+
 /documents
 .idea
 captured_prompts/
