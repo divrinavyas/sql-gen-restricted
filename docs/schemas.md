@@ -14,7 +14,7 @@ This document provides detailed documentation for all Pydantic schemas used in t
   - `chat_title` (str): Title for the chat session
   - `conversation_id` (str): Conversation identifier
   - `message_id` (str): Message identifier
-  - `show_summary` (bool, default: False): Whether to return a narrative summary
+  - `show_summary` (bool, default: True): Whether to return a narrative summary
   - `is_test_suite` (bool, default: False): For test automation
   - `schema_name` (str, optional, default: "sem_glbl_fincl_cpgpt_dev"): Target schema
 
