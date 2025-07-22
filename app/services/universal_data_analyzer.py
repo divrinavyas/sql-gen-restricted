@@ -185,7 +185,11 @@ class UniversalDataAnalyzer:
             - Appropriate DataFrame references based on the input structure
         - Use these specific rules for interpreting comparison queries:
             - For queries with "difference" or "vs." or "compared to" without any mention of percentages: Use ABSOLUTE difference `df1['column'] - df2['column']`
-            - For queries with "percentage difference", "percent difference", "growth", "variance", or "change rate": Use PERCENTAGE CHANGE formula `((df1['column'] - df2['column']) / df2['column']) * 100`
+            - For queries with "growth", "variance", or "change rate": Use PERCENTAGE CHANGE formula `((df1['column'] - df2['column']) / df2['column']) * 100`
+            - For queries with "percentage difference", "difference in percentage", "difference change": understand the context.
+                - It could mean difference in percentage. Means the input data are 2 set of percentage and you have to calculate subtraction. `df1['column'] - df2['column']`
+                - Or it could mean percentage difference. Means you have to calculate percentage growth. `((df1['column'] - df2['column']) / df2['column']) * 100`
+                - Use **Suggested Calculation Expression:** from Input data as reference.
             - For queries asking for "ratio" or "proportion": Use simple division `df1['column'] / df2['column']`
             - For queries with "as a percentage of" or "percent of" or "percentage of": Use PERCENTAGE COMPOSITION formula `(df1['column'] / df2['column']) * 100`
             - For queries with "percentage" but none of the above specific patterns: Determine if the query is asking about:
@@ -195,7 +199,7 @@ class UniversalDataAnalyzer:
 
         **Valid Expression Examples:**
         - `df1['Revenue'] - df2['Revenue']`                     ↝ for direct/absolute difference
-        - `((df1['Revenue'] - df2['Revenue']) / df2['Revenue']) * 100`  ↝ for percentage difference/growth/variance
+        - `((df1['Revenue'] - df2['Revenue']) / df2['Revenue']) * 100`  ↝ for growth/variance
         - `df1['Sales'] / df2['Sales']`                         ↝ for ratio
         - `(df1['Profit'] / df2['Total']) * 100`               ↝ for percentage composition
 
