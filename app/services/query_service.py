@@ -65,6 +65,7 @@ async def process_groups(
                     "label": group_label,
                     "info": group_info,
                     "calculation_expr": group_info.get("calculation"),
+                    "group_labels_of_benefactor_groups_of_this_false_group": [str(int(group_label)-2), str(int(group_label)-1)], #TODO: This should come from GPT model and not hardcoded
                 }
             )
 
@@ -106,6 +107,8 @@ async def process_groups(
         dataframe_idx = 1
         for item in calculation_inputs:
             result = item["calculation_result"]
+            if item["group_label"] not in false_group["group_labels_of_benefactor_groups_of_this_false_group"]:
+                continue
             value = None
 
             try:
@@ -142,6 +145,8 @@ async def process_groups(
         false_group_result, false_group_llm_time = await process_calculations_for_group(
             llm_auth_token, data_prompt, logger, dataframes, group_level=True
         )
+
+        false_group_result["group_labels_of_benefactor_groups_of_this_false_group"] = false_group["group_labels_of_benefactor_groups_of_this_false_group"]
 
         llm_time_total += false_group_llm_time
 
