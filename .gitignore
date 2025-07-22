@@ -149,11 +149,10 @@ cython_debug/
 
 # OS Ignore
 .DS_Store
-.vscode/
 app/.DS_Store
 
 
-.github
 /documents
 .idea
-.vscode
+captured_prompts/
+deb/

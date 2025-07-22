@@ -4,18 +4,27 @@ import time
 
 import pandas as pd
 
-from app.models.query import (BackendResponse, QueryExecutionPipelineResponse,
-                              QueryPayload)
-from app.services.backend_call_evaluator import (BackendCallEvaluator,
-                                                 process_previous_messages)
+from app.models.query import (
+    BackendResponse,
+    QueryExecutionPipelineResponse,
+    QueryPayload,
+)
+from app.services.backend_call_evaluator import (
+    BackendCallEvaluator,
+    process_previous_messages,
+)
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
+from app.utils.dataframe_operations import transform_column_names_for_display
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
-from app.utils.scaling import (apply_scaling, format_large_number,
-                               get_scale_from_glossary)
+from app.utils.scaling import (
+    apply_scaling,
+    format_large_number,
+    get_scale_from_glossary,
+)
 from app.utils.timed_request import timed_request
 
 settings = get_settings()
@@ -23,7 +32,6 @@ BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
 
 
 class QueryExecutionPipeline:
-
     def __init__(self, user_email: str, auth_token: str, payload: QueryPayload, logger):
         self.user_email = user_email
         self.auth_token = auth_token
@@ -37,9 +45,7 @@ class QueryExecutionPipeline:
             logger=logger,
         )
 
-        self.backend_call_eval = BackendCallEvaluator(
-            payload, self.chat_history, auth_token, logger
-        )
+        self.backend_call_eval = BackendCallEvaluator(payload, self.chat_history, auth_token, logger)
 
         self.summary_service = SummaryService(user_email, payload, auth_token, logger)
 
@@ -60,9 +66,11 @@ class QueryExecutionPipeline:
             group_calculations_results = {}
 
             # Evaluate if we need a backend call or no (in case of follow up queries)
-            follow_up, rephrased_query, context_bundle = (
-                await self.backend_call_eval.evaluate()
-            )
+            (
+                follow_up,
+                rephrased_query,
+                context_bundle,
+            ) = await self.backend_call_eval.evaluate()
 
             # Persist user message
             persist_response = await self.chat_history.persist(
@@ -139,15 +147,16 @@ class QueryExecutionPipeline:
                     self.logger.info(f"{self.user_email} - attempting token exchange")
                     start = time.time()
 
-                    if (
-                        os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]
-                    ) or self.payload.is_test_suite:
+                    self.logger.info(f"Keyvault environment check: {os.getenv('KEYVAULT_ENV')}")
+                    if (os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]) or self.payload.is_test_suite:
+                        self.logger.info("Token exchange needed")
                         microsoft_token = await exchange_token(
                             self.auth_token,
                             self.user_email,
                             self.payload.conversation_id,
                             self.logger,
                         )
+                        self.logger.info("token exchange done")
                     else:
                         microsoft_token = settings.databricks_access_token
 
@@ -192,6 +201,7 @@ class QueryExecutionPipeline:
 
                 group_results, sql_time_total, llm_time_total = await process_groups(
                     backend_response=backend_response,
+                    user_original_question=self.payload.query,
                     user_id=self.user_email,
                     conversation_id=self.payload.conversation_id,
                     sql_auth_token=microsoft_token,
@@ -210,21 +220,13 @@ class QueryExecutionPipeline:
                     has_data = False
                     if group_sql_outputs:
                         for sql_output in group_sql_outputs:
-                            if (
-                                sql_output.get("status") == "success"
-                                and sql_output.get("response") is not None
-                                and not sql_output.get("is_empty", False)
-                                and isinstance(sql_output.get("response"), pd.DataFrame)
-                                and not sql_output.get("response").empty
-                            ):
+                            if sql_output.get("status") == "success" and sql_output.get("response") is not None and not sql_output.get("is_empty", False) and isinstance(sql_output.get("response"), pd.DataFrame) and not sql_output.get("response").empty:
                                 has_data = True
                                 break
 
                         # # Always include groups in sql_outputs for tracking, but mark empty ones
                         # if group_sql_outputs: # TODO: Redundant if condition to be removed after testing
-                        sql_outputs.append(
-                            {"group_label": group_label, "queries": group_sql_outputs}
-                        )
+                        sql_outputs.append({"group_label": group_label, "queries": group_sql_outputs})
                         # Group sql_outputs under the sub_master query
                         groups_info.append(
                             {
@@ -237,17 +239,7 @@ class QueryExecutionPipeline:
                             all_non_empty_group_calculation_results.append(
                                 f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
                             )
-                        if (
-                            not group_calculations_results
-                            or (
-                                isinstance(group_calculations_results, dict)
-                                and len(group_calculations_results.keys()) == 0
-                            )
-                            or (
-                                isinstance(group_calculations_results, list)
-                                and len(group_calculations_results) == 0
-                            )
-                        ):  # No calculations results
+                        if not group_calculations_results or (isinstance(group_calculations_results, dict) and len(group_calculations_results.keys()) == 0) or (isinstance(group_calculations_results, list) and len(group_calculations_results) == 0):  # No calculations results
                             sub_query_temp = group_sql_outputs[0]["user_query"]
 
                             # Check if the query returned empty data
@@ -255,85 +247,57 @@ class QueryExecutionPipeline:
                             if is_empty:
                                 sub_query_result_temp = "No data found for this query."
                             else:
-                                sub_query_result_temp = group_sql_outputs[0]["response"]
-                                sub_query_result_temp = apply_scaling(
-                                    sub_query_result_temp, glossary
-                                )
-                                sub_query_result_temp = df_to_markdown(
-                                    sub_query_result_temp
-                                )
+                                # Check if we have a valid response before processing
+                                response_data = group_sql_outputs[0].get("response")
+                                if response_data is None:
+                                    # This indicates a system error (SQL execution failed, connection issue, etc.)
+                                    sub_query_result_temp = "Unable to retrieve any data maybe due to a system issue. Please try again or contact support if the problem persists."
+                                    self.logger.error(f"SQL query returned None response for user query: {group_sql_outputs[0].get('user_query', 'Unknown')}")
+                                else:
+                                    sub_query_result_temp = response_data
+                                    sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                                    # Transform column names for better display
+                                    sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
+                                    sub_query_result_temp = df_to_markdown(sub_query_result_temp)
 
-                            narrative_summary_group_prompt.append(
-                                f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
-                            )
+                                    # Handle case where DataFrame processing resulted in None/empty
+                                    if sub_query_result_temp is None or sub_query_result_temp.strip() == "":
+                                        sub_query_result_temp = "Data processing completed but produced no output. This may indicate access issues or an issue with data formatting."
+
+                            narrative_summary_group_prompt.append(f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}")
                             narrative_summary_group_prompt_idx += 1
                         else:  # Calculations results are present
                             if isinstance(group_calculations_results, dict):
-                                sub_query_temp = group_calculations_results.get(
-                                    "interpretation", ""
-                                )
-                                sub_query_result_temp = (
-                                    group_calculations_results.get(
-                                        "mathematical_analysis", {}
-                                    )
-                                    .get("calculations", {})
-                                    .get("custom_expression", "")
-                                )
+                                sub_query_temp = group_calculations_results.get("interpretation", "")
+                                sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
 
                                 # Handle different types of calculation results
-                                if (
-                                    sub_query_result_temp
-                                    and sub_query_result_temp
-                                    != "No data available for calculations"
-                                ):
+                                if sub_query_result_temp and sub_query_result_temp != "No data available for calculations":
                                     try:
                                         # If it's already a list/dict that can be converted to DataFrame
-                                        if isinstance(
-                                            sub_query_result_temp, (list, dict)
-                                        ):
+                                        if isinstance(sub_query_result_temp, (list, dict)):
                                             if isinstance(sub_query_result_temp, dict):
                                                 # Convert dict to single-row DataFrame
-                                                sub_query_result_temp = pd.DataFrame(
-                                                    [sub_query_result_temp]
-                                                )
+                                                sub_query_result_temp = pd.DataFrame([sub_query_result_temp])
                                             else:
                                                 # Assume it's a list of records
-                                                sub_query_result_temp = pd.DataFrame(
-                                                    sub_query_result_temp
-                                                )
+                                                sub_query_result_temp = pd.DataFrame(sub_query_result_temp)
                                         else:
                                             # For strings or other types, create a simple DataFrame
-                                            sub_query_result_temp = pd.DataFrame(
-                                                {"Result": [str(sub_query_result_temp)]}
-                                            )
+                                            sub_query_result_temp = pd.DataFrame({"Result": [str(sub_query_result_temp)]})
 
-                                        sub_query_result_temp = apply_scaling(
-                                            sub_query_result_temp, glossary
-                                        )
-                                        sub_query_result_temp = df_to_markdown(
-                                            sub_query_result_temp
-                                        )
+                                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                                        # Transform column names for better display
+                                        sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
+                                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
                                     except Exception as e:
-                                        self.logger.warning(
-                                            f"Could not convert calculation result to DataFrame: {e}. Using string representation."
-                                        )
-                                        sub_query_result_temp = str(
-                                            sub_query_result_temp
-                                        )
-                                elif (
-                                    sub_query_result_temp
-                                    == "No data available for calculations"
-                                ):
-                                    sub_query_result_temp = (
-                                        "No data found for this calculation."
-                                    )
+                                        self.logger.warning(f"Could not convert calculation result to DataFrame: {e}. Using string representation.")
+                                        sub_query_result_temp = str(sub_query_result_temp)
+                                elif sub_query_result_temp == "No data available for calculations":
+                                    sub_query_result_temp = "No data found for this calculation."
                                 else:
-                                    sub_query_result_temp = (
-                                        "No calculation result available"
-                                    )
-                                narrative_summary_group_prompt.append(
-                                    f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
-                                )
+                                    sub_query_result_temp = "No calculation result available"
+                                narrative_summary_group_prompt.append(f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}")
                                 narrative_summary_group_prompt_idx += 1
 
             else:
@@ -351,13 +315,8 @@ class QueryExecutionPipeline:
                     logger=self.logger,
                 )
                 if group_calculations_results:
-                    scale = (
-                        get_scale_from_glossary(backend_response.data.glossary)
-                        or "Millions"
-                    )
-                    custom_exp = group_calculations_results["mathematical_analysis"][
-                        "calculations"
-                    ]["custom_expression"]
+                    scale = get_scale_from_glossary(backend_response.data.glossary) or "Millions"
+                    custom_exp = group_calculations_results["mathematical_analysis"]["calculations"]["custom_expression"]
                     updated_items = []
                     for item in custom_exp:
                         updated_item = {}
@@ -374,18 +333,12 @@ class QueryExecutionPipeline:
                         all_non_empty_group_calculation_results.append(
                             f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{scaled_custom_expression}"
                         )
-                    except Exception as e:
-                        all_non_empty_group_calculation_results.append(
-                            f"Original_data:\n {group_calculations_results['original_data']}"
-                        )
+                    except Exception:
+                        all_non_empty_group_calculation_results.append(f"Original_data:\n {group_calculations_results['original_data']}")
 
             if isinstance(all_non_empty_group_calculation_results, list):
-                all_non_empty_group_calculation_results = "\n\n".join(
-                    all_non_empty_group_calculation_results
-                )
-            narrative_summary_group_prompt = "\n\n---\n\n".join(
-                narrative_summary_group_prompt
-            )
+                all_non_empty_group_calculation_results = "\n\n".join(all_non_empty_group_calculation_results)
+            narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
             summary_response, summary_time = await self.summary_service.generate(
                 backend_response,
                 groups_info,
@@ -406,9 +359,7 @@ class QueryExecutionPipeline:
             self.logger.debug(f"SQL execution time: {sql_time_total:.4f}s")
             self.logger.debug(f"LLM calculation time: {llm_time_total:.4f}s")
             self.logger.debug(f"Summary generation time: {summary_time:.4f}s")
-            self.logger.debug(
-                f"Total summary time (with LLM): {total_summary_time:.4f}s"
-            )
+            self.logger.debug(f"Total summary time (with LLM): {total_summary_time:.4f}s")
 
             exec_time = backend_response.data.exec_time
             exec_time.update(
@@ -445,5 +396,5 @@ class QueryExecutionPipeline:
                 time_taken=exec_time,
             )
 
-        except Exception as e:
+        except Exception:
             raise

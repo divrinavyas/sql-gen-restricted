@@ -7,7 +7,7 @@ from app.services.knowledge_graph_service import KnowledgeGraphService
 class PromptBuilder:
     def __init__(self):
         pass
-    
+
     @staticmethod
     def summary_prompt(
         payload,
@@ -106,7 +106,9 @@ class PromptBuilder:
                     break
             # If a prompt_template was found from KG, format it using the variables from lines 740-746
             if prompt_template:
-                response_prefix_prompt_param = response_prefix if response_prefix else ""
+                response_prefix_prompt_param = (
+                    response_prefix if response_prefix else ""
+                )
                 additional_instructions_prompt_param = (
                     additional_instructions if additional_instructions else ""
                 )
@@ -151,8 +153,9 @@ class PromptBuilder:
                 f"2. Always place the **answer** at the very top of your response, followed by the subsequent sections.\n"
                 f"   - Determine the appropriate unit (e.g., Currency(US Dollars), litres, kilograms, pounds, lbs etc.) based on the context of the User Query. Use the unit explicitly mentioned in the query if available, or infer it logically.\n"
                 f"   **Strictly** ensure **all** numeric values are displayed with the correct unit symbols alongside the actual value. For Currencies, this includes $ or other symbols inferred from context. e.g. $10.2M instead of 10.2M. Always ensure the $ symbol is in front of the numeric value.\n"
-                f"   - If the user query involves volume but does not explicitly mention beverages/bevs/bev etc, append the unit **Lbs** to the response.\n"
-                f"   - Example: If the query asks about the volume of food, the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
+                f"   - For volume queries that do not explicitly mention beverages/bevs/bev, append the unit **Lbs** to the response unless the query is asking for growth rates or ratios/percentages.\n"
+                f"   - Example: If the query asks about the volume of food (but not about growth/ratios/percentages), the response should say `1,234.5M Lbs` instead of just `1,234.5M`.\n"
+                f"   - If the user's query is specifically about growth rates or ratios/percentages, use the unit `%` (e.g., `5.0%` for growth rate), even if any other unit has been shared.\n"
                 f"3. When SQL results contain multiple values or units:\n"
                 f"     - Display all values with their corresponding units\n"
                 f"     - Format as a clear table or list that shows each value-unit pair\n"

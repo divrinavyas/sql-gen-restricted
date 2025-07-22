@@ -9,7 +9,7 @@ class QueryPayload(BaseModel):
     chat_title: str
     conversation_id: str
     message_id: str
-    show_summary: bool = False
+    show_summary: bool = True
     is_test_suite: bool = False
     schema_name: Optional[str] = "sem_glbl_fincl_cpgpt_dev"
 
