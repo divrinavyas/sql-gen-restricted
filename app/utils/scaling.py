@@ -2,6 +2,10 @@ from enum import Enum
 
 import pandas as pd
 
+from app.utils.logger import get_logger
+
+logger = get_logger()
+
 
 class Scale(str, Enum):
     NONE = "None"
@@ -78,9 +82,7 @@ def apply_scaling(df, glossary):
     # Add null check before accessing df.empty
     if df is None:
         # Log the issue and return None or empty DataFrame
-        from app.utils.logger import get_logger
 
-        logger = get_logger()
         logger.warning("apply_scaling received None instead of DataFrame")
         return None  # or return pd.DataFrame() if you prefer empty DataFrame
 
