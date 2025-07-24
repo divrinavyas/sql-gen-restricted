@@ -33,8 +33,10 @@
 
 ### ✅ **User Experience**
 - Consistent scaling across all answers
-- Readable financial values ($1,500,000 → $1.5M)
+- Readable financial values ($1,500,000 → $1.50M)
 - Protected time values (2023 stays 2023, not 2.023K)
+- **Respects user preferences**: Glossary scale specifications are always honored
+- **Smart auto-scaling**: When no scale specified, chooses most readable format
 
 ## Implementation Files
 
