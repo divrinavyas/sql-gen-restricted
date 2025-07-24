@@ -2,9 +2,9 @@
 
 ## What Changed
 
-### Before: Multi-Point Scaling
-- Scaling applied in `apply_scaling()` (DataFrame level)
-- Scaling applied in `format_response_with_scaling()` (Response level) 
+### Before: Multi-Point Scaling - REMOVED
+- Scaling applied in `apply_scaling()` (DataFrame level) - ❌ **COMPLETELY REMOVED**
+- Scaling applied in `format_response_with_scaling()` (Response level) - ❌ **COMPLETELY REMOVED**
 - Scaling applied in individual value formatting
 - **Problem**: Inconsistent scaling, performance overhead, chart data corruption
 
@@ -51,8 +51,10 @@
 - `docs/schemas.md` - Updated `SummaryResponse` documentation
 - `docs/api_reference.md` - Updated API response documentation
 
-### Deprecated (but kept for compatibility)
-- `app/services/summary_service.format_response_with_scaling()` - Marked deprecated
+### Deprecated and Removed
+- ❌ `app/services/summary_service.format_response_with_scaling()` - **COMPLETELY REMOVED**
+- ❌ `app/utils/scaling.apply_scaling()` - **COMPLETELY REMOVED**  
+- ❌ All DataFrame-level scaling calls in `query_controller.py` - **COMPLETELY REMOVED**
 
 ## Usage Examples
 

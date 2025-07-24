@@ -211,12 +211,12 @@ scaled_text = """
 
 ## Migration from Legacy System
 
-### Before (Multiple Scaling Points)
+### Before (Multiple Scaling Points) - REMOVED
 ```python
-# Old approach - scaling everywhere
-df = apply_scaling(df, glossary)  # DataFrame scaling
-response = format_response_with_scaling(response, glossary)  # Response scaling
-calculation = format_large_number(value, scale)  # Individual scaling
+# Old approach - scaling everywhere (THESE METHODS HAVE BEEN REMOVED)
+# df = apply_scaling(df, glossary)  # DataFrame scaling - REMOVED
+# response = format_response_with_scaling(response, glossary)  # Response scaling - REMOVED
+# calculation = format_large_number(value, scale)  # Individual scaling - STILL AVAILABLE
 ```
 
 ### After (Single Point Scaling)

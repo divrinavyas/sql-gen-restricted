@@ -21,7 +21,6 @@ from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
 from app.utils.scaling import (
-    apply_scaling,
     format_large_number,
     get_scale_from_glossary,
 )
@@ -219,9 +218,15 @@ class QueryExecutionPipeline:
                 ) in group_results:
                     # Check if we have actual data in the group_sql_outputs
                     has_data = False
-                    if group_sql_outputs: # Groups that had SQL queries - check else block for false groups (group that have no SQL , only calculations)
+                    if group_sql_outputs:  # Groups that had SQL queries - check else block for false groups (group that have no SQL , only calculations)
                         for sql_output in group_sql_outputs:
-                            if sql_output.get("status") == "success" and sql_output.get("response") is not None and not sql_output.get("is_empty", False) and isinstance(sql_output.get("response"), pd.DataFrame) and not sql_output.get("response").empty:
+                            if (
+                                sql_output.get("status") == "success"
+                                and sql_output.get("response") is not None
+                                and not sql_output.get("is_empty", False)
+                                and isinstance(sql_output.get("response"), pd.DataFrame)
+                                and not sql_output.get("response").empty
+                            ):
                                 has_data = True
                                 break
 
@@ -241,7 +246,11 @@ class QueryExecutionPipeline:
                                 f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
                             )
 
-                        if not group_calculations_results or (isinstance(group_calculations_results, dict) and len(group_calculations_results.keys()) == 0) or (isinstance(group_calculations_results, list) and len(group_calculations_results) == 0):  # No calculations results
+                        if (
+                            not group_calculations_results
+                            or (isinstance(group_calculations_results, dict) and len(group_calculations_results.keys()) == 0)
+                            or (isinstance(group_calculations_results, list) and len(group_calculations_results) == 0)
+                        ):  # No calculations results
                             sub_query_temp = group_sql_outputs[0]["user_query"]
 
                             # Check if the query returned empty data
@@ -257,20 +266,16 @@ class QueryExecutionPipeline:
                                     self.logger.error(f"SQL query returned None response for user query: {group_sql_outputs[0].get('user_query', 'Unknown')}")
                                 else:
                                     sub_query_result_temp = response_data
-                                    sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+
                                     # Transform column names for better display
-                                    sub_query_result_temp = (
-                                        transform_column_names_for_display(
-                                            sub_query_result_temp
-                                        )
-                                    )
-                                    sub_query_result_temp = df_to_markdown(
-                                        sub_query_result_temp
-                                    )
+                                    sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
+                                    sub_query_result_temp = df_to_markdown(sub_query_result_temp)
 
                                     # Handle case where DataFrame processing resulted in None/empty
                                     if sub_query_result_temp is None or sub_query_result_temp.strip() == "":
-                                        sub_query_result_temp = "Data processing completed but produced no output. This may indicate access issues or an issue with data formatting."
+                                        sub_query_result_temp = (
+                                            "Data processing completed but produced no output. This may indicate access issues or an issue with data formatting."
+                                        )
 
                             narrative_summary_group_prompt.append(
                                 f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
@@ -296,7 +301,6 @@ class QueryExecutionPipeline:
                                             # For strings or other types, create a simple DataFrame
                                             sub_query_result_temp = pd.DataFrame({"Result": [str(sub_query_result_temp)]})
 
-                                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
                                         # Transform column names for better display
                                         sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
                                         sub_query_result_temp = df_to_markdown(sub_query_result_temp)
@@ -306,20 +310,16 @@ class QueryExecutionPipeline:
                                 elif sub_query_result_temp == "No data available for calculations":
                                     sub_query_result_temp = "No data found for this calculation."
                                 else:
-
-                                    sub_query_result_temp = (
-                                        "No calculation result available"
-                                    )
+                                    sub_query_result_temp = "No calculation result available"
                                 narrative_summary_group_prompt.append(
                                     f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                                 )
                                 narrative_summary_group_prompt_idx += 1
 
-                    else: # Group that had no SQL queries, only calculations (False groups)
-
+                    else:  # Group that had no SQL queries, only calculations (False groups)
                         # As there are no group_sql_outputs, we need to get all data from group_calculations_results
 
-                        sub_query_temp = group_calculations_results.get("interpretation","Could not find the interpretation for this group")
+                        sub_query_temp = group_calculations_results.get("interpretation", "Could not find the interpretation for this group")
 
                         groups_info.append(
                             {
@@ -339,18 +339,9 @@ class QueryExecutionPipeline:
                         # Convert to dataframe
                         sub_query_result_temp = pd.DataFrame(sub_query_result_temp)
 
-                        sub_query_result_temp = apply_scaling(
-                            sub_query_result_temp, glossary
-                        )
                         # Transform column names for better display
-                        sub_query_result_temp = (
-                            transform_column_names_for_display(
-                                sub_query_result_temp
-                            )
-                        )
-                        sub_query_result_temp = df_to_markdown(
-                            sub_query_result_temp
-                        )
+                        sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
+                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
 
                         # As this is a false group; it depends on two other groups' results
                         # Those 2 group are...
@@ -366,7 +357,6 @@ class QueryExecutionPipeline:
                             f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}"
                             f"\n\nNote: Sub query {narrative_summary_group_prompt_idx} is a calculation between the results of Sub queries of {benefactor_group_str}."
                             f"\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}\n"
-
                         )
 
                         narrative_summary_group_prompt_idx += 1
@@ -408,18 +398,12 @@ class QueryExecutionPipeline:
                         all_non_empty_group_calculation_results.append(f"Original_data:\n {group_calculations_results['original_data']}")
 
             if isinstance(all_non_empty_group_calculation_results, list):
-                all_non_empty_group_calculation_results = "\n\n".join(
-                    all_non_empty_group_calculation_results
-                )
-
-
+                all_non_empty_group_calculation_results = "\n\n".join(all_non_empty_group_calculation_results)
 
             # Sort the narrative summary group prompt by group index
             narrative_summary_group_prompt = sort_narrative_summary_by_group_index(narrative_summary_group_prompt)
 
-            narrative_summary_group_prompt = "\n\n---\n\n".join(
-                narrative_summary_group_prompt
-            )
+            narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
 
             summary_response, summary_time = await self.summary_service.generate(
                 backend_response,

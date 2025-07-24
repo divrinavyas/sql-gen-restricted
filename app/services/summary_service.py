@@ -11,7 +11,7 @@ from app.services.query_llama import PepXLlama
 from app.services.text_scaling_service import TextScalingService
 from app.utils.json_response_formatter import format_json_response, sanitize_and_parse_json_response
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
-from app.utils.scaling import apply_scaling, format_large_number, get_scale_from_glossary
+from app.utils.scaling import format_large_number, get_scale_from_glossary
 
 
 class SummaryService:
@@ -98,7 +98,11 @@ class SummaryService:
             if "answer" in formatted_json and formatted_json["answer"]:
                 # Store raw data before scaling
                 if "raw_data" not in formatted_json:
-                    formatted_json["raw_data"] = {"calculations": formatted_json.get("calculations"), "chart_data": formatted_json.get("chart_data"), "original_answer": formatted_json["answer"]}
+                    formatted_json["raw_data"] = {
+                        "calculations": formatted_json.get("calculations"),
+                        "chart_data": formatted_json.get("chart_data"),
+                        "original_answer": formatted_json["answer"],
+                    }
 
                 # Apply intelligent text scaling to answer
                 scaled_answer, scaling_metadata = self.text_scaling_service.scale_answer_text(formatted_json["answer"], glossary)
@@ -283,14 +287,14 @@ class SummaryService:
                         response_str = json.dumps(formatted_response, indent=4)
                     elif isinstance(raw_response, pd.DataFrame):
                         raw_response = df_to_markdown(raw_response)
-                        formatted_response = self.format_response_with_scaling(raw_response, glossary, scale)
+                        formatted_response = raw_response
                         response_str = json.dumps(formatted_response, indent=4)
                     elif isinstance(raw_response, list):
-                        formatted_response = self.format_response_with_scaling(raw_response, glossary, scale)
+                        formatted_response = raw_response
                         response_str = json.dumps(formatted_response, indent=4)
                     else:
                         raw_response = str(raw_response)
-                        formatted_response = self.format_response_with_scaling(raw_response, glossary, scale)
+                        formatted_response = raw_response
                         response_str = json.dumps(formatted_response, indent=4)
 
                     query_label = query.get("sql_query_label", f"Query {idx}")
@@ -321,73 +325,3 @@ class SummaryService:
         - Use the provided calculations and suggested expressions to derive key insights.If a calculation section is provided with results, make sure to include **all** relevant fields and values in your response."""
 
         return res
-
-    def format_response_with_scaling(self, response, glossary, scale):
-        """
-        DEPRECATED: This method will be removed in the next version.
-        Scaling now happens only in the answer field via TextScalingService.
-
-        This method is kept for backward compatibility during migration.
-        Non-answer data (calculations, chart_data) should remain unscaled.
-        """
-        # Log deprecation warning
-        self.logger.warning("format_response_with_scaling is deprecated. Scaling is now applied only to SummaryResponse.answer via TextScalingService.")
-
-        formatted_response_scaled = {}
-
-        # Check if the response is a markdown string representing a DataFrame
-        if isinstance(response, str) and response.strip().startswith("|"):
-            try:
-                # Convert markdown string to pandas DataFrame without using StringIO
-                lines = response.strip().split("\n")
-                if len(lines) >= 2:  # Ensure we have at least header and separator
-                    # Extract headers and rows
-                    headers = [header.strip() for header in lines[0].split("|") if header.strip()]
-                    data_lines = lines[2:]  # Skip header and separator
-                    data = []
-
-                    # Process each data line, ensuring we capture empty cells properly
-                    for line in data_lines:
-                        cells = line.split("|")[1:-1]  # Skip the first and last empty parts from split
-                        # Ensure we have enough cells for all headers
-                        row_data = [cell.strip() for cell in cells]
-                        if len(row_data) == len(headers):
-                            data.append(row_data)
-
-                    # Create DataFrame directly from parsed headers and rows
-                    df = pd.DataFrame(data, columns=headers)
-
-                    # Apply scaling using the apply_scaling function
-                    df = apply_scaling(df, glossary)
-
-                    # Convert back to markdown
-                    return df_to_markdown(df)
-            except Exception as e:
-                # If parsing fails, return the original string
-                self.logger.error(f"Error processing markdown table: {e}")
-                return response
-
-        elif isinstance(response, dict):
-            for key, value in response.items():
-                if key == "values" and isinstance(value, list):
-                    formatted_response_scaled[key] = [(format_large_number(v, scale) if isinstance(v, (int, float)) else v) for v in value]
-                else:
-                    formatted_key = key
-
-                    if isinstance(value, list):
-                        formatted_response_scaled[formatted_key] = [(format_large_number(v, scale) if isinstance(v, (int, float)) else v) for v in value]
-                    elif isinstance(value, (int, float)):
-                        formatted_response_scaled[formatted_key] = format_large_number(value, scale)
-                    else:
-                        formatted_response_scaled[formatted_key] = value
-        elif isinstance(response, list):
-            if isinstance(response[0], dict):
-                formatted_response_scaled = []
-                for item in response:
-                    formatted_item = {k: (format_large_number(v, scale) if isinstance(v, (int, float)) else v) for k, v in item.items()}
-                    formatted_response_scaled.append(formatted_item)
-
-            else:
-                formatted_response_scaled = [format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in response]
-
-        return formatted_response_scaled if formatted_response_scaled else response
