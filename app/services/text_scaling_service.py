@@ -1,0 +1,251 @@
+"""
+Text Scaling Service for intelligent scaling of numeric values in text content.
+
+This service provides smart scaling that:
+- Preserves time-based values (years, quarters, months, dates)
+- Applies appropriate scaling to financial and large numeric values
+- Maintains context and formatting
+- Provides detailed metadata about scaling operations
+"""
+
+import re
+from typing import Any, Dict, List, Tuple
+
+from app.utils.logger import get_logger
+from app.utils.scaling import Scale, format_large_number, get_scale_from_glossary
+
+
+class TextScalingService:
+    """Service for intelligent scaling of text-based content in SummaryResponse.answer"""
+
+    def __init__(self):
+        self.logger = get_logger()
+
+        # Patterns to identify time-based values that should NOT be scaled
+        self.time_patterns = [
+            r"\b(19|20)\d{2}\b",  # Years (1900-2099)
+            r"\b(Q[1-4]|Quarter\s*[1-4])\b",  # Quarters
+            r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b",  # Months (short)
+            r"\b(January|February|March|April|May|June|July|August|September|October|November|December)\b",  # Months (full)
+            r"\b(Month\s*\d{1,2})\b",  # Month numbers
+            r"\b\d{1,2}/\d{1,2}/\d{2,4}\b",  # Date formats (MM/DD/YYYY)
+            r"\b\d{4}-\d{2}-\d{2}\b",  # ISO date format (YYYY-MM-DD)
+            r"\b\d{1,2}-\d{1,2}-\d{2,4}\b",  # Date formats (DD-MM-YYYY)
+        ]
+
+        # Patterns for currency and financial values that SHOULD be scaled
+        self.financial_patterns = [
+            r"\$\s*\d{1,3}(?:,\d{3})+(?:\.\d+)?",  # Currency with commas ($1,500,000)
+            r"\$\s*\d+(?:\.\d+)?(?:\s*(?:million|billion|thousand|M|B|K))?",  # Currency with scale words
+            r"\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\s*(?:dollars?|USD|\$)",  # Numbers with currency words
+            r"\b\d+(?:\.\d+)?\s*(?:million|billion|thousand)\b",  # Numbers with scale words
+        ]
+
+        # General number patterns (more conservative - only large numbers)
+        self.number_patterns = [
+            r"\b\d{4,}(?:,\d{3})*(?:\.\d+)?\b",  # Large numbers (4+ digits) with optional commas
+        ]
+
+    def scale_answer_text(self, answer_text: str, glossary: List[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
+        """
+        Apply intelligent scaling to numeric values in answer text.
+        Returns: (scaled_text, scaling_metadata)
+        """
+        if not answer_text:
+            return answer_text, {}
+
+        scale = get_scale_from_glossary(glossary)
+        if scale is None or scale == Scale.NONE:
+            scale = Scale.MILLIONS  # Default for text scaling
+
+        scaling_metadata = {"primary_scale": scale.value, "scaled_values_count": 0, "preserved_time_values": [], "scaled_financial_values": [], "auto_detected_scales": []}
+
+        scaled_text = answer_text
+
+        # First, identify and protect time-based values
+        time_matches = []
+        for pattern in self.time_patterns:
+            matches = re.finditer(pattern, scaled_text, re.IGNORECASE)
+            for match in matches:
+                time_matches.append((match.start(), match.end(), match.group()))
+                scaling_metadata["preserved_time_values"].append(match.group())
+
+        # Sort time matches by position (reverse order for safe replacement)
+        time_matches.sort(key=lambda x: x[0], reverse=True)
+
+        # Process financial values with high priority
+        scaled_text = self._scale_financial_values(scaled_text, scale, scaling_metadata, time_matches)
+
+        # Process general large numbers (excluding protected time values)
+        scaled_text = self._scale_general_numbers(scaled_text, scale, scaling_metadata, time_matches)
+
+        # Handle markdown tables separately
+        scaled_text = self._scale_markdown_tables(scaled_text, scale, scaling_metadata)
+
+        return scaled_text, scaling_metadata
+
+    def _is_protected_value(self, start: int, end: int, time_matches: List[Tuple[int, int, str]]) -> bool:
+        """Check if a number position overlaps with protected time values"""
+        for t_start, t_end, _ in time_matches:
+            if not (end <= t_start or start >= t_end):  # Overlapping ranges
+                return True
+        return False
+
+    def _scale_financial_values(self, text: str, scale: Scale, metadata: Dict, time_matches: List) -> str:
+        """Scale financial values while preserving time-based numbers"""
+
+        def replace_financial(match):
+            start, end = match.span()
+            if self._is_protected_value(start, end, time_matches):
+                return match.group(0)  # Don't scale protected values
+
+            try:
+                # Extract the numeric part
+                value_text = match.group(0)
+                # Remove currency symbols and scale words
+                clean_value = re.sub(r"[\$,]|(?:million|billion|thousand|M|B|K|dollars?|USD)", "", value_text, flags=re.IGNORECASE)
+                clean_value = clean_value.strip()
+
+                if clean_value and clean_value.replace(".", "").isdigit():
+                    num_value = float(clean_value)
+
+                    # Apply scale multiplier if original had scale words
+                    if re.search(r"\b(?:million|M)\b", value_text, re.IGNORECASE):
+                        num_value *= 1_000_000
+                    elif re.search(r"\b(?:billion|B)\b", value_text, re.IGNORECASE):
+                        num_value *= 1_000_000_000
+                    elif re.search(r"\b(?:thousand|K)\b", value_text, re.IGNORECASE):
+                        num_value *= 1_000
+
+                    # Only scale if the number is large enough
+                    if num_value >= 1000:
+                        formatted = format_large_number(num_value, scale)
+
+                        # Preserve currency context
+                        if "$" in value_text or "dollar" in value_text.lower():
+                            result = f"${formatted}"
+                        else:
+                            result = formatted
+
+                        metadata["scaled_values_count"] += 1
+                        metadata["scaled_financial_values"].append({"original": value_text, "scaled": result, "value": num_value})
+
+                        return result
+
+            except (ValueError, AttributeError) as e:
+                self.logger.debug(f"Could not scale financial value '{match.group(0)}': {e}")
+
+            return match.group(0)  # Return original if scaling fails
+
+        for pattern in self.financial_patterns:
+            text = re.sub(pattern, replace_financial, text)
+
+        return text
+
+    def _scale_general_numbers(self, text: str, scale: Scale, metadata: Dict, time_matches: List) -> str:
+        """Scale general large numbers while preserving time-based numbers"""
+
+        def replace_number(match):
+            start, end = match.span()
+            if self._is_protected_value(start, end, time_matches):
+                return match.group(0)  # Don't scale protected values
+
+            try:
+                # Extract numeric value
+                num_str = match.group(0)
+                clean_num = num_str.replace(",", "")
+
+                if clean_num.replace(".", "").isdigit():
+                    num_value = float(clean_num)
+
+                    # Only scale numbers that make sense with the target scale
+                    # For millions scale: only scale numbers >= 100,000 (to avoid 0.00M for small numbers)
+                    threshold = 100_000 if scale == Scale.MILLIONS else 1000
+                    if num_value >= threshold:
+                        # Use the scale determined from glossary (default: millions)
+                        formatted = format_large_number(num_value, scale)
+
+                        metadata["scaled_values_count"] += 1
+                        metadata["auto_detected_scales"].append({"original": num_str, "scaled": formatted, "value": num_value})
+
+                        return formatted
+
+            except (ValueError, AttributeError) as e:
+                self.logger.debug(f"Could not scale number '{match.group(0)}': {e}")
+
+            return match.group(0)  # Return original if scaling fails
+
+        for pattern in self.number_patterns:
+            text = re.sub(pattern, replace_number, text)
+
+        return text
+
+    def _scale_markdown_tables(self, text: str, scale: Scale, metadata: Dict) -> str:
+        """Scale numbers within markdown tables, preserving time columns"""
+        table_pattern = r"(\|.*?\|(?:\n\|.*?\|)*)"
+
+        def scale_table(match):
+            table_text = match.group(1)
+            lines = table_text.split("\n")
+            scaled_lines = []
+
+            # Identify time-related columns by header analysis
+            time_columns = set()
+
+            for i, line in enumerate(lines):
+                if "|" in line and "---" not in line:  # Header line (not separator)
+                    cells = line.split("|")
+                    headers = [h.strip().lower() for h in cells[1:-1]]  # Remove empty first/last cells
+
+                    # Identify time-related columns
+                    for idx, header in enumerate(headers):
+                        if any(time_word in header for time_word in ["year", "quarter", "month", "date", "period", "q1", "q2", "q3", "q4"]):
+                            time_columns.add(idx)
+                    break
+
+            for line in lines:
+                if "|" in line and "---" not in line:  # Data line
+                    cells = line.split("|")
+                    scaled_cells = []
+
+                    for idx, cell in enumerate(cells):
+                        cell = cell.strip()
+
+                        # Don't scale if this is a time column (adjust for first/last empty cells)
+                        content_cell_index = idx - 1  # Adjust for empty first cell
+                        if content_cell_index in time_columns and 0 <= content_cell_index < len(cells) - 2:
+                            scaled_cells.append(cell)
+                            continue
+
+                        # Also check if cell content itself is a time value
+                        is_time_value = any(re.search(pattern, cell) for pattern in self.time_patterns)
+                        if is_time_value:
+                            scaled_cells.append(cell)
+                            continue
+
+                        try:
+                            # Try to parse and scale numeric cells
+                            if cell and cell.replace(",", "").replace(".", "").replace("$", "").isdigit():
+                                num_value = float(cell.replace(",", "").replace("$", ""))
+                                # Use intelligent threshold based on scale
+                                threshold = 100_000 if scale == Scale.MILLIONS else 1000
+                                if num_value >= threshold:
+                                    # Use the same scale as determined from glossary (default: millions)
+                                    formatted = format_large_number(num_value, scale)
+                                    if "$" in cell:
+                                        cell = f"${formatted}"
+                                    else:
+                                        cell = formatted
+                                    metadata["scaled_values_count"] += 1
+                        except (ValueError, AttributeError):
+                            pass
+
+                        scaled_cells.append(cell)
+
+                    scaled_lines.append("|".join(scaled_cells))
+                else:
+                    scaled_lines.append(line)
+
+            return "\n".join(scaled_lines)
+
+        return re.sub(table_pattern, scale_table, text, flags=re.MULTILINE)

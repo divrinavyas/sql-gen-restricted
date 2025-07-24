@@ -8,11 +8,10 @@ import pandas as pd
 from app.models.query import BackendResponse, QueryPayload, SummaryResponse
 from app.services.prompt_builder import PromptBuilder
 from app.services.query_llama import PepXLlama
-from app.utils.json_response_formatter import (
-    format_json_response, sanitize_and_parse_json_response)
+from app.services.text_scaling_service import TextScalingService
+from app.utils.json_response_formatter import format_json_response, sanitize_and_parse_json_response
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
-from app.utils.scaling import (apply_scaling, format_large_number,
-                               get_scale_from_glossary)
+from app.utils.scaling import apply_scaling, format_large_number, get_scale_from_glossary
 
 
 class SummaryService:
@@ -27,6 +26,7 @@ class SummaryService:
         self.payload = payload
         self.auth_token = auth_token
         self.logger = logger
+        self.text_scaling_service = TextScalingService()
 
     async def generate(
         self,
@@ -38,15 +38,11 @@ class SummaryService:
         narrative_summary_group_prompt=None,
         follow_up=False,
     ) -> Tuple[SummaryResponse, float]:
-        
         response_prefix = ""
 
         if not groups_info:
             # Continue with empty data - let the LLM handle the "no data" response
-            self.logger.warning(
-                "No groups_info provided"
-                "continuing with summary generation for empty data case"
-            )
+            self.logger.warning("No groups_info providedcontinuing with summary generation for empty data case")
 
         start_time = time.time()
         glossary = backend_response.data.glossary
@@ -56,20 +52,10 @@ class SummaryService:
         if narrative_summary:
             for sql_output_section in sql_outputs_section:
                 queries = sql_output_section.get("queries", [])
-                sql_output_section["queries"] = [
-                    {k: v for k, v in query.items() if k != "sql_query"}
-                    for query in queries
-                ]
+                sql_output_section["queries"] = [{k: v for k, v in query.items() if k != "sql_query"} for query in queries]
 
-        if self.payload.query.strip().lower().rstrip(
-            string.punctuation
-        ) != backend_response.data.framed_question.strip().lower().rstrip(
-            string.punctuation
-        ):
-            response_prefix = (
-                f'Make a new key in response "framed_query". This key is mandatory Its value is '
-                f'"This response is based on the framed query: {backend_response.data.framed_question}"\n'
-            )
+        if self.payload.query.strip().lower().rstrip(string.punctuation) != backend_response.data.framed_question.strip().lower().rstrip(string.punctuation):
+            response_prefix = f'Make a new key in response "framed_query". This key is mandatory Its value is "This response is based on the framed query: {backend_response.data.framed_question}"\n'
 
         prompt = PromptBuilder.summary_prompt(
             self.payload,
@@ -100,24 +86,33 @@ class SummaryService:
         llm_text_response = summary_response.get("response", "")
 
         # Parse and sanitize the LLM response
-        parsed_json, parse_success = sanitize_and_parse_json_response(
-            llm_text_response, self.logger
-        )
+        parsed_json, parse_success = sanitize_and_parse_json_response(llm_text_response, self.logger)
         self.logger.debug(f"sanitized Response: {parsed_json}")
 
         if parse_success:
             # Format all fields to ensure proper markdown formatting
             formatted_json = format_json_response(parsed_json, self.logger)
             formatted_json["glossary"] = glossary_to_markdown(glossary)
+
+            # Apply intelligent text scaling only to the answer field
+            if "answer" in formatted_json and formatted_json["answer"]:
+                # Store raw data before scaling
+                if "raw_data" not in formatted_json:
+                    formatted_json["raw_data"] = {"calculations": formatted_json.get("calculations"), "chart_data": formatted_json.get("chart_data"), "original_answer": formatted_json["answer"]}
+
+                # Apply intelligent text scaling to answer
+                scaled_answer, scaling_metadata = self.text_scaling_service.scale_answer_text(formatted_json["answer"], glossary)
+                formatted_json["answer"] = scaled_answer
+                formatted_json["scaling_metadata"] = scaling_metadata
+
+                self.logger.debug(f"Applied text scaling with metadata: {scaling_metadata}")
+
             self.logger.debug(f"Formatted Response: {formatted_json}")
 
             # Ensure sorting order is maintained in the answer
             if "answer" in formatted_json:
                 time_related_keywords = ["day", "month", "period", "year", "quarter"]
-                is_time_related = any(
-                    keyword in formatted_json["answer"].lower()
-                    for keyword in time_related_keywords
-                )
+                is_time_related = any(keyword in formatted_json["answer"].lower() for keyword in time_related_keywords)
 
                 if not is_time_related:
                     lines = formatted_json["answer"].split("\n")
@@ -138,9 +133,7 @@ class SummaryService:
                                 # Store text context that comes before this table
                                 if current_section:
                                     table_context = "\n".join(current_section)
-                                    sections.append(
-                                        {"type": "text", "content": current_section}
-                                    )
+                                    sections.append({"type": "text", "content": current_section})
                                     current_section = []
                                 current_table = []
 
@@ -161,22 +154,12 @@ class SummaryService:
                                         region = parts[1].strip()
                                         value_text = parts[2].strip()
                                         # Extract numeric value
-                                        value_str = (
-                                            value_text.replace("$", "")
-                                            .replace(",", "")
-                                            .replace("(", "-")
-                                            .replace(")", "")
-                                            .replace("M", "")
-                                        )
+                                        value_str = value_text.replace("$", "").replace(",", "").replace("(", "-").replace(")", "").replace("M", "")
                                         try:
                                             value = float(value_str)
-                                            current_table.append(
-                                                (region, value, line, "data")
-                                            )
+                                            current_table.append((region, value, line, "data"))
                                         except ValueError:
-                                            current_table.append(
-                                                (region, None, line, "data")
-                                            )
+                                            current_table.append((region, None, line, "data"))
                                     else:
                                         current_table.append((None, None, line, "data"))
                                 except Exception:
@@ -212,10 +195,7 @@ class SummaryService:
 
                     if not follow_up:
                         # Second pass: process each section (preserving order)
-                        sort_descending = (
-                            "higher to lower" in self.payload.query.lower()
-                            or "descending" in self.payload.query.lower()
-                        )
+                        sort_descending = "higher to lower" in self.payload.query.lower() or "descending" in self.payload.query.lower()
                         processed_lines = []
 
                         # Process each section in order
@@ -240,11 +220,7 @@ class SummaryService:
                                     data_rows,
                                     key=lambda x: (
                                         x[1] is None,
-                                        (
-                                            -x[1]
-                                            if sort_descending and x[1] is not None
-                                            else x[1]
-                                        ),
+                                        (-x[1] if sort_descending and x[1] is not None else x[1]),
                                     ),
                                 )
 
@@ -256,17 +232,11 @@ class SummaryService:
                         formatted_json["answer"] = "\n".join(processed_lines)
 
             summary_response["json_response"] = formatted_json
-            self.logger.debug(
-                f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}"
-            )
+            self.logger.debug(f"Successfully parsed and formatted JSON response with keys: {list(formatted_json.keys())}")
         else:
             # If JSON parsing fails, use the fallback response
-            self.logger.warning(
-                f"Using fallback response structure with original text as answer"
-            )
-            summary_response["json_response"] = (
-                parsed_json  # This will be {"answer": llm_text_response}
-            )
+            self.logger.warning("Using fallback response structure with original text as answer")
+            summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
 
         summary_response = SummaryResponse(**summary_response["json_response"])
         return summary_response, summary_time
@@ -287,16 +257,11 @@ class SummaryService:
                 group_label = group.get("group_label", "Unknown Group")
                 queries = group.get("queries", [])
                 if is_narrative_summary:
-                    queries = [
-                        {k: v for k, v in query.items() if k != "sql_query"}
-                        for query in queries
-                    ]
+                    queries = [{k: v for k, v in query.items() if k != "sql_query"} for query in queries]
                 calc = group.get("calculation_result", {})
                 math_analysis = calc.get("mathematical_analysis", {})
                 expressions = math_analysis.get("suggested_expression", [])
-                results = math_analysis.get("calculations", {}).get(
-                    "custom_expression", []
-                )
+                results = math_analysis.get("calculations", {}).get("custom_expression", [])
                 if not results:
                     results = math_analysis.get("custom_expression", [])
 
@@ -313,39 +278,26 @@ class SummaryService:
                     # Use df_to_markdown utility for DataFrame conversion
                     raw_response = query.get("response", {})
 
-                    if is_empty or (
-                        isinstance(raw_response, pd.DataFrame) and raw_response.empty
-                    ):
+                    if is_empty or (isinstance(raw_response, pd.DataFrame) and raw_response.empty):
                         formatted_response = "No data found for this query."
                         response_str = json.dumps(formatted_response, indent=4)
                     elif isinstance(raw_response, pd.DataFrame):
                         raw_response = df_to_markdown(raw_response)
-                        formatted_response = self.format_response_with_scaling(
-                            raw_response, glossary, scale
-                        )
+                        formatted_response = self.format_response_with_scaling(raw_response, glossary, scale)
                         response_str = json.dumps(formatted_response, indent=4)
                     elif isinstance(raw_response, list):
-                        formatted_response = self.format_response_with_scaling(
-                            raw_response, glossary, scale
-                        )
+                        formatted_response = self.format_response_with_scaling(raw_response, glossary, scale)
                         response_str = json.dumps(formatted_response, indent=4)
                     else:
                         raw_response = str(raw_response)
-                        formatted_response = self.format_response_with_scaling(
-                            raw_response, glossary, scale
-                        )
+                        formatted_response = self.format_response_with_scaling(raw_response, glossary, scale)
                         response_str = json.dumps(formatted_response, indent=4)
 
                     query_label = query.get("sql_query_label", f"Query {idx}")
                     user_query = query.get("user_query", "N/A")
                     assumptions = json.dumps(query.get("assumptions", {}), indent=4)
 
-                    section += (
-                        f"**{query_label}: Sub Query**: {user_query}\n"
-                        f"**Assumptions**: {assumptions}\n"
-                        f"**Answer**: {response_str}\n"
-                        f"**Status**: {status}\n\n"
-                    )
+                    section += f"**{query_label}: Sub Query**: {user_query}\n**Assumptions**: {assumptions}\n**Answer**: {response_str}\n**Status**: {status}\n\n"
 
             if expressions or results:
                 section += "##### Calculations\n"
@@ -371,6 +323,16 @@ class SummaryService:
         return res
 
     def format_response_with_scaling(self, response, glossary, scale):
+        """
+        DEPRECATED: This method will be removed in the next version.
+        Scaling now happens only in the answer field via TextScalingService.
+
+        This method is kept for backward compatibility during migration.
+        Non-answer data (calculations, chart_data) should remain unscaled.
+        """
+        # Log deprecation warning
+        self.logger.warning("format_response_with_scaling is deprecated. Scaling is now applied only to SummaryResponse.answer via TextScalingService.")
+
         formatted_response_scaled = {}
 
         # Check if the response is a markdown string representing a DataFrame
@@ -380,19 +342,13 @@ class SummaryService:
                 lines = response.strip().split("\n")
                 if len(lines) >= 2:  # Ensure we have at least header and separator
                     # Extract headers and rows
-                    headers = [
-                        header.strip()
-                        for header in lines[0].split("|")
-                        if header.strip()
-                    ]
+                    headers = [header.strip() for header in lines[0].split("|") if header.strip()]
                     data_lines = lines[2:]  # Skip header and separator
                     data = []
 
                     # Process each data line, ensuring we capture empty cells properly
                     for line in data_lines:
-                        cells = line.split("|")[
-                            1:-1
-                        ]  # Skip the first and last empty parts from split
+                        cells = line.split("|")[1:-1]  # Skip the first and last empty parts from split
                         # Ensure we have enough cells for all headers
                         row_data = [cell.strip() for cell in cells]
                         if len(row_data) == len(headers):
@@ -414,50 +370,24 @@ class SummaryService:
         elif isinstance(response, dict):
             for key, value in response.items():
                 if key == "values" and isinstance(value, list):
-                    formatted_response_scaled[key] = [
-                        (
-                            format_large_number(v, scale)
-                            if isinstance(v, (int, float))
-                            else v
-                        )
-                        for v in value
-                    ]
+                    formatted_response_scaled[key] = [(format_large_number(v, scale) if isinstance(v, (int, float)) else v) for v in value]
                 else:
                     formatted_key = key
 
                     if isinstance(value, list):
-                        formatted_response_scaled[formatted_key] = [
-                            (
-                                format_large_number(v, scale)
-                                if isinstance(v, (int, float))
-                                else v
-                            )
-                            for v in value
-                        ]
+                        formatted_response_scaled[formatted_key] = [(format_large_number(v, scale) if isinstance(v, (int, float)) else v) for v in value]
                     elif isinstance(value, (int, float)):
-                        formatted_response_scaled[formatted_key] = format_large_number(
-                            value, scale
-                        )
+                        formatted_response_scaled[formatted_key] = format_large_number(value, scale)
                     else:
                         formatted_response_scaled[formatted_key] = value
         elif isinstance(response, list):
             if isinstance(response[0], dict):
                 formatted_response_scaled = []
                 for item in response:
-                    formatted_item = {
-                        k: (
-                            format_large_number(v, scale)
-                            if isinstance(v, (int, float))
-                            else v
-                        )
-                        for k, v in item.items()
-                    }
+                    formatted_item = {k: (format_large_number(v, scale) if isinstance(v, (int, float)) else v) for k, v in item.items()}
                     formatted_response_scaled.append(formatted_item)
 
             else:
-                formatted_response_scaled = [
-                    format_large_number(v, scale) if isinstance(v, (int, float)) else v
-                    for v in response
-                ]
+                formatted_response_scaled = [format_large_number(v, scale) if isinstance(v, (int, float)) else v for v in response]
 
         return formatted_response_scaled if formatted_response_scaled else response

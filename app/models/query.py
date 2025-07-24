@@ -57,10 +57,7 @@ class BackendData(BaseModel):
             question=query,
             framed_question=query,
             intent="authentication_error",
-            answer=(
-                "I apologize, but I'm currently unable to access the database due to "
-                "authentication issues. Please try again later or contact support if the problem persists."
-            ),
+            answer=("I apologize, but I'm currently unable to access the database due to authentication issues. Please try again later or contact support if the problem persists."),
             glossary=[],
             dashboards=[],
             total_dashboards=0,
@@ -103,6 +100,10 @@ class SummaryResponse(BaseModel):
     chart_type: Optional[str] = None
     chart_data: Optional[str] = None
     framed_query: Optional[str] = None
+
+    # New fields for scaling metadata
+    scaling_metadata: Optional[Dict[str, Any]] = Field(default=None, description="Metadata about scaling applied to different value types")
+    raw_data: Optional[Dict[str, Any]] = Field(default=None, description="Unscaled data for calculations and follow-up queries")
 
 
 class SQLQueryResult(BaseModel):
