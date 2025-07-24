@@ -216,7 +216,7 @@ scaled_text = """
 # Old approach - scaling everywhere (THESE METHODS HAVE BEEN REMOVED)
 # df = apply_scaling(df, glossary)  # DataFrame scaling - REMOVED
 # response = format_response_with_scaling(response, glossary)  # Response scaling - REMOVED
-# calculation = format_large_number(value, scale)  # Individual scaling - STILL AVAILABLE
+# calculation = format_large_number(value, scale)  # Individual scaling in LLM input - REMOVED
 ```
 
 ### After (Single Point Scaling)
@@ -225,7 +225,8 @@ scaled_text = """
 scaled_answer, metadata = text_scaling_service.scale_answer_text(answer, glossary)
 summary_response.answer = scaled_answer
 summary_response.scaling_metadata = metadata
-# chart_data and calculations remain unscaled
+# chart_data, calculations, and LLM input remain unscaled
+# format_large_number still available for specific follow-up calculations
 ```
 
 ### Benefits of Migration

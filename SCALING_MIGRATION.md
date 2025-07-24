@@ -20,6 +20,8 @@
 - Charts use precise unscaled data for accurate visualizations
 - Follow-up calculations work with exact values
 - Time-based values (2023, Q1, January) are never accidentally scaled
+- **LLM receives unscaled calculation results**, preventing double-scaling issues
+- Raw numeric context improves LLM's formatting decisions
 
 ### ✅ **Performance Gains**
 - Single scaling operation instead of multiple
@@ -55,6 +57,9 @@
 - ❌ `app/services/summary_service.format_response_with_scaling()` - **COMPLETELY REMOVED**
 - ❌ `app/utils/scaling.apply_scaling()` - **COMPLETELY REMOVED**  
 - ❌ All DataFrame-level scaling calls in `query_controller.py` - **COMPLETELY REMOVED**
+- ❌ Calculation result formatting in `summary_service.generate_group_info()` - **REMOVED** (line 318)
+  - Raw calculation results now go to LLM unscaled
+  - TextScalingService handles final answer scaling intelligently
 
 ## Usage Examples
 
@@ -139,6 +144,20 @@ python -m pytest tests/test_text_scaling_service.py -v
 - Response structure enhanced (not changed)
 - Chart data remains accurate
 - Follow-up queries continue working
+
+## Current `format_large_number` Usage
+
+The `format_large_number` function remains essential and is used in these legitimate contexts:
+
+1. **TextScalingService Core Engine** (3 calls)
+   - Primary formatting mechanism for intelligent text scaling
+   - Lines 122, 166, 234 in `text_scaling_service.py`
+
+2. **Query Controller Follow-up Processing** (1 call)  
+   - Individual value formatting for specific follow-up calculations
+   - Line 386 in `query_controller.py`
+
+**Note**: The function was removed from `summary_service.py` line 318 to prevent double-scaling of calculation results in LLM input.
 
 ## Next Steps
 
