@@ -39,9 +39,7 @@ def format_large_number(num, scale=Scale.NONE):
         else:
             # Auto-scale - handle potential scientific notation values
             abs_num = abs(float(num))
-            if abs_num >= 1_000_000_000:
-                return f"{round(num / 1_000_000_000, 3):,.2f}B"
-            elif abs_num >= 1_000_000:
+            if abs_num >= 1_000_000:
                 return f"{round(num / 1_000_000, 3):,.2f}M"
             elif abs_num >= 1_000:
                 return f"{round(num / 1_000, 3):,.2f}K"
@@ -55,14 +53,17 @@ def format_large_number(num, scale=Scale.NONE):
 def get_scale_from_glossary(glossary):
     # Check if any item in glossary has Scale business type and scale value
     for item in glossary:
-        if "Scale" in item.get("businessType", []):
-            value = item.get("value", "").lower()
-            if value == "thousands":
+        # Handle both businessType and business_type field names for compatibility
+        business_types = item.get("businessType", []) or item.get("business_type", [])
+        if "Scale" in business_types:
+            # Check both 'value' and 'term' fields for scale specification
+            scale_value = item.get("value", "").lower() or item.get("term", "").lower()
+            if scale_value == "thousands":
                 return Scale.THOUSANDS
-            elif value == "millions":
+            elif scale_value == "millions":
                 return Scale.MILLIONS
-            elif value == "billions":
+            elif scale_value == "billions":
                 return Scale.BILLIONS
-            elif value == "absolute":
+            elif scale_value == "absolute":
                 return Scale.ABSOLUTE
     return None

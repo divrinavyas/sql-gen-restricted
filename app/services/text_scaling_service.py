@@ -55,10 +55,16 @@ class TextScalingService:
             return answer_text, {}
 
         scale = get_scale_from_glossary(glossary)
-        if scale is None or scale == Scale.NONE:
-            scale = Scale.MILLIONS  # Default for text scaling
+        # Use auto-scaling if no specific scale is defined in glossary
+        use_auto_scaling = scale is None or scale == Scale.NONE
 
-        scaling_metadata = {"primary_scale": scale.value, "scaled_values_count": 0, "preserved_time_values": [], "scaled_financial_values": [], "auto_detected_scales": []}
+        scaling_metadata = {
+            "primary_scale": scale.value if scale else "Auto",
+            "scaled_values_count": 0,
+            "preserved_time_values": [],
+            "scaled_financial_values": [],
+            "auto_detected_scales": [],
+        }
 
         scaled_text = answer_text
 
@@ -74,13 +80,13 @@ class TextScalingService:
         time_matches.sort(key=lambda x: x[0], reverse=True)
 
         # Process financial values with high priority
-        scaled_text = self._scale_financial_values(scaled_text, scale, scaling_metadata, time_matches)
+        scaled_text = self._scale_financial_values(scaled_text, scale, use_auto_scaling, scaling_metadata, time_matches)
 
         # Process general large numbers (excluding protected time values)
-        scaled_text = self._scale_general_numbers(scaled_text, scale, scaling_metadata, time_matches)
+        scaled_text = self._scale_general_numbers(scaled_text, scale, use_auto_scaling, scaling_metadata, time_matches)
 
         # Handle markdown tables separately
-        scaled_text = self._scale_markdown_tables(scaled_text, scale, scaling_metadata)
+        scaled_text = self._scale_markdown_tables(scaled_text, scale, use_auto_scaling, scaling_metadata)
 
         return scaled_text, scaling_metadata
 
@@ -91,7 +97,7 @@ class TextScalingService:
                 return True
         return False
 
-    def _scale_financial_values(self, text: str, scale: Scale, metadata: Dict, time_matches: List) -> str:
+    def _scale_financial_values(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict, time_matches: List) -> str:
         """Scale financial values while preserving time-based numbers"""
 
         def replace_financial(match):
@@ -119,7 +125,9 @@ class TextScalingService:
 
                     # Only scale if the number is large enough
                     if num_value >= 1000:
-                        formatted = format_large_number(num_value, scale)
+                        # Use auto-scaling (Scale.NONE) if no specific scale defined
+                        scale_to_use = Scale.NONE if use_auto_scaling else scale
+                        formatted = format_large_number(num_value, scale_to_use)
 
                         # Preserve currency context
                         if "$" in value_text or "dollar" in value_text.lower():
@@ -142,7 +150,7 @@ class TextScalingService:
 
         return text
 
-    def _scale_general_numbers(self, text: str, scale: Scale, metadata: Dict, time_matches: List) -> str:
+    def _scale_general_numbers(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict, time_matches: List) -> str:
         """Scale general large numbers while preserving time-based numbers"""
 
         def replace_number(match):
@@ -158,12 +166,11 @@ class TextScalingService:
                 if clean_num.replace(".", "").isdigit():
                     num_value = float(clean_num)
 
-                    # Only scale numbers that make sense with the target scale
-                    # For millions scale: only scale numbers >= 100,000 (to avoid 0.00M for small numbers)
-                    threshold = 100_000 if scale == Scale.MILLIONS else 1000
-                    if num_value >= threshold:
-                        # Use the scale determined from glossary (default: millions)
-                        formatted = format_large_number(num_value, scale)
+                    # Only scale numbers that make sense
+                    if num_value >= 1000:
+                        # Use auto-scaling (Scale.NONE) if no specific scale defined, otherwise use glossary scale
+                        scale_to_use = Scale.NONE if use_auto_scaling else scale
+                        formatted = format_large_number(num_value, scale_to_use)
 
                         metadata["scaled_values_count"] += 1
                         metadata["auto_detected_scales"].append({"original": num_str, "scaled": formatted, "value": num_value})
@@ -180,7 +187,7 @@ class TextScalingService:
 
         return text
 
-    def _scale_markdown_tables(self, text: str, scale: Scale, metadata: Dict) -> str:
+    def _scale_markdown_tables(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict) -> str:
         """Scale numbers within markdown tables, preserving time columns"""
         table_pattern = r"(\|.*?\|(?:\n\|.*?\|)*)"
 
@@ -227,11 +234,10 @@ class TextScalingService:
                             # Try to parse and scale numeric cells
                             if cell and cell.replace(",", "").replace(".", "").replace("$", "").isdigit():
                                 num_value = float(cell.replace(",", "").replace("$", ""))
-                                # Use intelligent threshold based on scale
-                                threshold = 100_000 if scale == Scale.MILLIONS else 1000
-                                if num_value >= threshold:
-                                    # Use the same scale as determined from glossary (default: millions)
-                                    formatted = format_large_number(num_value, scale)
+                                if num_value >= 1000:
+                                    # Use auto-scaling (Scale.NONE) if no specific scale defined, otherwise use glossary scale
+                                    scale_to_use = Scale.NONE if use_auto_scaling else scale
+                                    formatted = format_large_number(num_value, scale_to_use)
                                     if "$" in cell:
                                         cell = f"${formatted}"
                                     else:

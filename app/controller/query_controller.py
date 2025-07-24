@@ -4,15 +4,8 @@ import time
 
 import pandas as pd
 
-from app.models.query import (
-    BackendResponse,
-    QueryExecutionPipelineResponse,
-    QueryPayload,
-)
-from app.services.backend_call_evaluator import (
-    BackendCallEvaluator,
-    process_previous_messages,
-)
+from app.models.query import BackendResponse, QueryExecutionPipelineResponse, QueryPayload
+from app.services.backend_call_evaluator import BackendCallEvaluator, process_previous_messages
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
@@ -20,10 +13,7 @@ from app.utils.dataframe_operations import transform_column_names_for_display
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
-from app.utils.scaling import (
-    format_large_number,
-    get_scale_from_glossary,
-)
+from app.utils.scaling import format_large_number, get_scale_from_glossary
 from app.utils.summary_prompt_component_sorting import sort_narrative_summary_by_group_index
 from app.utils.timed_request import timed_request
 
