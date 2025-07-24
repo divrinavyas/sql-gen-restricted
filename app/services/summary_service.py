@@ -11,7 +11,6 @@ from app.services.query_llama import PepXLlama
 from app.services.text_scaling_service import TextScalingService
 from app.utils.json_response_formatter import format_json_response, sanitize_and_parse_json_response
 from app.utils.markdown_utils import df_to_markdown, glossary_to_markdown
-from app.utils.scaling import format_large_number, get_scale_from_glossary
 
 
 class SummaryService:
@@ -247,7 +246,6 @@ class SummaryService:
 
     def generate_group_info(self, groups_info, glossary, is_narrative_summary):
         output = "### SQL Outputs & Calculations\n"
-        scale = get_scale_from_glossary(glossary)
 
         if not groups_info:
             # Handle empty groups case
@@ -315,7 +313,7 @@ class SummaryService:
                     section += "Calculation Result(s):\n"
                     for r in results:
                         if isinstance(r, dict) and "key" in r and "result" in r:
-                            section += f"  - {r['key']}: {format_large_number(r['result'], scale)}\n"
+                            section += f"  - {r['key']}: {r['result']}\n"
 
             output += section
 
