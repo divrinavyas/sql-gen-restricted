@@ -419,5 +419,20 @@ async def process_calculations_for_group(
         llm_time = time.time() - llm_start_time
     except Exception as e:
         logger.error(f"Error processing calculations: {e}")
+        calculations_results = {
+            "original_data": data,
+            "dataframes_used": list(dataframes.keys()) if dataframes else [],
+            "mathematical_analysis": {
+                "suggested_expression": "",
+                "calculations": {
+                    "custom_expression": [],
+                    "custom_expression_error": str(e)
+                },
+            },
+            "interpretation": f"Error occurred during analysis: {str(e)}",
+            "llama_initialization-time": 0,
+            "pepgenx_math_time": 0,
+            "error": str(e)
+        }
 
     return calculations_results, llm_time

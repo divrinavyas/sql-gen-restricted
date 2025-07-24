@@ -16,12 +16,12 @@ class UniversalDataAnalyzer:
         self.logger = logger
         """
         Initialize the Universal Data Analyzer
-        """    
-    
+        """
+
     @staticmethod
     def clean_json_response(response):
         """Clean and parse JSON response from LLM.
-        
+
         It handles both raw JSON and JSON wrapped in markdown code blocks.
         """
         try:
@@ -118,14 +118,14 @@ class UniversalDataAnalyzer:
     async def analyze_data(self, auth_token: str, input_data: str, dataframes: dict, group_level: bool = False, sort_on: bool = True) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
-        
+
         Args:
             auth_token (str): Authentication token
             input_data (str): Input data to analyze
             dataframes (dict): Dictionary containing the dataframes to analyze
             group_level (bool, optional): Whether to analyze at group level. Defaults to False.
             sort_on (bool, optional): If True, sort by numerical values. If False, sort by categories (periods/months/quarters). Defaults to True.
-        
+
         Returns:
             Dict[str, Any]: Analysis results
         """
@@ -228,32 +228,32 @@ class UniversalDataAnalyzer:
           sub_query_B: "Retrieve NOPBT from Adjusted ledger for 2024 for EMEA by BU"
           reference calculation expression: ['(A - B) / B * 100']
           description should be: What is the percentage growth in NOPBT from Actuals to Adjusted ledger for 2024 for EMEA by BU?
-        
+
         Example 2:
           sub_query_A: "Retrieve Net Revenue from Actuals for 2024 in EMEA by BU"
           sub_query_B: "Retrieve Net Revenue from Adjusted ledger for 2024 in EMEA by BU"
           reference calculation expression: ['(A - B) / B * 100']
           description should be: What is the percentage growth in Net Revenue from Actuals to Adjusted ledger for 2024 for EMEA by BU?
-        
+
         Example 3:
           sub_query_A: "Retrieve Net Revenue from Actuals for EMEA in 2024, split by BU"
           sub_query_B: "Retrieve Net Revenue from Plan for EMEA in 2024, split by BU"
           reference calculation expression: ['A - B']
           description should be: What is the difference between Net Revenue vs Plan for 2024 for EMEA by BU?
-        
+
         Example 4:
           sub_query_A: "Retrieve NOPBT from Actuals for EMEA in 2024, split by BU"
           sub_query_B: "Retrieve NOPBT from Plan for EMEA in 2024, split by BU"
           reference calculation expression: ['A - B']
           description should be: What is the difference between NOPBT vs Plan for 2024 for EMEA by BU?
-        
+
         Example 5:
           sub_query_A: "Retrieve All OpEx from Actuals ledger for 2024 for EMEA, split by BU"
           sub_query_B: "Retrieve All OpEx from Adjusted ledger for 2024 for EMEA, split by BU"
           reference calculation expression: ['(A - B) / B * 100']
           description should be: What is the Opex growth for 2024 for EMEA by BU?
-          
-          
+
+
         Following operations could be available in the input data:
         - `df1['Revenue'] - df2['Revenue']` → "What is the absolute difference in Revenue?"
         - `((df1['NOPBT'] - df2['NOPBT']) / df2['NOPBT']) * 100` → "What is the percentage growth in NOPBT?"
@@ -271,7 +271,7 @@ class UniversalDataAnalyzer:
 
         ---
 
-        **Input Data:**  
+        **Input Data:**
         {input_data}"""
 
         start_time = time.time()
@@ -304,6 +304,11 @@ class UniversalDataAnalyzer:
             df1 = dataframes["df_1"]
             df2 = dataframes["df_2"]
 
+            self.logger.debug(f"dataframes before pre-processing:")
+            self.logger.debug(f"df1: {df1.to_dict('records')}")
+            self.logger.debug(f"df2: {df2.to_dict('records')}")
+
+
             # Sort columns alphabetically using sort_index
             df1 = df1.sort_index(axis=1)
             df2 = df2.sort_index(axis=1)
@@ -312,16 +317,37 @@ class UniversalDataAnalyzer:
             df1.rename(columns={'Region': 'RGN'}, inplace=True)
             df2.rename(columns={'Region': 'RGN'}, inplace=True)
 
-            
+
             # Check if rows in both dataframes need alignment
+            needs_alignment = False
+
+            # Check basic shape and index differences
             if df1.shape[0] != df2.shape[0] or not df1.index.equals(df2.index):
-                self.logger.debug(f"Row count mismatch: df1={df1.shape[0]}, df2={df2.shape[0]}. Aligning dataframes...")
+                needs_alignment = True
+
+            # Check if common non-float columns exist and values are properly aligned
+            if not needs_alignment:
+                common_cols = get_common_non_float_columns(df1, df2)
+                if common_cols:
+                    # Check if the business entities match row by row
+                    for col in common_cols:
+                        if not df1[col].equals(df2[col]):
+                            self.logger.debug(f"Column '{col}' values do not match between df1 and df2")
+                            needs_alignment = True
+                            break
+
+            if needs_alignment:
+                self.logger.debug(f"Row alignment needed: df1={df1.shape[0]}, df2={df2.shape[0]}")
                 df1, df2, common_non_float_cols = align_dataframes(df1, df2)
                 self.logger.debug(f"After alignment: df1={df1.shape[0]}, df2={df2.shape[0]}")
             else:
-                self.logger.debug(f"DataFrames already aligned: df1={df1.shape[0]}, df2={df2.shape[0]}")
+                self.logger.debug(f"DataFrames already properly aligned")
                 common_non_float_cols = get_common_non_float_columns(df1, df2)
-            
+
+            self.logger.debug(f"dataframes after pre-processing:")
+            self.logger.debug(f"df1: {df1.to_dict('records')}")
+            self.logger.debug(f"df2: {df2.to_dict('records')}")
+
             local_dict = {
                 "df1": df1,  # First DataFrame - possibly aligned
                 "df2": df2,  # Second DataFrame - possibly aligned
@@ -368,10 +394,10 @@ class UniversalDataAnalyzer:
                             for col in common_non_float_cols:
                                 if col in df1.columns and idx in df1.index:
                                     key_components.append(str(df1.at[idx, col]))
-                            
+
                             # Join components with hyphen or use idx as fallback
                             key = "-".join(key_components) if key_components else str(idx)
-                            
+
                             results.append({
                                 "key": key,
                                 "result": float(value)
@@ -419,12 +445,12 @@ class UniversalDataAnalyzer:
                     self.logger.debug(f"Sorting results based on sort_on={sort_on}")
                     # Convert results list to DataFrame for more efficient sorting
                     results_df = pd.DataFrame(results)
-                    
+
                     if sort_on:
                         # Sort by numerical values in descending order (higher to lower)
                         self.logger.debug("Sorting by numerical values")
                         self.logger.debug(f"Results before sorting: {results}")
-                        
+
                         # Convert to numeric and sort
                         results_df['result'] = pd.to_numeric(results_df['result'], errors='coerce')
                         results_df = results_df.sort_values(by='result', ascending=False)
@@ -432,11 +458,11 @@ class UniversalDataAnalyzer:
                         # Sort by categories (periods/months/quarters)
                         self.logger.debug("Sorting by categories")
                         results_df = results_df.sort_values(by='key')
-                    
+
                     # Convert back to list of dictionaries
                     results = results_df.to_dict('records')
                     self.logger.debug(f"Sorted results: {results}")
-                    
+
                     calculations["custom_expression"] = results
 
                 else:
@@ -467,7 +493,22 @@ class UniversalDataAnalyzer:
             self.logger.debug(
                 f"LLM Math service error - Pepgenx API error in analyze_data: {e}"
             )
-            raise
+            return {
+            "original_data": input_data,
+            "dataframes_used": list(dataframes.keys()) if dataframes else [],
+            "mathematical_analysis": {
+                "suggested_expression": "",
+                "calculations": {
+                    "custom_expression": [],
+                    "custom_expression_error": str(e)
+                },
+            },
+            "interpretation": f"Error occurred during analysis: {str(e)}",
+            "llama_initialization-time": 0,
+            "pepgenx_math_time": 0,
+            "error": str(e)
+        }
+
 
     def _extract_values(self, text: str, key: str, is_numeric: bool = True) -> list:
         """
