@@ -1,0 +1,482 @@
+import json
+import os
+import time
+
+import pandas as pd
+
+from app.models.query import (
+    BackendResponse,
+    QueryExecutionPipelineResponse,
+    QueryPayload,
+)
+from app.services.backend_call_evaluator import (
+    BackendCallEvaluator,
+    process_previous_messages,
+)
+from app.services.chat_history import ChatHistoryManager
+from app.services.query_service import process_groups
+from app.services.summary_service import SummaryService
+from app.utils.dataframe_operations import transform_column_names_for_display
+from app.utils.exchange_token import exchange_token
+from app.utils.keyvault_secrets import get_settings
+from app.utils.markdown_utils import df_to_markdown
+from app.utils.scaling import (
+    apply_scaling,
+    format_large_number,
+    get_scale_from_glossary,
+)
+from app.utils.summary_prompt_component_sorting import sort_narrative_summary_by_group_index
+from app.utils.timed_request import timed_request
+
+settings = get_settings()
+BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
+
+
+class QueryExecutionPipeline:
+    def __init__(self, user_email: str, auth_token: str, payload: QueryPayload, logger):
+        self.user_email = user_email
+        self.auth_token = auth_token
+        self.payload = payload
+        self.logger = logger
+
+        self.chat_history = ChatHistoryManager(
+            userid=user_email,
+            conversation_id=payload.conversation_id,
+            chat_title=payload.chat_title,
+            logger=logger,
+        )
+
+        self.backend_call_eval = BackendCallEvaluator(payload, self.chat_history, auth_token, logger)
+
+        self.summary_service = SummaryService(user_email, payload, auth_token, logger)
+
+    async def execute(self) -> QueryExecutionPipelineResponse:
+        try:
+            follow_up = False
+            narrative_summary = False
+            microsoft_token = None
+
+            time_elapsed_token_exchange = 0
+
+            groups_info = []
+            sql_outputs = []
+
+            narrative_summary_group_prompt = []
+            narrative_summary_group_prompt_idx = 1
+            all_non_empty_group_calculation_results = []
+            group_calculations_results = {}
+
+            # Evaluate if we need a backend call or no (in case of follow up queries)
+            (
+                follow_up,
+                rephrased_query,
+                context_bundle,
+            ) = await self.backend_call_eval.evaluate()
+
+            # Persist user message
+            persist_response = await self.chat_history.persist(
+                role="user",
+                message_id=self.payload.message_id,
+                content={
+                    "user_query": self.payload.query,
+                    "rephrased_query": rephrased_query,
+                },
+                schema_name=self.payload.schema_name,
+            )
+
+            if not follow_up:
+                start_time = time.time()
+
+                # backend call
+                backend_response = await timed_request(
+                    "POST",
+                    BACKEND_API_URL,
+                    headers={
+                        "x-authorization-token": self.auth_token,
+                        "x-user-email": self.user_email,
+                    },
+                    payload=self.payload.model_dump(),
+                    logger=self.logger,
+                )
+
+                backend_time = time.time() - start_time
+                backend_response = BackendResponse(**backend_response.get("response"))
+
+                self.logger.debug(f"execute completed in {backend_time}")
+                self.logger.debug(f"backend_response is: {backend_response}")
+
+                # Check if this is an ambiguity clarification response - no further processing needed
+                if backend_response.data.response_type == "ambiguity_clarification":
+                    self.logger.info("Ambiguous query detected — skipping processing")
+
+                    # Create basic exec_time structure
+                    exec_time = backend_response.data.exec_time
+                    exec_time.update(
+                        {
+                            "total_backend_time": backend_time,
+                            "sql_exec_time": 0,
+                            "summary_api_time": 0,
+                            "summary_sort_api_time": 0,
+                            "token_exchange_time": 0,
+                        }
+                    )
+
+                    # persist assistant message for ambiguity clarification
+                    await self.chat_history.persist(
+                        role="assistant",
+                        message_id=backend_response.data.message_id,
+                        content={
+                            "backend_response": backend_response.data,
+                            "response_type": "ambiguity_clarification",
+                        },
+                        schema_name=self.payload.schema_name,
+                    )
+
+                    return QueryExecutionPipelineResponse(
+                        backend_response=backend_response,
+                        time_taken=exec_time,
+                    )
+
+                # Only get narrative_summary from backend_response if show_summary is True
+                if self.payload.show_summary:
+                    narrative_summary = backend_response.data.narrative_summary
+                    self.logger.debug(f"Narrative summary: {narrative_summary}")
+
+                sql_response = backend_response.data.sql_query
+                if sql_response and sql_response.get("code", 200) == 200:
+                    # Exchange the bearer token for a Microsoft token only if there's a SQL response
+                    self.logger.info(f"{self.user_email} - attempting token exchange")
+                    start = time.time()
+
+                    self.logger.info(f"Keyvault environment check: {os.getenv('KEYVAULT_ENV')}")
+                    if (os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]) or self.payload.is_test_suite:
+                        self.logger.info("Token exchange needed")
+                        microsoft_token = await exchange_token(
+                            self.auth_token,
+                            self.user_email,
+                            self.payload.conversation_id,
+                            self.logger,
+                        )
+                        self.logger.info("token exchange done")
+                    else:
+                        microsoft_token = settings.databricks_access_token
+
+                    time_elapsed_token_exchange = time.time() - start
+                    self.logger.info(f"{self.user_email} - token exchange completed")
+                    self.logger.info(f"Time lapsed {time_elapsed_token_exchange:.2f}s")
+
+                    # Check if token exchange failed
+                    if microsoft_token is None:
+                        self.logger.error("Token exchange failed, cannot proceed")
+                        fallback_response = BackendResponse.fallback_token_error(
+                            message_id=self.payload.message_id,
+                            query=self.payload.query,
+                            exec_time=backend_response.data.exec_time,
+                        )
+                        exec_time = backend_response.data.exec_time
+                        exec_time.update(
+                            {
+                                "total_backend_time": backend_time,
+                                "sql_exec_time": 0,
+                                "summary_api_time": 0,
+                                "summary_sort_api_time": 0,
+                                "token_exchange_time": time_elapsed_token_exchange,
+                            }
+                        )
+
+                        # persist assistant message with error
+                        await self.chat_history.persist(
+                            role="assistant",
+                            message_id=self.payload.message_id,
+                            content={
+                                "backend_response": backend_response.data,
+                                "error": "Token exchange failed",
+                            },
+                            schema_name=self.payload.schema_name,
+                        )
+
+                        return QueryExecutionPipelineResponse(
+                            backend_response=fallback_response,
+                            time_taken=exec_time,
+                        )
+
+                group_results, sql_time_total, llm_time_total = await process_groups(
+                    backend_response=backend_response,
+                    user_original_question=self.payload.query,
+                    user_id=self.user_email,
+                    conversation_id=self.payload.conversation_id,
+                    sql_auth_token=microsoft_token,
+                    llm_auth_token=self.auth_token,
+                    logger=self.logger,
+                )
+
+                glossary = backend_response.data.glossary
+                self.logger.debug(f"group_results: {group_results}")
+                for (
+                    group_label,
+                    group_sql_outputs,
+                    group_calculations_results,
+                ) in group_results:
+                    # Check if we have actual data in the group_sql_outputs
+                    has_data = False
+                    if group_sql_outputs: # Groups that had SQL queries - check else block for false groups (group that have no SQL , only calculations)
+                        for sql_output in group_sql_outputs:
+                            if sql_output.get("status") == "success" and sql_output.get("response") is not None and not sql_output.get("is_empty", False) and isinstance(sql_output.get("response"), pd.DataFrame) and not sql_output.get("response").empty:
+                                has_data = True
+                                break
+
+                        # # Always include groups in sql_outputs for tracking, but mark empty ones
+                        # if group_sql_outputs: # TODO: Redundant if condition to be removed after testing
+                        sql_outputs.append({"group_label": group_label, "queries": group_sql_outputs})
+                        # Group sql_outputs under the sub_master query
+                        groups_info.append(
+                            {
+                                "group_label": group_label,
+                                "queries": group_sql_outputs,
+                                "calculation_result": group_calculations_results,
+                            }
+                        )
+                        if group_calculations_results:
+                            all_non_empty_group_calculation_results.append(
+                                f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
+                            )
+
+                        if not group_calculations_results or (isinstance(group_calculations_results, dict) and len(group_calculations_results.keys()) == 0) or (isinstance(group_calculations_results, list) and len(group_calculations_results) == 0):  # No calculations results
+                            sub_query_temp = group_sql_outputs[0]["user_query"]
+
+                            # Check if the query returned empty data
+                            is_empty = group_sql_outputs[0].get("is_empty", False)
+                            if is_empty:
+                                sub_query_result_temp = "No data found for this query."
+                            else:
+                                # Check if we have a valid response before processing
+                                response_data = group_sql_outputs[0].get("response")
+                                if response_data is None:
+                                    # This indicates a system error (SQL execution failed, connection issue, etc.)
+                                    sub_query_result_temp = "Unable to retrieve any data maybe due to a system issue. Please try again or contact support if the problem persists."
+                                    self.logger.error(f"SQL query returned None response for user query: {group_sql_outputs[0].get('user_query', 'Unknown')}")
+                                else:
+                                    sub_query_result_temp = response_data
+                                    sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                                    # Transform column names for better display
+                                    sub_query_result_temp = (
+                                        transform_column_names_for_display(
+                                            sub_query_result_temp
+                                        )
+                                    )
+                                    sub_query_result_temp = df_to_markdown(
+                                        sub_query_result_temp
+                                    )
+
+                                    # Handle case where DataFrame processing resulted in None/empty
+                                    if sub_query_result_temp is None or sub_query_result_temp.strip() == "":
+                                        sub_query_result_temp = "Data processing completed but produced no output. This may indicate access issues or an issue with data formatting."
+
+                            narrative_summary_group_prompt.append(
+                                f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                            )
+                            narrative_summary_group_prompt_idx += 1
+                        else:  # Calculations results are present
+                            if isinstance(group_calculations_results, dict):
+                                sub_query_temp = group_calculations_results.get("interpretation", "")
+                                sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
+
+                                # Handle different types of calculation results
+                                if sub_query_result_temp and sub_query_result_temp != "No data available for calculations":
+                                    try:
+                                        # If it's already a list/dict that can be converted to DataFrame
+                                        if isinstance(sub_query_result_temp, (list, dict)):
+                                            if isinstance(sub_query_result_temp, dict):
+                                                # Convert dict to single-row DataFrame
+                                                sub_query_result_temp = pd.DataFrame([sub_query_result_temp])
+                                            else:
+                                                # Assume it's a list of records
+                                                sub_query_result_temp = pd.DataFrame(sub_query_result_temp)
+                                        else:
+                                            # For strings or other types, create a simple DataFrame
+                                            sub_query_result_temp = pd.DataFrame({"Result": [str(sub_query_result_temp)]})
+
+                                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
+                                        # Transform column names for better display
+                                        sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
+                                        sub_query_result_temp = df_to_markdown(sub_query_result_temp)
+                                    except Exception as e:
+                                        self.logger.warning(f"Could not convert calculation result to DataFrame: {e}. Using string representation.")
+                                        sub_query_result_temp = str(sub_query_result_temp)
+                                elif sub_query_result_temp == "No data available for calculations":
+                                    sub_query_result_temp = "No data found for this calculation."
+                                else:
+
+                                    sub_query_result_temp = (
+                                        "No calculation result available"
+                                    )
+                                narrative_summary_group_prompt.append(
+                                    f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                                )
+                                narrative_summary_group_prompt_idx += 1
+
+                    else: # Group that had no SQL queries, only calculations (False groups)
+
+                        # As there are no group_sql_outputs, we need to get all data from group_calculations_results
+
+                        sub_query_temp = group_calculations_results.get("interpretation","Could not find the interpretation for this group")
+
+                        groups_info.append(
+                            {
+                                "group_label": group_label,
+                                "queries": [],
+                                "calculation_result": group_calculations_results,
+                            }
+                        )
+
+                        # This means the group is empty, but we still need to process calculations
+                        if group_calculations_results:
+                            all_non_empty_group_calculation_results.append(
+                                f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{group_calculations_results['mathematical_analysis']['calculations']['custom_expression']}"
+                            )
+
+                        sub_query_result_temp = group_calculations_results["mathematical_analysis"]["calculations"]["custom_expression"]
+                        # Convert to dataframe
+                        sub_query_result_temp = pd.DataFrame(sub_query_result_temp)
+
+                        sub_query_result_temp = apply_scaling(
+                            sub_query_result_temp, glossary
+                        )
+                        # Transform column names for better display
+                        sub_query_result_temp = (
+                            transform_column_names_for_display(
+                                sub_query_result_temp
+                            )
+                        )
+                        sub_query_result_temp = df_to_markdown(
+                            sub_query_result_temp
+                        )
+
+                        # As this is a false group; it depends on two other groups' results
+                        # Those 2 group are...
+                        try:
+                            grp_1 = group_calculations_results["group_labels_of_benefactor_groups_of_this_false_group"][0]
+                            grp_2 = group_calculations_results["group_labels_of_benefactor_groups_of_this_false_group"][1]
+                            benefactor_group_str = f"group {grp_1} and group {grp_2}"
+                        except:
+                            benefactor_group_str = "two other groups."
+
+                        narrative_summary_group_prompt.append(
+                            f"\n\nGroup {group_label}:"
+                            f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}"
+                            f"\n\nNote: Sub query {narrative_summary_group_prompt_idx} is a calculation between the results of Sub queries of {benefactor_group_str}."
+                            f"\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}\n"
+
+                        )
+
+                        narrative_summary_group_prompt_idx += 1
+
+            else:
+                (
+                    backend_response,
+                    groups_info,
+                    narrative_summary,
+                    sql_outputs,
+                    group_calculations_results,
+                ) = await process_previous_messages(
+                    auth_token=self.auth_token,
+                    query=self.payload.query,
+                    rephrased_query=rephrased_query,
+                    context_bundle=context_bundle,
+                    logger=self.logger,
+                )
+                if group_calculations_results:
+                    scale = get_scale_from_glossary(backend_response.data.glossary) or "Millions"
+                    custom_exp = group_calculations_results["mathematical_analysis"]["calculations"]["custom_expression"]
+                    updated_items = []
+                    for item in custom_exp:
+                        updated_item = {}
+                        for k, v in item.items():
+                            if isinstance(v, (int, float)):
+                                updated_item[k] = format_large_number(v, scale)
+                            else:
+                                updated_item[k] = v
+                        updated_items.append(updated_item)
+
+                    # Convert list of dicts to string and store it
+                    scaled_custom_expression = json.dumps(updated_items)
+                    try:
+                        all_non_empty_group_calculation_results.append(
+                            f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{scaled_custom_expression}"
+                        )
+                    except Exception:
+                        all_non_empty_group_calculation_results.append(f"Original_data:\n {group_calculations_results['original_data']}")
+
+            if isinstance(all_non_empty_group_calculation_results, list):
+                all_non_empty_group_calculation_results = "\n\n".join(
+                    all_non_empty_group_calculation_results
+                )
+
+
+
+            # Sort the narrative summary group prompt by group index
+            narrative_summary_group_prompt = sort_narrative_summary_by_group_index(narrative_summary_group_prompt)
+
+            narrative_summary_group_prompt = "\n\n---\n\n".join(
+                narrative_summary_group_prompt
+            )
+
+            summary_response, summary_time = await self.summary_service.generate(
+                backend_response,
+                groups_info,
+                narrative_summary,
+                sql_outputs,
+                all_non_empty_group_calculation_results,
+                narrative_summary_group_prompt,
+                follow_up,
+            )
+            self.logger.debug("generated summary response")
+
+            # Add LLM time to summary time since it's part of the summary generation process
+            sql_time_total = locals().get("sql_time_total", 0)
+            llm_time_total = locals().get("llm_time_total", 0)
+            backend_time = locals().get("backend_time", 0)
+
+            total_summary_time = summary_time + llm_time_total
+            self.logger.debug(f"SQL execution time: {sql_time_total:.4f}s")
+            self.logger.debug(f"LLM calculation time: {llm_time_total:.4f}s")
+            self.logger.debug(f"Summary generation time: {summary_time:.4f}s")
+            self.logger.debug(f"Total summary time (with LLM): {total_summary_time:.4f}s")
+
+            exec_time = backend_response.data.exec_time
+            exec_time.update(
+                {
+                    "total_backend_time": backend_time,
+                    "sql_exec_time": sql_time_total,
+                    "summary_api_time": total_summary_time,  # Include LLM time from calculations
+                    "summary_sort_api_time": 0,
+                    "token_exchange_time": time_elapsed_token_exchange,
+                }
+            )
+
+            # persist assistant message
+            persist_response = await self.chat_history.persist(
+                role="assistant",
+                message_id=backend_response.data.message_id,
+                content={
+                    "backend_response": backend_response.data,
+                    "summary_response": summary_response,
+                    "groups_info": self.chat_history.serialize_group_info(groups_info),
+                    "narrative_summary": narrative_summary,
+                    "sql_outputs": self.chat_history.serialize_group_info(sql_outputs),
+                    "group_calculations_results": group_calculations_results,
+                },
+                schema_name=self.payload.schema_name,
+            )
+
+            self.logger.debug(f"persist_response: {persist_response}")
+
+            return QueryExecutionPipelineResponse(
+                backend_response=backend_response,
+                sql_outputs=sql_outputs,
+                summary_response=summary_response,
+                time_taken=exec_time,
+            )
+
+        except Exception:
+            raise

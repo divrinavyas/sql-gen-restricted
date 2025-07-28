@@ -1,0 +1,226 @@
+# Pydantic Schemas Documentation
+
+## Overview
+This document provides detailed documentation for all Pydantic schemas used in the Cockpit GenAI Restricted Query Service. These schemas are used for request/response validation, internal data handling, and API serialization.
+
+---
+
+## Query Schemas (`app/models/query.py`)
+
+### QueryPayload
+**Input payload for `/api/v2/execute_query` endpoint**
+- **Fields:**
+  - `query` (str): User's business question
+  - `chat_title` (str): Title for the chat session
+  - `conversation_id` (str): Conversation identifier
+  - `message_id` (str): Message identifier
+  - `show_summary` (bool, default: True): Whether to return a narrative summary
+  - `is_test_suite` (bool, default: False): For test automation
+  - `schema_name` (str, optional, default: "sem_glbl_fincl_cpgpt_dev"): Target schema
+
+### ErrorResponse
+- `error` (str): Error type (default: "Invalid request")
+- `message` (str): Error message (default: "Error message")
+
+### NotFoundResponse
+- `error` (str): Error type (default: "Not Found")
+- `message` (str): Error message (default: "Resource not found")
+
+### BackendData
+**Core data structure for backend processing results**
+- `message_id` (str): Message identifier
+- `question` (str): Original user question
+- `framed_question` (str): Processed/refined question
+- `intent` (str): Detected intent category
+- `scenario` (str, optional): Query scenario
+- `sort_on` (list, optional, default: []): Sorting criteria
+- `terms` (list, optional, default: []): Extracted terms
+- `glossary` (list, default: []): Glossary definitions
+- `answer` (str): Generated answer
+- `dashboards` (list, default: []): Related dashboards
+- `response_type` (str, optional): Type of response
+- `total_dashboards` (int, default: 0): Count of dashboards
+- `terms_and_types` (dict, optional, default: {}): Term type mappings
+- `terms_missing_in_glossary` (list, optional, default: []): Missing glossary terms
+- `narrative_summary` (bool, optional, default: False): Summary flag
+- `sql_query` (dict, optional, default: {}): SQL query details
+- `exec_time` (dict, optional, default: {}): Execution timing
+- `error` (str, optional): Error message if any
+- **Class Methods:**
+  - `fallback_token_error()`: Creates fallback response for token errors
+
+### BackendResponse
+**Wrapper for backend processing results**
+- `status` (str): Response status
+- `data` (BackendData): Backend data object
+- **Class Methods:**
+  - `fallback_token_error()`: Creates fallback response for token errors
+
+### SQLExecData
+**SQL execution data structure**
+- `data` (List[List[int]]): SQL execution results
+
+### SummaryResponse
+**LLM-generated summary response structure**
+- `answer` (str, optional): Summary answer
+- `calculations` (str, optional): Calculation details
+- `assumptions` (str, optional): Assumptions made
+- `glossary` (str, optional): Glossary information
+- `additional_information` (str, optional): Additional context
+- `chart_type` (str, optional): Recommended chart type
+- `chart_data` (str, optional): Chart data
+- `framed_query` (str, optional): Processed query
+
+### SQLQueryResult
+**Individual SQL query execution result**
+- `user_query` (str): Original user query
+- `sql_query` (str): Generated SQL query
+- `response` (dict | list | None, optional): Query execution results
+- `assumptions` (dict, optional, default: {}): Query assumptions
+- `status` (str, optional): Execution status
+- `error` (str, optional): Error message if execution failed
+
+### SQLOutput
+**Container for SQL outputs by sub-master**
+- `sub_master` (str): Sub-master identifier
+- `queries` (list[SQLQueryResult], default: []): List of query results
+
+### ChartMetadata
+**Chart visualization metadata**
+- `type` (str): Chart type (e.g., 'bar', 'line', 'pie')
+- `data` (dict): Chart.js/Recharts compatible data structure
+- `options` (dict, optional): Chart configuration options
+- `title` (str, optional): Chart title
+- `description` (str, optional): Chart description
+
+### QueryExecutionPipelineResponse
+**Internal pipeline response structure**
+- `backend_response` (BackendResponse): Backend processing results
+- `sql_outputs` (list[Any], default: []): SQL execution outputs
+- `summary_response` (SummaryResponse, default: {}): Summary data
+- `time_taken` (dict[str, Any]): Execution timing metrics
+
+### FinalResponse
+**Final API response structure for `/api/v2/execute_query`**
+- `backend_response` (BackendResponse): Backend processing results
+- `sql_outputs` (list, optional, default: []): SQL query results
+- `summary_response` (SummaryResponse): LLM-generated summary
+- `time_taken` (dict, optional, default: {}): Execution timing metrics
+
+---
+
+## Token Schemas (`app/models/tokens.py`)
+
+### TokenExchangeRequest
+**Request model for token exchange endpoint**
+- `okta_token` (str): Okta authentication token
+
+### TokenExchangeResponse
+**Response model for token exchange endpoint**
+- `microsoft_token` (str): Microsoft authentication token
+
+---
+
+## Chat History Schemas (`app/models/chat_history.py`)
+
+### DashboardContent
+**Dashboard metadata structure**
+- `dashboardName` (str): Name of the dashboard
+- `dashboardDescription` (str): Dashboard description
+- `dashboardId` (str): Unique dashboard identifier
+- `workbookName` (str, default: ""): Associated workbook name
+- `cockpitVersion` (str, default: ""): Cockpit version
+- `dashboardURL` (str): Dashboard access URL
+- `numViews` (int, optional): Number of views/visits
+- `confidence_score` (float, optional): Relevance confidence score
+- `snapshotBlobURL` (str, default: ""): Snapshot image URL
+
+### MongoDBMessage
+**Individual message structure for MongoDB storage**
+- `message_id` (str): Unique message identifier
+- `role` (str): Message role (user/assistant)
+- `content` (dict): Message content data
+- `schema_name` (str, optional): Associated schema
+- `sentAt` (datetime): Message timestamp
+
+### MongoDBChatHistory
+**Complete chat history structure for MongoDB**
+- `conversationId` (str): Unique conversation identifier
+- `userId` (str): User identifier
+- `chatTitle` (str, optional): Chat session title
+- `messages` (list[MongoDBMessage]): List of messages
+- `dateCreated` (datetime): Conversation creation date
+
+### RedisMessage
+**Simplified message structure for Redis caching**
+- `role` (str): Message role (user/assistant)
+- `content` (str): Message content as string
+
+### PersistResponse
+**Response indicating persistence status**
+- `persisted_on_mongo` (bool): MongoDB persistence status
+- `persisted_on_redis` (bool): Redis persistence status
+- `conversation_start_time` (datetime, optional): Conversation start timestamp
+
+### ConversationsRequest
+**Request for conversation operations**
+- `conversationId` (str): Target conversation identifier
+
+### Conversations
+**Individual conversation metadata**
+- `conversationId` (str): Unique conversation identifier
+- `userId` (str): User identifier
+- `chatTitle` (str): Chat session title
+- `dateCreated` (datetime): Conversation creation date
+
+### ConversationsResponse
+**Response containing multiple conversations**
+- `conversations` (list[Conversations]): List of user conversations
+
+### ConversationMessagesResponse
+**Response containing conversation messages**
+- `userId` (str): User identifier
+- `conversationId` (str): Conversation identifier
+- `messages` (list[MongoDBMessage]): List of conversation messages
+
+### NotFoundResponse
+**Standard not found error response (also in query.py)**
+- `error` (str, default: "Not Found"): Error type
+- `message` (str, default: "Resource not found"): Error description
+
+### ErrorResponse
+**Standard error response (also in query.py)**
+- `error` (str, default: "Invalid request"): Error type
+- `message` (str, default: "Error message"): Error description
+
+---
+
+## Schema Relationships & Usage
+
+### API Endpoint Mappings
+- **POST `/api/v2/execute_query`**: Uses `QueryPayload` → Returns `FinalResponse`
+- **GET `/api/v2/conversations`**: Returns `ConversationsResponse`
+- **GET `/api/v2/conversations/{id}/messages`**: Returns `ConversationMessagesResponse`
+- **All endpoints**: May return `ErrorResponse` or `NotFoundResponse` on errors
+
+### Data Flow
+1. **Query Processing**: `QueryPayload` → `BackendResponse` → `FinalResponse`
+2. **Chat Persistence**: `MongoDBMessage` ↔ `RedisMessage` via `PersistResponse`
+3. **SQL Execution**: `SQLQueryResult` grouped in `SQLOutput` within `FinalResponse`
+4. **Summarization**: `SummaryResponse` generated from backend data
+
+### Validation & Features
+- All schemas use Pydantic for request/response validation
+- Default values are specified for optional fields
+- Custom validators implemented for business logic constraints  
+- Class methods provide fallback error handling (e.g., `BackendData.fallback_token_error()`)
+- Datetime fields use Python's `datetime` type for proper serialization
+- Schema versioning supported through optional fields and backwards compatibility
+
+### Cross-References
+- See `api_reference.md` for complete endpoint documentation
+- See `database.md` for MongoDB and Redis storage details
+- See `architecture.md` for data flow and system design
+
+---
+_Last updated: July 17, 2025_

@@ -14,6 +14,7 @@ from tenacity import (
 from app.services import get_ssl_context
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import transaction_context, user_context
+from app.utils.prompt_capture import save_captured_prompt_with_usage
 
 ENV_MODE = os.getenv("ENV_MODE")
 
@@ -32,7 +33,7 @@ class PepGenAPIVersion(Enum):
 
 class Models(Enum):
     LLAMA_INSTRUCT_3_1 = "llama-3.1-70b-instruct"
-    LLAMA_INSTRUCT_3_3 = "llama-3.3-70b-instruct"
+    LLAMA_INSTRUCT_3_3 = "llama-3.3-70b-optimized"
 
 def get_headers(bearer_token: str) -> Dict[str, str]:
     """
@@ -40,7 +41,6 @@ def get_headers(bearer_token: str) -> Dict[str, str]:
 
     Args:
         bearer_token (str): Used for authorization on apigee gateway.
-    Returns:
         Dict[str, str]: Headers dictionary.
     """
     settings = get_settings()
@@ -81,7 +81,7 @@ class PepXLlama:
     def __init__(
         self,
         bearer_token: str = "",
-        model: str = "llama-3.3-70b-instruct",
+        model: str = "llama-3.3-70b-optimized",
         max_token: int = 500,
         temperature: float = 0,
         top_n: int = 1,
@@ -212,15 +212,26 @@ class PepXLlama:
         try:
             self.logger.info(f"Invoking Llama model: {self.model}")
             start_time = time.time()
+
             async with aiohttp.ClientSession() as session:
                 async with session.post(
                     endpoint, headers=headers, json=body, ssl=ssl_context
                 ) as response:
                     time_taken = time.time() - start_time
                     if response.status == 200:
-                        formatted_res = await self.log_and_format_response(
-                            response, prompt, time_taken
-                        )
+                        # Capture the sanitized prompt with usage statistics
+                        try:
+                            formatted_res = await self.log_and_format_response(
+                                response, prompt, time_taken
+                            )
+                            save_captured_prompt_with_usage(
+                                sanitized_prompt, await response.json()
+                            )
+                        except Exception as e:
+                            self.logger.warning(
+                                f"Failed to capture prompt with usage stats: {e}"
+                            )
+
                         return formatted_res
                     else:
                         # Properly await the json response

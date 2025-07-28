@@ -1,42 +1,25 @@
 import asyncio
-import traceback
 import time
+import traceback
 
-from fastapi import APIRouter, Depends
-from fastapi import HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.controller.query_controller import QueryExecutionPipeline
 from app.models.query import (
-    QueryPayload,
+    ErrorResponse,
     FinalResponse,
     NotFoundResponse,
-    ErrorResponse,
+    QueryPayload,
 )
 from app.routers import get_bearer_token, get_user_email
-from app.services.query_service import (
-    execute_query_logic,
-    get_warehouse_state,
-    start_warehouse,
-)
-from app.utils.logger import get_logger, transaction_context, user_context
 from app.utils.convert_df_to_records import convert_df_to_records
 from app.utils.keyvault_secrets import get_settings
+from app.utils.logger import get_logger, transaction_context, user_context
+from app.utils.warehouse import send_simple_query
 
 settings = get_settings()
 router = APIRouter()
-
-
-# Token exchange models
-class TokenExchangeRequest(BaseModel):
-    """Request model for token exchange endpoint."""
-
-    okta_token: str
-
-
-class TokenExchangeResponse(BaseModel):
-    """Response model for token exchange endpoint."""
-
-    microsoft_token: str
 
 
 @router.post(
@@ -58,27 +41,27 @@ async def execute_query(
     message = "The server has encountered an issue. Please try again after some time or rephrase the query."
     try:
         # Run both tasks in parallel
-        warehouse_task = asyncio.create_task(get_warehouse_state())
-        query_task = asyncio.create_task(
-            execute_query_logic(payload, bearer_token, userid, logger)
+        warehouse_task = asyncio.create_task(
+            send_simple_query(
+                conversation_id=payload.conversation_id,
+                user_id=userid,
+                logger=logger,
+            )
         )
+        pipeline = QueryExecutionPipeline(
+            user_email=userid, auth_token=bearer_token, payload=payload, logger=logger
+        )
+        query_task = asyncio.create_task(pipeline.execute())
 
         # Wait for warehouse state to complete first
-        state = await warehouse_task
+        await warehouse_task
 
-        # If warehouse is not running, cancel query execution and return error
-        if state is None or state != "RUNNING":
-            query_task.cancel()  # Cancel query execution
-            res = await start_warehouse()
-            logger.info(f"{res['message']}")
-            message = "For energy efficiency, our system automatically powers down when inactive. It's now restarting and will be ready in about 3 minutes."
-            raise ValueError("Databricks warehouse is not in RUNNING state currently.")
         # If warehouse is running, wait for the query execution to complete
         response = await query_task
 
         # Convert DataFrames in sql_outputs to records JSON if present
-        if isinstance(response, dict) and "sql_outputs" in response:
-            for sql_output in response["sql_outputs"]:
+        if response.sql_outputs:
+            for sql_output in response.sql_outputs:
                 if "queries" in sql_output:
                     for query in sql_output["queries"]:
                         if "response" in query:
@@ -104,7 +87,7 @@ async def execute_query(
                 response = FinalResponse(**response)
         else:
             # If response is a Pydantic model, create a new one with updated values
-            response_dict = response.dict() if hasattr(response, "dict") else {}
+            response_dict = response.model_dump() if hasattr(response, "dict") else {}
             if "time_taken" not in response_dict:
                 response_dict["time_taken"] = {}
             response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)

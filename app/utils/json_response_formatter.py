@@ -21,7 +21,15 @@ def format_json_response(json_content, logger=None):
     
     # Process each field in the JSON response
     for key, value in json_content.items():
-        if isinstance(value, str):
+        if isinstance(value, dict):
+            # Convert chart_data dict to JSON string
+            try:
+                formatted_json[key] = json.dumps(value)
+                logger.debug(f"Converted chart_data dict to JSON string")
+            except (TypeError, ValueError) as e:
+                logger.warning(f"Failed to convert chart_data to JSON string: {e}")
+                formatted_json[key] = None
+        elif isinstance(value, str):
             # Format tabular data properly if it exists in the string
             if '|' in value and '-|-' in value:
                 # Identify table content and ensure proper line breaks
@@ -191,4 +199,13 @@ def sanitize_and_parse_json_response(llm_response, logger=None):
     
     except json.JSONDecodeError as e:
         logger.error(f"JSON parsing failed: {e}")
-        return {"answer": llm_response}, False
+        return {
+            "answer": llm_response,
+            "calculations": None,
+            "assumptions": None,
+            "glossary": None,
+            "additional_information": None,
+            "chart_type": None,
+            "chart_data": None,
+            "framed_query": None
+        }, False

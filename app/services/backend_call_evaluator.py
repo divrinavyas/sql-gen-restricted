@@ -8,20 +8,24 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from app.models.query import BackendResponse, QueryPayload
+from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
 
 
 class BackendCallEvaluator:
+    def __init__(self, payload: QueryPayload, chat_history: ChatHistoryManager, auth_token, logger):
+        self.payload = payload
+        self.chat_history = chat_history
+        self.auth_token = auth_token
+        self.logger = logger
+
     async def evaluate(
         self,
-        payload: Any,
-        logger: Any,
-        auth_token: str,
-        chat_history_instance: Any,
     ) -> Tuple[bool, Optional[str], Dict[str, Any]]:
         # Initialize defaults
         is_backend_call_needed = True
-        rephrased_query = payload.query
+        rephrased_query = self.payload.query
         context_bundle = {}
 
         previous_user_query = None
@@ -32,7 +36,7 @@ class BackendCallEvaluator:
         prompt_lines = []
 
         # Fetch recent messages
-        recent_messages = await chat_history_instance.get_conversation_messages(
+        recent_messages = await self.chat_history.get_conversation_messages(
             n_messages=30
         )
 
@@ -109,13 +113,13 @@ class BackendCallEvaluator:
                                 sql_response = query.get("response", [])
                                 if isinstance(sql_response, pd.DataFrame):
                                     if sql_response.empty:
-                                        logger.warning(
+                                        self.logger.warning(
                                             f"Group {group_label} had no SQL response rows; skipping calculation."
                                         )
                                         continue
                                 else:
                                     if not sql_response:
-                                        logger.warning(
+                                        self.logger.warning(
                                             f"Group {group_label} had no SQL response rows; skipping calculation."
                                         )
                                         continue
@@ -131,7 +135,7 @@ class BackendCallEvaluator:
                             )
 
                         except Exception as e:
-                            logger.warning(
+                            self.logger.warning(
                                 f"Failed to process group {group_label}: {e}"
                             )
                             continue
@@ -165,25 +169,25 @@ class BackendCallEvaluator:
         if dataframes_present and previous_response_type != "ambiguity_clarification":
             # Prepare LLM prompt
             llm_prompt = self.should_call_backend_prompt(
-                query=payload.query,
+                query=self.payload.query,
                 context_bundle=context_bundle,
             )
-            logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
+            self.logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
 
             # LLM invocation
             start_llm_timer = time.time()
             restricted_llm = PepXLlama(
-                bearer_token=auth_token,
+                bearer_token=self.auth_token,
                 max_token=500,
                 temperature=0,
                 top_n=1,
-                logger=logger,
+                logger=self.logger,
             )
             llm_decision_raw = await restricted_llm.invoke(llm_prompt)
             llm_response_time = time.time() - start_llm_timer
 
-            logger.debug(f"LLM Response Time: {llm_response_time}")
-            logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
+            self.logger.debug(f"LLM Response Time: {llm_response_time}")
+            self.logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
 
             # Parse JSON safely
             llm_response_str = llm_decision_raw.get("response", "")
@@ -194,15 +198,19 @@ class BackendCallEvaluator:
                         "backend_call_needed", True
                     )
                     rephrased_query = (
-                        llm_decision.get("rephrased_query") or payload.query
+                        llm_decision.get("rephrased_query") or self.payload.query
                     )
                 except json.JSONDecodeError as e:
-                    logger.error(f"Failed to parse LLM response as JSON: {e}")
+                    self.logger.error(f"Failed to parse LLM response as JSON: {e}")
                     raise ValueError("LLM did not return valid JSON.")
             else:
                 raise ValueError("LLM response missing or not a string.")
 
-        return is_backend_call_needed, rephrased_query, context_bundle
+        if is_backend_call_needed:
+            follow_up = False
+        else:
+            follow_up = True
+        return follow_up, rephrased_query, context_bundle
 
     def should_call_backend_prompt(
         self,
@@ -266,7 +274,7 @@ async def process_previous_messages(
     rephrased_query: str,
     context_bundle,
     logger,
-) -> Tuple[Dict[str, Any], List[Dict[str, Any]], str, Any, List[Dict[str, Any]]]:
+) -> Tuple[BackendResponse, List[Dict[str, Any]], str, Any, List[Dict[str, Any]]]:
     
     calc_result = context_bundle.get("previous_group_calculations_results", {})
     
@@ -283,7 +291,7 @@ async def process_previous_messages(
 
     # Return the collected results as the last element
     return (
-        {"data": context_bundle.get("previous_backend_response"), "status": "success"},
+        BackendResponse(status="success", data=context_bundle.get("previous_backend_response")),
         context_bundle.get("previous_groups_info"),
         context_bundle.get("previous_narrative_summary"),
         context_bundle.get("previous_sql_outputs"),
@@ -371,7 +379,7 @@ async def process_calculations_for_follow_up(auth_token, data, dataframes, logge
     start_time = time.time()
     llama = PepXLlama(
         bearer_token=auth_token,
-        model="llama-3.3-70b-instruct",
+        model="llama-3.3-70b-optimized",
         max_token=1000,
         temperature=0,
         top_n=1,
