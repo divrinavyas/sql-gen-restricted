@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 import traceback
-import uuid
 from typing import Dict, List
 from urllib.parse import quote
 
@@ -37,7 +36,6 @@ DROP_HAS_DOMAIN_VALUE_EDGE_URL = (
 
 
 class SDVSV2:
-
     async def fetch_sql_data_domain(
         self, sql_query: str, auth_token: str, logger, user_email
     ) -> List[Dict]:
@@ -300,7 +298,7 @@ class SDVSV2:
             logger.error(f"Error updating terms: {e}")
             raise e
 
-    async def delete_terms(self, glossary_id: str, logger, user_email) -> Dict:
+    async def delete_terms(self, glossary_id: str, logger, user_email, schema) -> Dict:
         """Delete terms from the glossary."""
         try:
             logger.debug(
@@ -317,7 +315,7 @@ class SDVSV2:
             encoded_glossary_id = quote(glossary_id, safe="")
             response = await timed_request(
                 "DELETE",
-                f"{DELETE_TERMS_API_URL}?name={encoded_glossary_id}",
+                f"{DELETE_TERMS_API_URL}?name={encoded_glossary_id}&schema_name={schema}",
                 headers={"x-user-email": user_email},
                 logger=logger,
             )
@@ -484,7 +482,6 @@ class SDVSV2:
             raise e
 
     async def get_schema(self, logger) -> Dict:
-
         try:
             logger.debug(
                 {
@@ -498,7 +495,7 @@ class SDVSV2:
             )
 
             response = await timed_request(
-                "GET", KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/schema", logger=logger
+                "GET", KNOWLEDGE_GRAPH_HOST + "/api/v1/db/schema", logger=logger
             )
             logger.debug(
                 {
@@ -741,9 +738,11 @@ class SDVSV2:
                     if ref_dict.get(row[2]) in ["C", "CD", "CDD"]
                 ]
 
-                existing_terms_dict, existing_terms_original_case = (
-                    await self.fetch_existing_terms(domain_values_list, logger, email)
-                )
+                # passing domain values from databricks and checking if they are present in KG
+                (
+                    existing_terms_dict,
+                    existing_terms_original_case,
+                ) = await self.fetch_existing_terms(domain_values_list, logger, email)
 
                 ref_type_dict = {item[1]: item[2] for item in ref_table}
 
@@ -761,7 +760,6 @@ class SDVSV2:
                             if ref_type_dict.get(row[2]) not in existing_terms_dict.get(
                                 str(row[4]).lower()
                             ).get("business_type"):
-
                                 curr_term = existing_terms_dict.get(str(row[4]).lower())
                                 curr_term["businessType"] = curr_term.get(
                                     "business_type", []
@@ -802,7 +800,6 @@ class SDVSV2:
                                 update_payload_dict[curr_id] = curr_term_obj
 
                             if str(row[4]) not in existing_terms_original_case:
-
                                 curr_term = existing_terms_dict.get(str(row[4]).lower())
                                 curr_id = curr_term.get("term")
 
@@ -816,7 +813,6 @@ class SDVSV2:
                                     name_update_payload.append(obj)
 
                         else:
-
                             businessType = []
 
                             if add_payload_dict.get(str(row[4])):
@@ -910,7 +906,6 @@ class SDVSV2:
                             for term in sql_dict_type_value.get(type, [])
                         ]
                         for curr_term in terms_in_glossary:
-
                             if curr_term.get("term").lower() not in terms_in_sql:
                                 # print('curr_term',curr_term)
                                 curr_id = curr_term.get("term")
@@ -964,27 +959,6 @@ class SDVSV2:
                     update_payload_for_delete, logger, "D"
                 )
 
-                # drop the edge if we have CDD
-                delete_has_domain_value_edge_cols = []
-                for key, value in ref_dict.items():
-                    if value == "CDD":
-                        delete_has_domain_value_edge_cols.append(key)
-
-                if delete_has_domain_value_edge_cols:
-                    delete_edge_res = await self.delete_has_domain_value_edge(
-                        delete_has_domain_value_edge_cols, email, logger
-                    )
-                    logger.info(
-                        {
-                            "before_data": {
-                                "service_name": constants.SDVS_GET,
-                                "action_type": f"deleted has_domain_value edges for {schema}",
-                                "received_input": delete_edge_res,
-                            },
-                            "after_data": {},
-                        }
-                    )
-
                 # Perform update operations for deletions
                 update_batches_for_delete = [
                     unique_update_payload_for_delete[i : i + batch_size]
@@ -995,7 +969,7 @@ class SDVSV2:
 
                 # Perform delete operations
                 for glossary_id in delete_payload:
-                    await self.delete_terms(glossary_id, logger, email)
+                    await self.delete_terms(glossary_id, logger, email, schema)
 
                 logger.info(
                     {
@@ -1025,6 +999,7 @@ class SDVSV2:
                         "after_data": {},
                     }
                 )
+
                 res = await self.update_domain_values_schema(
                     tables, action_ref, list(types), schema, logger, email
                 )
@@ -1062,8 +1037,12 @@ class SDVSV2:
             logger.error(f"Error in SDVS logic: {e}")
             raise
 
-    async def validate_sdvs_job(self, bearer_token, email: str, logger) -> dict:
-        """Validates that domain values and schema metadata from Databricks are synced correctly to the Knowledge Graph."""
+    async def validate_sdvs_job(
+        self, schemas, bearer_token, email: str, logger
+    ) -> dict:
+        """Validates if domain values from Databricks are synced with KG."""
+
+        output = []
 
         def none_to_empty_str(d):
             return {k: ("" if v is None else v) for k, v in d.items()}
@@ -1075,58 +1054,83 @@ class SDVSV2:
                 microsoft_token = await exchange_token(
                     bearer_token, email, "sdvs_validation_job", logger
                 )
-                print(settings.databricks_access_token)
 
-            # Track mismatch flags
-            domain_mismatch_found = False
-            schema_mismatch_found = False
+            kg_schemas = await self.get_schema(logger)
 
-            # Initialize results
-            domain_validation = []
-            schema_validation = []
+            for schema_obj in schemas:
+                catalog = schema_obj["catalog_name"]
+                schema = schema_obj["schema_name"]
+                config = schema_obj["config_name"]
 
-            schemas = await self.get_schema(logger)
+                if schema not in kg_schemas["schemas"]:
+                    raise ValueError(f"Schema {schema} not found in Knowledge Graph.")
 
-            # -------------------- DOMAIN VALIDATION --------------------
-            for schema in schemas.get("schemas", []):
+                # Track mismatch flags
+                domain_mismatch_found = False
+                schema_mismatch_found = False
+
+                # Initialize results
+                domain_validation = []
+                schema_validation = []
+
+                # -------------------- DOMAIN VALIDATION --------------------
                 domain_sql_query = (
                     f"SELECT TABLE_NM, COLUMN_NM, COLUMN_VALUE\n"
-                    f"FROM {CATALOG_NAME}.{schema}.attributedomains\n"
-                    f"WHERE TABLE_NM IN (\n"
-                    f"    SELECT DISTINCT TABLE_NM\n"
-                    f"    FROM {CATALOG_NAME}.{CFG_SCHEMA}.attributedomaintypes\n"
-                    f")\n"
-                    f"AND COLUMN_NM IN (\n"
-                    f"    SELECT DISTINCT COLUMN_NM\n"
-                    f"    FROM {CATALOG_NAME}.{CFG_SCHEMA}.attributedomaintypes\n"
-                    f");"
+                    f"FROM {catalog}.{schema}.attributedomains;"
                 )
 
                 domain_db_data = await self.fetch_sql_data_domain(
                     domain_sql_query, microsoft_token, logger, email
                 )
 
+                # Get attributedomaintypes data to filter valid table-column combinations
+                domain_types_sql_query = (
+                    f"SELECT TABLE_NM, COLUMN_NM\n"
+                    f"FROM {catalog}.{config}.attributedomaintypes;"
+                )
+
+                domain_types_data = await self.fetch_sql_data_domain(
+                    domain_types_sql_query, microsoft_token, logger, email
+                )
+
+                # Create a set of valid table-column combinations
+                valid_table_columns = set((row[0], row[1]) for row in domain_types_data)
+
+                # Convert domain data and apply filtering
+                # Only include table-column combinations in attributedomaintypes
+                # Exclude hfm_pl_glbl_fct.UNIT values to match original behavior
+                # Also exclude null, empty strings, and whitespace-only terms
                 domain_db_data = [
                     {
                         "table": row[0],
                         "column": row[1],
-                        "term": "" if row[2] is None else row[2],
+                        "term": row[2],
                     }
                     for row in domain_db_data
-                    if not (row[0] == "hfm_pl_glbl_fct" and row[1] == "UNIT")
+                    if (row[0], row[1]) in valid_table_columns
+                    and not (row[0] == "hfm_pl_glbl_fct" and row[1] == "UNIT")
+                    and row[2] is not None
+                    and str(row[2]).strip() != ""
+                    and str(row[2]).lower() not in ["null", "none", ""]
                 ]
 
                 domain_kg_data = await self.fetch_from_kg(
-                    validation_type="domain", logger=logger, user_email=email
+                    schema=schema,
+                    validation_type="domain",
+                    logger=logger,
+                    user_email=email,
                 )
 
                 domain_kg_data = [
                     {
                         "table": row["table"],
                         "column": row["column"],
-                        "term": "" if row["term"] is None else row["term"],
+                        "term": row["term"],
                     }
                     for row in domain_kg_data
+                    if row["term"] is not None
+                    and str(row["term"]).strip() != ""
+                    and str(row["term"]).lower() not in ["null", "none", ""]
                 ]
 
                 domain_db_set = set(
@@ -1155,97 +1159,125 @@ class SDVSV2:
                         }
                     )
 
-            # -------------------- SCHEMA VALIDATION --------------------
-            schema_sql_query = (
-                f"SELECT * FROM {CATALOG_NAME}.{CFG_SCHEMA}.schemametadata;"
-            )
+                # -------------------- SCHEMA VALIDATION --------------------
+                schema_sql_query = f"SELECT * FROM {catalog}.{config}.schemametadata;"
 
-            schema_db_data = await self.fetch_sql_data_domain(
-                schema_sql_query, microsoft_token, logger, email
-            )
-
-            schema_headers = [
-                "table_name",
-                "column_name",
-                "column_type",
-                "key_type",
-                "ref_table",
-                "ref_column",
-                "table_desc",
-                "column_desc",
-            ]
-
-            schema_db_data = [dict(zip(schema_headers, row)) for row in schema_db_data]
-
-            schema_kg_data = await self.fetch_from_kg(
-                validation_type="schema", logger=logger, user_email=email
-            )
-
-            schema_compare_keys = ["table_name", "column_name", "ref_table"]
-            schema_db_dict = {}
-            schema_kg_dict = {}
-
-            for entry in schema_db_data:
-                key = (entry.get("table_name", ""), entry.get("column_name", ""))
-                value = {k: entry.get(k, "") for k in schema_compare_keys}
-                schema_db_dict[key] = none_to_empty_str(value)
-
-            for entry in schema_kg_data:
-                key = (entry.get("table_name", ""), entry.get("column_name", ""))
-                value = {k: entry.get(k, "") for k in schema_compare_keys}
-                schema_kg_dict[key] = none_to_empty_str(value)
-
-            all_keys = set(schema_db_dict.keys()).union(schema_kg_dict.keys())
-            schema_differences = []
-
-            for key in all_keys:
-                db_entry = schema_db_dict.get(key)
-                kg_entry = schema_kg_dict.get(key)
-
-                if db_entry and not kg_entry:
-                    schema_differences.append(
-                        {"type": "missing_in_kg", "entry": db_entry}
-                    )
-                elif kg_entry and not db_entry:
-                    schema_differences.append(
-                        {"type": "missing_in_db", "entry": kg_entry}
-                    )
-                elif db_entry != kg_entry:
-                    schema_differences.append(
-                        {
-                            "type": "mismatch",
-                            "key": key,
-                            "db_entry": db_entry,
-                            "kg_entry": kg_entry,
-                        }
-                    )
-
-            if schema_differences:
-                schema_mismatch_found = True
-                schema_validation.append(
-                    {"schema": CFG_SCHEMA, "differences": schema_differences}
+                schema_db_data = await self.fetch_sql_data_domain(
+                    schema_sql_query, microsoft_token, logger, email
                 )
 
-            # -------------------- FINAL RETURN --------------------
-            return {
-                "messages": {
-                    "domain_validation": (
-                        "mismatch_found" if domain_mismatch_found else "success"
-                    ),
-                    "schema_validation": (
-                        "mismatch_found" if schema_mismatch_found else "success"
-                    ),
-                },
-                "domain_validation": domain_validation,
-                "schema_validation": schema_validation,
-            }
+                schema_headers = [
+                    "table_name",
+                    "column_name",
+                    "column_type",
+                    "key_type",
+                    "ref_table",
+                    "ref_column",
+                    "table_desc",
+                    "column_desc",
+                ]
+
+                schema_db_data = [
+                    dict(zip(schema_headers, row)) for row in schema_db_data
+                ]
+
+                schema_kg_data = await self.fetch_from_kg(
+                    schema=schema,
+                    validation_type="schema",
+                    logger=logger,
+                    user_email=email,
+                )
+
+                schema_compare_keys = ["table_name", "column_name", "ref_table"]
+                schema_db_dict = {}
+                schema_kg_dict = {}
+
+                for entry in schema_db_data:
+                    key = (entry.get("table_name", ""), entry.get("column_name", ""))
+                    value = {k: entry.get(k, "") for k in schema_compare_keys}
+                    schema_db_dict[key] = none_to_empty_str(value)
+
+                for entry in schema_kg_data:
+                    key = (entry.get("table_name", ""), entry.get("column_name", ""))
+                    value = {k: entry.get(k, "") for k in schema_compare_keys}
+                    schema_kg_dict[key] = none_to_empty_str(value)
+
+                all_keys = set(schema_db_dict.keys()).union(schema_kg_dict.keys())
+                schema_differences = []
+
+                for key in all_keys:
+                    db_entry = schema_db_dict.get(key)
+                    kg_entry = schema_kg_dict.get(key)
+
+                    if db_entry and not kg_entry:
+                        schema_differences.append(
+                            {"type": "missing_in_kg", "entry": db_entry}
+                        )
+                    elif kg_entry and not db_entry:
+                        schema_differences.append(
+                            {"type": "missing_in_db", "entry": kg_entry}
+                        )
+                    elif db_entry != kg_entry:
+                        schema_differences.append(
+                            {
+                                "type": "mismatch",
+                                "key": key,
+                                "db_entry": db_entry,
+                                "kg_entry": kg_entry,
+                            }
+                        )
+
+                if schema_differences:
+                    schema_mismatch_found = True
+                    schema_validation.append(
+                        {"schema": config, "differences": schema_differences}
+                    )
+
+                output.append(
+                    {
+                        schema: {
+                            "domain_validation": (
+                                "mismatch_found" if domain_mismatch_found else "success"
+                            ),
+                            "schema_validation": (
+                                "mismatch_found" if schema_mismatch_found else "success"
+                            ),
+                        },
+                        "domain_validation": domain_validation,
+                        "schema_validation": schema_validation,
+                        "validation_summary": {
+                            "total_domain_mismatches": len(domain_only_in_db)
+                            + len(domain_only_in_kg),
+                            "domain_only_in_databricks": len(domain_only_in_db),
+                            "domain_only_in_knowledge_graph": len(domain_only_in_kg),
+                            "total_schema_differences": len(schema_differences),
+                            "empty_foreign_keys_in_kg": len(
+                                [
+                                    d
+                                    for d in schema_differences
+                                    if d.get("type") == "mismatch"
+                                    and not d.get("kg_entry", {}).get("ref_table")
+                                ]
+                            ),
+                            "foreign_key_status": "missing_in_knowledge_graph"
+                            if any(
+                                d.get("type") == "mismatch"
+                                and not d.get("kg_entry", {}).get("ref_table")
+                                for d in schema_differences
+                            )
+                            else "synchronized",
+                        },
+                    }
+                )
+
+            return output
 
         except Exception as e:
             logger.error(f"Validation job failed: {e}")
             raise
 
     async def fetch_from_kg(
-        self, validation_type: str, logger, user_email: str
+        self, schema: str, validation_type: str, logger, user_email: str
     ) -> List[Dict]:
         max_retries = 3
         attempt = 0
@@ -1267,7 +1299,7 @@ class SDVSV2:
 
                 kg_response = await timed_request(
                     "GET",
-                    KNOWLEDGE_GRAPH_HOST + "/api/v2/sdvs/validation",
+                    KNOWLEDGE_GRAPH_HOST + f"/api/v2/sdvs/{schema}/validation",
                     params={"validation_type": validation_type},
                     payload={"user_id": user_email},
                     logger=logger,

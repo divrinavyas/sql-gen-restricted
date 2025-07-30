@@ -69,12 +69,14 @@ async def sdvs_service(
         )
 
 
-@router.get(
+@router.post(
     "/api/v2/sdvs/validate",
     responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}},
 )
 async def validate_sdvs(
-    bearer_token: str = Depends(get_bearer_token), userid: str = Depends(get_user_email)
+    bearer_token: str = Depends(get_bearer_token),
+    userid: str = Depends(get_user_email),
+    payload: SchemaConfigPayload = Body(...),
 ):
     logger = get_logger()
     try:
@@ -88,7 +90,11 @@ async def validate_sdvs(
                 "after_data": {},
             }
         )
-        response = await sdvs.validate_sdvs_job(bearer_token, userid, logger)
+        sdvs_v2 = SDVSV2()
+
+        response = await sdvs_v2.validate_sdvs_job(
+            payload.model_dump()["schemas"], bearer_token, userid, logger
+        )
         logger.info(
             {
                 "before_data": {
@@ -123,14 +129,15 @@ async def validate_sdvs(
             detail=f"Error in validation: {str(e)}\n{error_trace}",
         )
 
+
 @router.post(
     "/api/v2/sdvs-new",
     responses={400: {"model": ErrorResponse}, 404: {"model": NotFoundResponse}},
 )
 async def sdvs_service_v2(
-    bearer_token: str = Depends(get_bearer_token), 
+    bearer_token: str = Depends(get_bearer_token),
     userid: str = Depends(get_user_email),
-    payload: SchemaConfigPayload = Body(...)
+    payload: SchemaConfigPayload = Body(...),
 ):
     logger = get_logger()
     try:
