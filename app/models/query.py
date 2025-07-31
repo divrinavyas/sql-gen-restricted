@@ -33,7 +33,8 @@ class BackendData(BaseModel):
     sort_on: Optional[list] = []
     terms: Optional[list] = []
     glossary: list = []
-    dashboard_preamble: str
+    dashboard_preamble: str = None
+    answer: str = None
     dashboards: list = []
     response_type: Optional[str] = None
     total_dashboards: int = 0
@@ -127,7 +128,7 @@ class ChartMetadata(BaseModel):
 class QueryExecutionPipelineResponse(BaseModel):
     backend_response: BackendResponse
     sql_outputs: List[Any] = []  # TODO: make it more precise
-    summary_response: SummaryResponse = {}
+    summary_response: SummaryResponse = Field(default_factory=SummaryResponse)
     time_taken: Dict[str, Any]  # TODO: make it more precise
 
 
