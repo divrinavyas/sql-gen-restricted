@@ -33,7 +33,7 @@ class BackendData(BaseModel):
     sort_on: Optional[list] = []
     terms: Optional[list] = []
     glossary: list = []
-    answer: str
+    dashboard_preamble: str
     dashboards: list = []
     response_type: Optional[str] = None
     total_dashboards: int = 0
@@ -57,10 +57,7 @@ class BackendData(BaseModel):
             question=query,
             framed_question=query,
             intent="authentication_error",
-            answer=(
-                "I apologize, but I'm currently unable to access the database due to "
-                "authentication issues. Please try again later or contact support if the problem persists."
-            ),
+            dashboard_preamble=("I apologize, but I'm currently unable to access the database due to authentication issues. Please try again later or contact support if the problem persists."),
             glossary=[],
             dashboards=[],
             total_dashboards=0,
