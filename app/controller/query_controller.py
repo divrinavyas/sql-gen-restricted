@@ -187,6 +187,7 @@ class QueryExecutionPipeline:
                     start = time.time()
 
                     self.logger.info(f"Keyvault environment check: {os.getenv('KEYVAULT_ENV')}")
+                    self.logger.info(f"Check is_test_suite: {self.payload.is_test_suite}")
                     if (os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]) or self.payload.is_test_suite:
                         self.logger.info("Token exchange needed")
                         microsoft_token = await exchange_token(
@@ -197,10 +198,11 @@ class QueryExecutionPipeline:
                         )
                         self.logger.info("token exchange done")
                     else:
+                        self.logger.info("Skipping token exchange in test environment and using PAT")
                         microsoft_token = settings.databricks_access_token
 
                     time_elapsed_token_exchange = time.time() - start
-                    self.logger.info(f"{self.user_email} - token exchange completed")
+                    self.logger.info(f"{self.user_email} - token Finalised")
                     self.logger.info(f"Time lapsed {time_elapsed_token_exchange:.2f}s")
 
                     # Check if token exchange failed
