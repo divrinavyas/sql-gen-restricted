@@ -453,10 +453,7 @@ class UniversalDataAnalyzer:
                         # Convert to numeric and sort
                         results_df['result'] = pd.to_numeric(results_df['result'], errors='coerce')
                         results_df = results_df.sort_values(by='result', ascending=False)
-                    else:
-                        # Sort by categories (periods/months/quarters)
-                        self.logger.debug("Sorting by categories")
-                        results_df = results_df.sort_values(by='key')
+
 
                     # Convert back to list of dictionaries
                     results = results_df.to_dict('records')
