@@ -96,12 +96,12 @@ class PromptBuilder:
         if narrative_summary:
             kg_service = KnowledgeGraphService()
             all_terms = kg_service.get_all_terms(
-                list(terms_and_types.keys()) if terms_and_types else [], user_id=user_id
+                list(terms_and_types.keys()) if terms_and_types else []
             )
             prompt_template = None
             for term in all_terms:
                 if "ComplexMetric" in term["business_type"]:
-                    term = kg_service.get_term(term["_id"], user_id=user_id)
+                    term = kg_service.get_term(term["_id"])
                     prompt_template = term["summary"]
                     break
             # If a prompt_template was found from KG, format it using the variables from lines 740-746

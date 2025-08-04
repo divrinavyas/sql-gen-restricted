@@ -421,6 +421,7 @@ class SDVSV2:
                     "action_ref": json.loads(action_ref),
                     "types_ref": types,
                 },
+                headers={"x-user-email": "DVS"},
                 logger=logger,
             )
             logger.debug(
@@ -463,6 +464,7 @@ class SDVSV2:
                     "action_ref": json.loads(action_ref),
                     "types_ref": types,
                 },
+                headers={"x-user-email": "DVS"},
                 logger=logger,
             )
             logger.debug(
@@ -495,7 +497,9 @@ class SDVSV2:
             )
 
             response = await timed_request(
-                "GET", KNOWLEDGE_GRAPH_HOST + "/api/v1/db/schema", logger=logger
+                "GET", KNOWLEDGE_GRAPH_HOST + "/api/v1/db/schema",
+                headers={"x-user-email": "DVS"},
+                logger=logger
             )
             logger.debug(
                 {
@@ -1302,6 +1306,7 @@ class SDVSV2:
                     KNOWLEDGE_GRAPH_HOST + f"/api/v2/sdvs/{schema}/validation",
                     params={"validation_type": validation_type},
                     payload={"user_id": user_email},
+                    headers={"x-user-email": "DVS"},
                     logger=logger,
                 )
 
