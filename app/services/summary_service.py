@@ -70,6 +70,10 @@ class SummaryService:
         )
         self.logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
 
+        scaled_prompt, scaling_metadata = self.text_scaling_service.scale_answer_text(prompt, glossary)
+        print("SCALED METADATA:", scaling_metadata)
+        print("SCALED ANSWER:", scaled_prompt)
+
         llama = PepXLlama(
             bearer_token=self.auth_token,
             max_token=500,
@@ -78,7 +82,7 @@ class SummaryService:
             logger=self.logger,
         )
 
-        summary_response = await llama.invoke(prompt)
+        summary_response = await llama.invoke(scaled_prompt)
         summary_time = time.time() - start_time
 
         self.logger.debug(f"LLM Response: {summary_response.get('response', '')}")
@@ -104,11 +108,11 @@ class SummaryService:
                     }
 
                 # Apply intelligent text scaling to answer
-                scaled_answer, scaling_metadata = self.text_scaling_service.scale_answer_text(formatted_json["answer"], glossary)
-                formatted_json["answer"] = scaled_answer
-                formatted_json["scaling_metadata"] = scaling_metadata
+                # scaled_answer, scaling_metadata = self.text_scaling_service.scale_answer_text(formatted_json["answer"], glossary)
+                # formatted_json["answer"] = scaled_answer
+                # formatted_json["scaling_metadata"] = scaling_metadata
 
-                self.logger.debug(f"Applied text scaling with metadata: {scaling_metadata}")
+                # self.logger.debug(f"Applied text scaling with metadata: {scaling_metadata}")
 
             self.logger.debug(f"Formatted Response: {formatted_json}")
 
@@ -317,7 +321,7 @@ class SummaryService:
 
             output += section
 
-        res = f"""{output} 
+        res = f"""{output}
         - Review the query breakdown by group and sub-query to understand the full context.
         - Pay close attention to assumptions used in each sub-query (e.g., SCENARIO, REPORT_TYPE).
         - Use the provided calculations and suggested expressions to derive key insights.If a calculation section is provided with results, make sure to include **all** relevant fields and values in your response."""

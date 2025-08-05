@@ -45,10 +45,10 @@ class TestTextScalingService:
         assert "2.00M" in scaled_text
 
         # Check metadata
-        assert "2023" in metadata["preserved_time_values"]
-        assert "Q1" in metadata["preserved_time_values"]
-        assert "January" in metadata["preserved_time_values"]
-        assert "2024" in metadata["preserved_time_values"]
+        assert "2023" in metadata["preserved_time_uuid_values"]
+        assert "Q1" in metadata["preserved_time_uuid_values"]
+        assert "January" in metadata["preserved_time_uuid_values"]
+        assert "2024" in metadata["preserved_time_uuid_values"]
 
     def test_large_number_scaling(self):
         """Test scaling of large numbers without currency"""
@@ -180,7 +180,58 @@ class TestTextScalingService:
         # First 2023 should be preserved as year, second should be scaled
         assert "2023" in scaled_text  # Year preserved
         assert "2.023M" in scaled_text or "2.02M" in scaled_text  # Revenue scaled
-        assert "2023" in metadata["preserved_time_values"]
+        assert "2023" in metadata["preserved_time_uuid_values"]
+
+    def test_uuid_preservation(self):
+        """Test that UUID patterns are preserved and not scaled"""
+        text = """
+        Transaction ID: 550e8400-e29b-41d4-a716-446655440000 has amount 1500000.
+        User UUID: 6ba7b810-9dad-11d1-80b4-00c04fd430c8 spent 2000000.
+        Order: 123e4567-e89b-12d3-a456-426614174000 total: $3,500,000
+        """
+
+        scaled_text, metadata = self.service.scale_answer_text(text, self.sample_glossary)
+
+        # UUIDs should be preserved exactly
+        assert "550e8400-e29b-41d4-a716-446655440000" in scaled_text
+        assert "6ba7b810-9dad-11d1-80b4-00c04fd430c8" in scaled_text
+        assert "123e4567-e89b-12d3-a456-426614174000" in scaled_text
+
+        # Financial amounts should be scaled
+        assert "1.50M" in scaled_text
+        assert "2.00M" in scaled_text
+        assert "$3.50M" in scaled_text
+
+        # Verify UUIDs are in preserved values metadata
+        preserved_values = metadata.get("preserved_uuid_values", [])
+        assert "550e8400-e29b-41d4-a716-446655440000" in preserved_values
+        assert "6ba7b810-9dad-11d1-80b4-00c04fd430c8" in preserved_values
+        assert "123e4567-e89b-12d3-a456-426614174000" in preserved_values
+
+    def test_uuid_vs_large_numbers_distinction(self):
+        """Test that UUIDs are distinguished from large numbers that should be scaled"""
+        text = """
+        Valid UUID: 12345678-1234-5678-9012-123456789012
+        Large number: 12345678901234567890
+        Another UUID: f47ac10b-58cc-4372-a567-0e02b2c3d479
+        Financial value: 1234567890
+        """
+
+        scaled_text, metadata = self.service.scale_answer_text(text, self.sample_glossary)
+
+        # UUIDs should be preserved
+        assert "12345678-1234-5678-9012-123456789012" in scaled_text
+        assert "f47ac10b-58cc-4372-a567-0e02b2c3d479" in scaled_text
+
+        # Large numbers should be scaled
+        assert "1,234.57M" in scaled_text or "1234.57M" in scaled_text  # Financial value
+        # Very large number might be scaled differently based on implementation
+
+        # Check preserved UUIDs in metadata
+        preserved_uuids = metadata.get("preserved_uuid_values", [])
+        assert len(preserved_uuids) >= 2
+        assert "12345678-1234-5678-9012-123456789012" in preserved_uuids
+        assert "f47ac10b-58cc-4372-a567-0e02b2c3d479" in preserved_uuids
 
 
 @pytest.mark.asyncio
@@ -198,13 +249,13 @@ class TestTextScalingIntegration:
         # Check metadata structure
         assert "primary_scale" in metadata
         assert "scaled_values_count" in metadata
-        assert "preserved_time_values" in metadata
+        assert "preserved_time_uuid_values" in metadata
         assert "scaled_financial_values" in metadata
         assert "auto_detected_scales" in metadata
 
         # Check metadata content
         assert isinstance(metadata["scaled_financial_values"], list)
-        assert isinstance(metadata["preserved_time_values"], list)
+        assert isinstance(metadata["preserved_time_uuid_values"], list)
         assert isinstance(metadata["auto_detected_scales"], list)
         assert isinstance(metadata["scaled_values_count"], int)
         assert metadata["scaled_values_count"] > 0

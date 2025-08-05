@@ -21,8 +21,12 @@ class TextScalingService:
     def __init__(self):
         self.logger = get_logger()
 
-        # Patterns to identify time-based values that should NOT be scaled
-        self.time_patterns = [
+        # Pattern to identify UUID values that should NOT be scaled
+        # self.uuid_pattern = [
+        #     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",  # UUIDs
+        # ]
+        # Patterns to identify UUID and time-based values that should NOT be scaled
+        self.time_uuid_patterns = [
             r"\b(19|20)\d{2}\b",  # Years (1900-2099)
             r"\b(Q[1-4]|Quarter\s*[1-4])\b",  # Quarters
             r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b",  # Months (short)
@@ -31,6 +35,7 @@ class TextScalingService:
             r"\b\d{1,2}/\d{1,2}/\d{2,4}\b",  # Date formats (MM/DD/YYYY)
             r"\b\d{4}-\d{2}-\d{2}\b",  # ISO date format (YYYY-MM-DD)
             r"\b\d{1,2}-\d{1,2}-\d{2,4}\b",  # Date formats (DD-MM-YYYY)
+            r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",  # UUIDs
         ]
 
         # Patterns for currency and financial values that SHOULD be scaled
@@ -61,7 +66,7 @@ class TextScalingService:
         scaling_metadata = {
             "primary_scale": scale.value if scale else "Auto",
             "scaled_values_count": 0,
-            "preserved_time_values": [],
+            "preserved_time_uuid_values": [],
             "scaled_financial_values": [],
             "auto_detected_scales": [],
         }
@@ -70,11 +75,11 @@ class TextScalingService:
 
         # First, identify and protect time-based values
         time_matches = []
-        for pattern in self.time_patterns:
+        for pattern in self.time_uuid_patterns:
             matches = re.finditer(pattern, scaled_text, re.IGNORECASE)
             for match in matches:
                 time_matches.append((match.start(), match.end(), match.group()))
-                scaling_metadata["preserved_time_values"].append(match.group())
+                scaling_metadata["preserved_time_uuid_values"].append(match.group())
 
         # Sort time matches by position (reverse order for safe replacement)
         time_matches.sort(key=lambda x: x[0], reverse=True)
@@ -225,7 +230,7 @@ class TextScalingService:
                             continue
 
                         # Also check if cell content itself is a time value
-                        is_time_value = any(re.search(pattern, cell) for pattern in self.time_patterns)
+                        is_time_value = any(re.search(pattern, cell) for pattern in self.time_uuid_patterns)
                         if is_time_value:
                             scaled_cells.append(cell)
                             continue

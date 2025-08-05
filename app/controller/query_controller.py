@@ -9,6 +9,7 @@ from app.services.backend_call_evaluator import BackendCallEvaluator, process_pr
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
+from app.services.text_scaling_service import TextScalingService
 from app.utils.dataframe_operations import transform_column_names_for_display
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
@@ -27,6 +28,7 @@ class QueryExecutionPipeline:
         self.auth_token = auth_token
         self.payload = payload
         self.logger = logger
+        self.text_scaling_service = TextScalingService()
 
         self.chat_history = ChatHistoryManager(
             userid=user_email,
@@ -36,7 +38,6 @@ class QueryExecutionPipeline:
         )
 
         self.backend_call_eval = BackendCallEvaluator(payload, self.chat_history, auth_token, logger)
-
         self.summary_service = SummaryService(user_email, payload, auth_token, logger)
 
     async def execute(self) -> QueryExecutionPipelineResponse:
@@ -394,6 +395,7 @@ class QueryExecutionPipeline:
             narrative_summary_group_prompt = sort_narrative_summary_by_group_index(narrative_summary_group_prompt)
 
             narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
+
 
             summary_response, summary_time = await self.summary_service.generate(
                 backend_response,
