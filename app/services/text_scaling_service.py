@@ -47,8 +47,14 @@ class TextScalingService:
         ]
 
         # General number patterns (more conservative - only large numbers)
+        # self.number_patterns = [
+        #     r"\b\d{4,}(?:,\d{3})*(?:\.\d+)?\b",  # Large numbers (4+ digits) with optional commas
+        # ]
         self.number_patterns = [
-            r"\b\d{4,}(?:,\d{3})*(?:\.\d+)?\b",  # Large numbers (4+ digits) with optional commas
+            r"\b\d+(?:\.\d+)?[eE][+-]?\d+\b",  # Scientific notation (e.g., 1.23e+09)
+            r"\b\d{4,}(?:,\d{3})*(?:\.\d+)?",  # 4+ digits before decimal
+            r"\b\d+\.\d{4,}\b",  # 1+ digit before, 4+ after decimal
+            r"\b\d{1,3}\.\d{4,}\b",  # 1-3 digits before, 4+ after decimal
         ]
 
     def scale_answer_text(self, answer_text: str, glossary: List[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
@@ -155,11 +161,12 @@ class TextScalingService:
 
         return text
 
-    def _scale_general_numbers(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict, time_matches: List) -> str:
+        #  def _scale_general_numbers(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict, time_matches: List) -> str:
         """Scale general large numbers while preserving time-based numbers"""
 
         def replace_number(match):
             start, end = match.span()
+
             if self._is_protected_value(start, end, time_matches):
                 return match.group(0)  # Don't scale protected values
 
@@ -186,6 +193,35 @@ class TextScalingService:
                 self.logger.debug(f"Could not scale number '{match.group(0)}': {e}")
 
             return match.group(0)  # Return original if scaling fails
+
+        for pattern in self.number_patterns:
+            text = re.sub(pattern, replace_number, text)
+
+        return text
+
+    def _scale_general_numbers(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict, time_matches: List) -> str:
+        """Scale general large numbers while preserving time-based numbers"""
+
+        def replace_number(match):
+            start, end = match.span()
+            if self._is_protected_value(start, end, time_matches):
+                return match.group(0)  # Don't scale protected values
+
+            num_str = match.group(0).replace(",", "")
+            try:
+                num_value = float(num_str)
+                if num_value >= 1000:
+                    scale_to_use = Scale.NONE if use_auto_scaling else scale
+                    formatted = format_large_number(num_value, scale_to_use)
+                    metadata["scaled_values_count"] += 1
+                    metadata["auto_detected_scales"].append({"original": num_str, "scaled": formatted, "value": num_value})
+                    return formatted
+                else:
+                    # For small numbers, just format to 2 decimals (no commas, no scaling)
+                    return f"{num_value:.2f}"
+            except Exception as e:
+                self.logger.debug(f"Could not scale number '{match.group(0)}': {e}")
+                return match.group(0)  # Return original if scaling fails
 
         for pattern in self.number_patterns:
             text = re.sub(pattern, replace_number, text)
