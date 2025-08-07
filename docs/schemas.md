@@ -1,7 +1,12 @@
 # Pydantic Schemas Documentation
 
 ## Overview
-This document provides detailed documentation for all Pydantic schemas used in the Cockpit GenAI Restricted Query Service. These schemas are used for request/response validation, internal data handling, and API serialization.
+This document provides detailed documentation ### QueryExecutionPipelineResponse
+**Internal pipeline response structure**
+- `backend_response` (BackendResponse): Backend processing results
+- `sql_outputs` (list[Any], default: []): SQL query execution results
+- `summary_response` (SummaryResponse, default: SummaryResponse()): LLM-generated summary object
+- `time_taken` (dict[str, Any]): Execution timing metricsl Pydantic schemas used in the Cockpit GenAI Restricted Query Service. These schemas are used for request/response validation, internal data handling, and API serialization.
 
 ---
 
