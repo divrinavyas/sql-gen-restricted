@@ -27,6 +27,11 @@ def format_large_number(num, scale=Scale.NONE):
             except ValueError:
                 return num
 
+        # Check if this looks like a percentage/ratio (0-100 range)
+        # Don't scale percentages, just format them
+        if 0 <= abs(num) <= 100:
+            return f"{num:.2f}"
+
         # Handle explicit scaling
         if scale == Scale.THOUSANDS:
             return f"{round(num / 1_000, 3):,.2f}K"
@@ -35,16 +40,20 @@ def format_large_number(num, scale=Scale.NONE):
         elif scale == Scale.BILLIONS:
             return f"{round(num / 1_000_000_000, 3):,.2f}B"
         elif scale == Scale.ABSOLUTE:
-            return f"{round(num, 3):,.2f}"
+            # return f"{round(num, 3):,.2f}"
+            return f"{num:,.2f}"
         else:
             # Auto-scale - handle potential scientific notation values
             abs_num = abs(float(num))
+            if abs_num >= 1_000_000_000:
+                return f"{num / 1_000_000_000:.2f}B"
             if abs_num >= 1_000_000:
                 return f"{round(num / 1_000_000, 3):,.2f}M"
             elif abs_num >= 1_000:
                 return f"{round(num / 1_000, 3):,.2f}K"
             else:
-                return f"{round(num, 3):,.2f}"
+                return f"{num:.2f}"
+                # return f"{round(num, 3):,.2f}"
     except Exception:
         # Return the original value as string if any error occurs
         return str(num)

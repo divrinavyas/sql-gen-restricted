@@ -50,11 +50,17 @@ class TextScalingService:
         # self.number_patterns = [
         #     r"\b\d{4,}(?:,\d{3})*(?:\.\d+)?\b",  # Large numbers (4+ digits) with optional commas
         # ]
+        # self.number_patterns = [
+        #     r"\b\d+(?:\.\d+)?[eE][+-]?\d+\b",  # Scientific notation (e.g., 1.23e+09)
+        #     r"\b\d{4,}(?:,\d{3})*(?:\.\d+)?",  # 4+ digits before decimal
+        #     r"\b\d+\.\d{4,}\b",  # 1+ digit before, 4+ after decimal
+        #     r"\b\d{1,3}\.\d{4,}\b",  # 1-3 digits before, 4+ after decimal
+        # ]
         self.number_patterns = [
-            r"\b\d+(?:\.\d+)?[eE][+-]?\d+\b",  # Scientific notation (e.g., 1.23e+09)
-            r"\b\d{4,}(?:,\d{3})*(?:\.\d+)?",  # 4+ digits before decimal
-            r"\b\d+\.\d{4,}\b",  # 1+ digit before, 4+ after decimal
-            r"\b\d{1,3}\.\d{4,}\b",  # 1-3 digits before, 4+ after decimal
+            r"\b\d+(?:\.\d+)?[eE][+-]?\d+\b",  # Scientific notation
+            r"(?<![.\d])\b\d{4,}(?:,\d{3})*(?:\.\d+)?(?![.\d])",  # Large numbers not part of decimals
+            r"(?<![.\d])\b\d+\.\d{4,}\b(?![.\d])",  # Decimal numbers with many places
+            r"(?<![.\d])\b\d{1,3}\.\d{4,}\b(?![.\d])",  # Small numbers with many decimal places
         ]
 
     def scale_answer_text(self, answer_text: str, glossary: List[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
@@ -145,12 +151,12 @@ class TextScalingService:
                             result = f"${formatted}"
                         else:
                             result = formatted
-
                         metadata["scaled_values_count"] += 1
                         metadata["scaled_financial_values"].append({"original": value_text, "scaled": result, "value": num_value})
-
                         return result
-
+                    else:
+                        metadata["scaled_values_count"] += 1
+                        return f"{num_value:.2f}"
             except (ValueError, AttributeError) as e:
                 self.logger.debug(f"Could not scale financial value '{match.group(0)}': {e}")
 
@@ -158,44 +164,6 @@ class TextScalingService:
 
         for pattern in self.financial_patterns:
             text = re.sub(pattern, replace_financial, text)
-
-        return text
-
-        #  def _scale_general_numbers(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict, time_matches: List) -> str:
-        """Scale general large numbers while preserving time-based numbers"""
-
-        def replace_number(match):
-            start, end = match.span()
-
-            if self._is_protected_value(start, end, time_matches):
-                return match.group(0)  # Don't scale protected values
-
-            try:
-                # Extract numeric value
-                num_str = match.group(0)
-                clean_num = num_str.replace(",", "")
-
-                if clean_num.replace(".", "").isdigit():
-                    num_value = float(clean_num)
-
-                    # Only scale numbers that make sense
-                    if num_value >= 1000:
-                        # Use auto-scaling (Scale.NONE) if no specific scale defined, otherwise use glossary scale
-                        scale_to_use = Scale.NONE if use_auto_scaling else scale
-                        formatted = format_large_number(num_value, scale_to_use)
-
-                        metadata["scaled_values_count"] += 1
-                        metadata["auto_detected_scales"].append({"original": num_str, "scaled": formatted, "value": num_value})
-
-                        return formatted
-
-            except (ValueError, AttributeError) as e:
-                self.logger.debug(f"Could not scale number '{match.group(0)}': {e}")
-
-            return match.group(0)  # Return original if scaling fails
-
-        for pattern in self.number_patterns:
-            text = re.sub(pattern, replace_number, text)
 
         return text
 
@@ -210,7 +178,10 @@ class TextScalingService:
             num_str = match.group(0).replace(",", "")
             try:
                 num_value = float(num_str)
-                if num_value >= 1000:
+                # Check if this looks like a percentage/ratio (0-100 range with many decimals)
+                if 0 <= num_value <= 100 and len(num_str.split(".")[-1]) >= 4:
+                    return f"{num_value:.2f}"
+                elif num_value >= 1000:
                     scale_to_use = Scale.NONE if use_auto_scaling else scale
                     formatted = format_large_number(num_value, scale_to_use)
                     metadata["scaled_values_count"] += 1
@@ -218,6 +189,7 @@ class TextScalingService:
                     return formatted
                 else:
                     # For small numbers, just format to 2 decimals (no commas, no scaling)
+                    metadata["scaled_values_count"] += 1
                     return f"{num_value:.2f}"
             except Exception as e:
                 self.logger.debug(f"Could not scale number '{match.group(0)}': {e}")
@@ -225,8 +197,84 @@ class TextScalingService:
 
         for pattern in self.number_patterns:
             text = re.sub(pattern, replace_number, text)
-
+            print("Text scaled.", text)
         return text
+
+    # def _scale_markdown_tables(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict) -> str:
+    #     """Scale numbers within markdown tables, preserving time columns"""
+    #     table_pattern = r"(\|.*?\|(?:\n\|.*?\|)*)"
+
+    #     def scale_table(match):
+    #         table_text = match.group(1)
+    #         lines = table_text.split("\n")
+    #         scaled_lines = []
+
+    #         # Identify time-related columns by header analysis
+    #         time_columns = set()
+
+    #         for i, line in enumerate(lines):
+    #             if "|" in line and "---" not in line:  # Header line (not separator)
+    #                 cells = line.split("|")
+    #                 headers = [h.strip().lower() for h in cells[1:-1]]  # Remove empty first/last cells
+
+    #                 # Identify time-related columns
+    #                 for idx, header in enumerate(headers):
+    #                     if any(time_word in header for time_word in ["year", "quarter", "month", "date", "period", "q1", "q2", "q3", "q4"]):
+    #                         time_columns.add(idx)
+    #                 break
+
+    #         for line in lines:
+    #             if "|" in line and "---" not in line:  # Data line
+    #                 cells = line.split("|")
+    #                 scaled_cells = []
+
+    #                 for idx, cell in enumerate(cells):
+    #                     cell = cell.strip()
+
+    #                     # Don't scale if this is a time column (adjust for first/last empty cells)
+    #                     content_cell_index = idx - 1  # Adjust for empty first cell
+    #                     if content_cell_index in time_columns and 0 <= content_cell_index < len(cells) - 2:
+    #                         scaled_cells.append(cell)
+    #                         continue
+
+    #                     # Also check if cell content itself is a time value
+    #                     is_time_value = any(re.search(pattern, cell) for pattern in self.time_uuid_patterns)
+    #                     if is_time_value:
+    #                         scaled_cells.append(cell)
+    #                         continue
+
+    #                     try:
+    #                         # Try to parse and scale numeric cells
+    #                         if cell and cell.replace(",", "").replace(".", "").replace("$", "").isdigit():
+    #                             num_str = cell.replace(",", "").replace("$", "")
+    #                             num_value = float(num_str)
+
+    #                             # if 0 <= num_value <= 100 and len(num_str.split(".")[-1]) >= 4:
+    #                             #     return f"{num_value:.2f}"
+
+    #                             if num_value >= 1000:
+    #                                 # Use auto-scaling (Scale.NONE) if no specific scale defined, otherwise use glossary scale
+    #                                 scale_to_use = Scale.NONE if use_auto_scaling else scale
+    #                                 formatted = format_large_number(num_value, scale_to_use)
+    #                                 if "$" in cell:
+    #                                     cell = f"${formatted}"
+    #                                 else:
+    #                                     cell = formatted
+    #                                 metadata["scaled_values_count"] += 1
+    #                             else:
+    #                                 metadata["scaled_values_count"] += 1
+    #                                 return f"{num_value:.2f}"
+    #                     except (ValueError, AttributeError):
+    #                         pass
+    #                     scaled_cells.append(cell)
+
+    #                 scaled_lines.append("|".join(scaled_cells))
+    #             else:
+    #                 scaled_lines.append(line)
+
+    #         return "\n".join(scaled_lines)
+
+    #     return re.sub(table_pattern, scale_table, text, flags=re.MULTILINE)
 
     def _scale_markdown_tables(self, text: str, scale: Scale, use_auto_scaling: bool, metadata: Dict) -> str:
         """Scale numbers within markdown tables, preserving time columns"""
@@ -271,20 +319,40 @@ class TextScalingService:
                             scaled_cells.append(cell)
                             continue
 
+                        # Skip cells with "inf" or non-numeric content
+                        if cell.lower() == "inf" or not cell:
+                            scaled_cells.append(cell)
+                            continue
+
                         try:
-                            # Try to parse and scale numeric cells
-                            if cell and cell.replace(",", "").replace(".", "").replace("$", "").isdigit():
-                                num_value = float(cell.replace(",", "").replace("$", ""))
-                                if num_value >= 1000:
-                                    # Use auto-scaling (Scale.NONE) if no specific scale defined, otherwise use glossary scale
-                                    scale_to_use = Scale.NONE if use_auto_scaling else scale
-                                    formatted = format_large_number(num_value, scale_to_use)
-                                    if "$" in cell:
-                                        cell = f"${formatted}"
-                                    else:
-                                        cell = formatted
-                                    metadata["scaled_values_count"] += 1
+                            # Clean and validate numeric content
+                            has_currency = "$" in cell
+                            num_str = cell.replace(",", "").replace("$", "").strip()
+
+                            # Use float() to properly parse decimal numbers
+                            num_value = float(num_str)
+
+                            # Check if this looks like a percentage/ratio (0-100 range with many decimals)
+                            if 0 <= num_value <= 100 and len(num_str.split(".")[-1]) >= 4:
+                                scaled_cells.append(f"{num_value:.2f}")
+                                continue
+
+                            if num_value >= 1000:
+                                # Use auto-scaling (Scale.NONE) if no specific scale defined, otherwise use glossary scale
+                                scale_to_use = Scale.NONE if use_auto_scaling else scale
+                                formatted = format_large_number(num_value, scale_to_use)
+                                if has_currency:
+                                    cell = f"${formatted}"
+                                else:
+                                    cell = formatted
+                                metadata["scaled_values_count"] += 1
+                            else:
+                                # For small numbers, format to 2 decimals
+                                cell = f"{num_value:.2f}"
+                                metadata["scaled_values_count"] += 1
+
                         except (ValueError, AttributeError):
+                            # If parsing fails, keep original cell content
                             pass
 
                         scaled_cells.append(cell)
@@ -296,3 +364,31 @@ class TextScalingService:
             return "\n".join(scaled_lines)
 
         return re.sub(table_pattern, scale_table, text, flags=re.MULTILINE)
+
+
+if __name__ == "__main__":
+    # Example usage
+    text = """##### Calculations
+        Suggested Expression(s):
+        - (df1['Total_AMT'] / df2['Net_Revenue']) * 100
+        Calculation Result(s):
+        - EMEA HQ: inf
+        - KBS: inf
+        - EMEA Flex: 45.09986377564822
+        - Middle East F BU: 27.281155312176875
+        - Turkey BU: 21.160105894536198
+        - BCCA BU: 20.91218574425398
+        - UKI BU: 20.030670531494145
+        - Russia BU: 19.049338957799026
+        - CEGB BU: 15.93379389346582
+        - SWE BU: 14.900617310432002
+        - NE BU: 14.20562191583567
+        - Ukraine BU: 11.134852888978648
+        - Egypt BU: 9.898671348922697
+        - Pakistan F BU: 9.381818900230455
+        - France BU: 7.944005452227959
+        - WECA BU: 7.910028149176239
+        - South Africa BU: 6.351905114787638"""
+
+    text_scaling_service = TextScalingService()
+    scaled_prompt, scaling_metadata = text_scaling_service.scale_answer_text(text, [])
