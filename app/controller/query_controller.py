@@ -370,7 +370,6 @@ class QueryExecutionPipeline:
                         # Convert to dataframe
                         sub_query_result_temp = pd.DataFrame(sub_query_result_temp)
 
-                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
                         # Transform column names for better display
                         sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
                         sub_query_result_temp = df_to_markdown(sub_query_result_temp)
