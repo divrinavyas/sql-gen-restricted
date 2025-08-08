@@ -33,6 +33,11 @@ def format_large_number(num, scale=Scale.NONE):
             except ValueError:
                 return num
 
+        # Check if this looks like a percentage/ratio (0-100 range)
+        # Don't scale percentages, just format them
+        if 0 <= abs(num) <= 100:
+            return f"{num:.2f}"
+
         # Handle explicit scaling
         if scale == Scale.THOUSANDS:
             return f"{round(num / 1_000, 3):,.2f}K"
@@ -41,30 +46,41 @@ def format_large_number(num, scale=Scale.NONE):
         elif scale == Scale.BILLIONS:
             return f"{round(num / 1_000_000_000, 3):,.2f}B"
         elif scale == Scale.ABSOLUTE:
-            return f"{round(num, 3):,.2f}"
+            # return f"{round(num, 3):,.2f}"
+            return f"{num:,.2f}"
         else:
             # Auto-scale - handle potential scientific notation values
             abs_num = abs(float(num))
+            if abs_num >= 1_000_000_000:
+                return f"{num / 1_000_000_000:.2f}B"
             if abs_num >= 1_000_000:
                 return f"{round(num / 1_000_000, 3):,.2f}M"
             elif abs_num >= 1_000:
                 return f"{round(num / 1_000, 3):,.2f}K"
             else:
-                return f"{round(num, 3):,.2f}"
+                return f"{num:.2f}"
+                # return f"{round(num, 3):,.2f}"
     except Exception:
         # Return the original value as string if any error occurs
         return str(num)
 
 
 def get_scale_from_glossary(glossary):
-    if any(item.get("term", "").lower() == "thousands" and "Scale" in item.get("business_type", []) for item in glossary):
-        return "Thousands"
-    if any(item.get("term", "").lower() == "millions" and "Scale" in item.get("business_type", []) for item in glossary):
-        return "Millions"
-    if any(item.get("term", "").lower() == "billions" and "Scale" in item.get("business_type", []) for item in glossary):
-        return "Billions"
-    if any(item.get("term", "").lower() == "absolute" and "Scale" in item.get("business_type", []) for item in glossary):
-        return "Absolute"
+    # Check if any item in glossary has Scale business type and scale value
+    for item in glossary:
+        # Handle both businessType and business_type field names for compatibility
+        business_types = item.get("businessType", []) or item.get("business_type", [])
+        if "Scale" in business_types:
+            # Check both 'value' and 'term' fields for scale specification
+            scale_value = item.get("value", "").lower() or item.get("term", "").lower()
+            if scale_value == "thousands":
+                return Scale.THOUSANDS
+            elif scale_value == "millions":
+                return Scale.MILLIONS
+            elif scale_value == "billions":
+                return Scale.BILLIONS
+            elif scale_value == "absolute":
+                return Scale.ABSOLUTE
     return None
 
 
