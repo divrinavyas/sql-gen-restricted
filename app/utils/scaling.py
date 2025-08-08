@@ -51,8 +51,8 @@ def format_large_number(num, scale=Scale.NONE):
         else:
             # Auto-scale - handle potential scientific notation values
             abs_num = abs(float(num))
-            if abs_num >= 1_000_000_000:
-                return f"{num / 1_000_000_000:.2f}B"
+            # if abs_num >= 1_000_000_000:
+            #     return f"{num / 1_000_000_000:.2f}B"
             if abs_num >= 1_000_000:
                 return f"{round(num / 1_000_000, 3):,.2f}M"
             elif abs_num >= 1_000:
