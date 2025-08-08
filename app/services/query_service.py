@@ -29,6 +29,12 @@ async def process_groups(
     logger.info("process_groups")
     sql_response = backend_response.data.sql_query
     user_question = backend_response.data.framed_question
+    sort_on = backend_response.data.sort_on
+    if len(sort_on) > 0:
+        # TODO: Need to retain information on which column to sort on and perform sorting
+        sort_on = True
+    else:
+        sort_on = False
     if not sql_response or sql_response.get("code", 200) != 200:
         return [], 0, 0
 
@@ -54,6 +60,7 @@ async def process_groups(
                     conversation_id,
                     sql_auth_token,
                     llm_auth_token,
+                    sort_on,
                     logger,
                 )
             )
@@ -143,7 +150,7 @@ async def process_groups(
         )
 
         false_group_result, false_group_llm_time = await process_calculations_for_group(
-            llm_auth_token, data_prompt, logger, dataframes, group_level=True
+            llm_auth_token, data_prompt, logger, dataframes, sort_on, group_level=True
         )
 
         false_group_result["group_labels_of_benefactor_groups_of_this_false_group"] = false_group["group_labels_of_benefactor_groups_of_this_false_group"]
@@ -161,6 +168,7 @@ async def process_group(
     conversation_id,
     sql_auth_token,
     llm_auth_token,
+    sort_on,
     logger,
 ):
     logger.info("processing group")
@@ -281,7 +289,7 @@ async def process_group(
                         calculations_results,
                         group_llm_time,
                     ) = await process_calculations_for_group(
-                        llm_auth_token, data, logger, dataframes
+                        llm_auth_token, data, logger, dataframes, sort_on
                     )
                     llm_time_total += group_llm_time  # Accumulate LLM time
                 else:
@@ -401,7 +409,7 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
 
 
 async def process_calculations_for_group(
-    auth_token, data, logger, dataframes, group_level=False
+    auth_token, data, logger, dataframes, sort_on, group_level=False
 ):
     analyzer = UniversalDataAnalyzer(logger)
     calculations_results = {}
@@ -413,11 +421,26 @@ async def process_calculations_for_group(
 
         # Process calculations in parallel
         calculations_results = await analyzer.analyze_data(
-            auth_token, data, dataframes, group_level
+            auth_token, data, dataframes, group_level, sort_on
         )
         # Calculate LLM processing time
         llm_time = time.time() - llm_start_time
     except Exception as e:
         logger.error(f"Error processing calculations: {e}")
+        calculations_results = {
+            "original_data": data,
+            "dataframes_used": list(dataframes.keys()) if dataframes else [],
+            "mathematical_analysis": {
+                "suggested_expression": "",
+                "calculations": {
+                    "custom_expression": [],
+                    "custom_expression_error": str(e)
+                },
+            },
+            "interpretation": f"Error occurred during analysis: {str(e)}",
+            "llama_initialization-time": 0,
+            "pepgenx_math_time": 0,
+            "error": str(e)
+        }
 
     return calculations_results, llm_time

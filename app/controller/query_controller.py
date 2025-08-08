@@ -127,6 +127,44 @@ class QueryExecutionPipeline:
                         time_taken=exec_time,
                     )
 
+                elif backend_response.data.response_type == "dashboard":
+                    self.logger.info("Dashboard query detected — processing accordingly")
+
+                    # Create basic exec_time structure
+                    exec_time = backend_response.data.exec_time
+                    exec_time.update(
+                        {
+                            "total_backend_time": backend_time,
+                            "sql_exec_time": 0,
+                            "summary_api_time": 0,
+                            "summary_sort_api_time": 0,
+                            "token_exchange_time": 0,
+                        }
+                    )
+
+                    # persist assistant message for dashboard response
+                    await self.chat_history.persist(
+                        role="assistant",
+                        message_id=backend_response.data.message_id,
+                        content={
+                            "backend_response": backend_response.data,
+                            "response_type": "dashboard",
+                        },
+                        schema_name=self.payload.schema_name,
+                    )
+
+                    # Create SummaryResponse object with dashboard preamble
+                    from app.models.query import SummaryResponse
+
+                    dashboard_summary = SummaryResponse(answer=backend_response.data.dashboard_preamble)
+
+                    return QueryExecutionPipelineResponse(
+                        sql_outputs=[],
+                        summary_response=dashboard_summary,
+                        backend_response=backend_response,
+                        time_taken=exec_time,
+                    )
+
                 # Only get narrative_summary from backend_response if show_summary is True
                 if self.payload.show_summary:
                     narrative_summary = backend_response.data.narrative_summary
@@ -139,6 +177,7 @@ class QueryExecutionPipeline:
                     start = time.time()
 
                     self.logger.info(f"Keyvault environment check: {os.getenv('KEYVAULT_ENV')}")
+                    self.logger.info(f"Check is_test_suite: {self.payload.is_test_suite}")
                     if (os.getenv("KEYVAULT_ENV") not in ["TEST-", ""]) or self.payload.is_test_suite:
                         self.logger.info("Token exchange needed")
                         microsoft_token = await exchange_token(
@@ -149,10 +188,11 @@ class QueryExecutionPipeline:
                         )
                         self.logger.info("token exchange done")
                     else:
+                        self.logger.info("Skipping token exchange in test environment and using PAT")
                         microsoft_token = settings.databricks_access_token
 
                     time_elapsed_token_exchange = time.time() - start
-                    self.logger.info(f"{self.user_email} - token exchange completed")
+                    self.logger.info(f"{self.user_email} - token Finalised")
                     self.logger.info(f"Time lapsed {time_elapsed_token_exchange:.2f}s")
 
                     # Check if token exchange failed
@@ -330,6 +370,7 @@ class QueryExecutionPipeline:
                         # Convert to dataframe
                         sub_query_result_temp = pd.DataFrame(sub_query_result_temp)
 
+                        sub_query_result_temp = apply_scaling(sub_query_result_temp, glossary)
                         # Transform column names for better display
                         sub_query_result_temp = transform_column_names_for_display(sub_query_result_temp)
                         sub_query_result_temp = df_to_markdown(sub_query_result_temp)
@@ -395,7 +436,6 @@ class QueryExecutionPipeline:
             narrative_summary_group_prompt = sort_narrative_summary_by_group_index(narrative_summary_group_prompt)
 
             narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
-
 
             summary_response, summary_time = await self.summary_service.generate(
                 backend_response,

@@ -27,7 +27,7 @@ def get_common_non_float_columns(df1: pd.DataFrame, df2: pd.DataFrame) -> List[s
 
 def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
     """
-    Aligns two dataframes by ensuring they have the same rows.
+    Aligns two dataframes by ensuring they have the same rows in the same order.
     Non-float columns are considered index columns for matching.
     If a row exists in one dataframe but not the other, a dummy row with NaN values is added.
 
@@ -39,16 +39,13 @@ def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame
         Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
             - Aligned dataframes (df1_aligned, df2_aligned)
             - List of common non-float columns used for alignment
-    """  # Identify non-float columns in each dataframe
+    """
+    # Identify non-float columns in each dataframe
     df1_non_float_cols = [col for col in df1.columns if df1[col].dtype != "float64" and df1[col].dtype != "float32"]
     df2_non_float_cols = [col for col in df2.columns if df2[col].dtype != "float64" and df2[col].dtype != "float32"]
 
     # Find common non-float columns to use as index for alignment
     common_non_float_cols = list(set(df1_non_float_cols).intersection(set(df2_non_float_cols)))
-
-    # First check if the dataframes have the same number of rows already
-    if df1.shape[0] == df2.shape[0] and df1.index.equals(df2.index):
-        return df1, df2, common_non_float_cols
 
     if not df1_non_float_cols or not df2_non_float_cols:
         return df1, df2, []
@@ -61,20 +58,51 @@ def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame
     df1_aligned = df1.copy()
     df2_aligned = df2.copy()
 
-    # Set index for both dataframes using common non-float columns
-    df1_aligned.set_index(common_non_float_cols, inplace=True)
-    df2_aligned.set_index(common_non_float_cols, inplace=True)
+    # Create a composite key for matching rows
+    def create_composite_key(df, cols):
+        """Create a composite key by concatenating non-float column values"""
+        if len(cols) == 1:
+            return df[cols[0]].astype(str)
+        else:
+            return df[cols].apply(lambda x: '|'.join(x.astype(str)), axis=1)
+
+    # Create composite keys for both dataframes
+    df1_keys = create_composite_key(df1_aligned, common_non_float_cols)
+    df2_keys = create_composite_key(df2_aligned, common_non_float_cols)
+
+    # Add the composite key as a temporary column
+    df1_aligned['__temp_key__'] = df1_keys
+    df2_aligned['__temp_key__'] = df2_keys
+
+    # Set the temporary key as index
+    df1_aligned.set_index('__temp_key__', inplace=True)
+    df2_aligned.set_index('__temp_key__', inplace=True)
 
     # Get all unique indices from both dataframes
     all_indices = df1_aligned.index.union(df2_aligned.index)
 
-    # Reindex both dataframes to include all rows
+    # Reindex both dataframes to include all rows and ensure same order
     df1_aligned = df1_aligned.reindex(all_indices)
     df2_aligned = df2_aligned.reindex(all_indices)
 
     # Reset indices to make the index columns regular columns again
-    df1_aligned = df1_aligned.reset_index()
-    df2_aligned = df2_aligned.reset_index()
+    df1_aligned = df1_aligned.reset_index(drop=True)
+    df2_aligned = df2_aligned.reset_index(drop=True)
+
+    # Verify alignment worked by checking if non-float columns match row by row
+    for col in common_non_float_cols:
+        if col in df1_aligned.columns and col in df2_aligned.columns:
+            # Fill NaN values with a placeholder for comparison
+            df1_col_filled = df1_aligned[col].fillna('__MISSING__')
+            df2_col_filled = df2_aligned[col].fillna('__MISSING__')
+
+            if not df1_col_filled.equals(df2_col_filled):
+                # If still not aligned, sort both dataframes by common non-float columns
+                df1_aligned = df1_aligned.sort_values(by=common_non_float_cols, na_position='last')
+                df2_aligned = df2_aligned.sort_values(by=common_non_float_cols, na_position='last')
+                df1_aligned = df1_aligned.reset_index(drop=True)
+                df2_aligned = df2_aligned.reset_index(drop=True)
+                break
 
     return df1_aligned, df2_aligned, common_non_float_cols
 
