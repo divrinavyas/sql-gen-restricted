@@ -316,10 +316,6 @@ class UniversalDataAnalyzer:
             df1.rename(columns={'Region': 'RGN'}, inplace=True)
             df2.rename(columns={'Region': 'RGN'}, inplace=True)
 
-            # Convert column names to uppercase for both dataframes
-            df1.columns = df1.columns.str.upper()
-            df2.columns = df2.columns.str.upper()
-
 
             # Check if rows in both dataframes need alignment
             needs_alignment = False
