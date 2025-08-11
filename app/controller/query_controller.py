@@ -94,6 +94,7 @@ class QueryExecutionPipeline:
 
                 self.logger.debug(f"execute completed in {backend_time}")
                 self.logger.debug(f"backend_response is: {backend_response}")
+                self.logger.debug(f"response_type is: {backend_response.data.response_type}")
 
                 # Check if this is an ambiguity clarification response - no further processing needed
                 if backend_response.data.response_type == "ambiguity_clarification":
@@ -157,6 +158,44 @@ class QueryExecutionPipeline:
                     from app.models.query import SummaryResponse
 
                     dashboard_summary = SummaryResponse(answer=backend_response.data.dashboard_preamble)
+
+                    return QueryExecutionPipelineResponse(
+                        sql_outputs=[],
+                        summary_response=dashboard_summary,
+                        backend_response=backend_response,
+                        time_taken=exec_time,
+                    )
+
+                elif backend_response.data.response_type == "schema_selection":
+                    self.logger.info("Schema selector query detected - processing will be skipped and answer key will be shown to user")
+
+                    # Create basic exec_time structure
+                    exec_time = backend_response.data.exec_time
+                    exec_time.update(
+                        {
+                            "total_backend_time": backend_time,
+                            "sql_exec_time": 0,
+                            "summary_api_time": 0,
+                            "summary_sort_api_time": 0,
+                            "token_exchange_time": 0,
+                        }
+                    )
+
+                    # persist assistant message for dashboard response
+                    await self.chat_history.persist(
+                        role="assistant",
+                        message_id=backend_response.data.message_id,
+                        content={
+                            "backend_response": backend_response.data,
+                            "response_type": "schema_selector",
+                        },
+                        schema_name=self.payload.schema_name,
+                    )
+
+                    # Create SummaryResponse object with dashboard preamble
+                    from app.models.query import SummaryResponse
+
+                    dashboard_summary = SummaryResponse(answer=backend_response.data.answer)
 
                     return QueryExecutionPipelineResponse(
                         sql_outputs=[],
