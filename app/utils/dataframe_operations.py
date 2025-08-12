@@ -70,13 +70,23 @@ def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame
     df1_keys = create_composite_key(df1_aligned, common_non_float_cols)
     df2_keys = create_composite_key(df2_aligned, common_non_float_cols)
 
-    # Add the composite key as a temporary column
-    df1_aligned['__temp_key__'] = df1_keys
-    df2_aligned['__temp_key__'] = df2_keys
+    # Create mapping from composite key to non-float column values
+    def create_key_to_values_mapping(df, keys, cols):
+        """Create a dictionary mapping composite keys to their original column values"""
+        mapping = {}
+        for i, key in enumerate(keys):
+            mapping[key] = df[cols].iloc[i].to_dict()
+        return mapping
 
-    # Set the temporary key as index
-    df1_aligned.set_index('__temp_key__', inplace=True)
-    df2_aligned.set_index('__temp_key__', inplace=True)
+    df1_key_mapping = create_key_to_values_mapping(df1_aligned, df1_keys, common_non_float_cols)
+    df2_key_mapping = create_key_to_values_mapping(df2_aligned, df2_keys, common_non_float_cols)
+
+    # Combine both mappings to get all possible key-value combinations
+    all_key_mappings = {**df1_key_mapping, **df2_key_mapping}
+
+    # Set the composite key as index
+    df1_aligned.index = df1_keys
+    df2_aligned.index = df2_keys
 
     # Get all unique indices from both dataframes
     all_indices = df1_aligned.index.union(df2_aligned.index)
@@ -85,7 +95,12 @@ def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame
     df1_aligned = df1_aligned.reindex(all_indices)
     df2_aligned = df2_aligned.reindex(all_indices)
 
-    # Reset indices to make the index columns regular columns again
+    # Fill in the non-float columns using the mapping
+    for col in common_non_float_cols:
+        df1_aligned[col] = df1_aligned.index.map(lambda x: all_key_mappings[x][col])
+        df2_aligned[col] = df2_aligned.index.map(lambda x: all_key_mappings[x][col])
+
+    # Reset indices to make them regular integer indices
     df1_aligned = df1_aligned.reset_index(drop=True)
     df2_aligned = df2_aligned.reset_index(drop=True)
 

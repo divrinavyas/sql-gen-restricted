@@ -17,9 +17,7 @@ logger = get_logger()
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="allow"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="allow")
 
     # Application-specific variables
     qa_backend_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QA-BACKEND-HOSTNAME")
@@ -46,9 +44,7 @@ class Settings(BaseSettings):
     redis_max_history_length: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-MAX-HISTORY-LENGTH-R")
     redis_history_expiry: Optional[str] = Field(default=None, validation_alias=f"{ENV}REDIS-HISTORY-EXPIRY-R")
 
-    databricks_access_token: Optional[str] = Field(
-        default=None, validation_alias=f"{ENV}DATABRICKS-ACCESS-TOKEN"
-    )
+    databricks_access_token: Optional[str] = Field(default=None, validation_alias=f"{ENV}DATABRICKS-ACCESS-TOKEN")
 
     def __init__(self, **kwargs):
         logger.info("Initializing Settings configuration")
@@ -83,7 +79,7 @@ class Settings(BaseSettings):
             "redis_port": os.getenv(f"{ENV}REDIS-PORT-R"),
             "redis_max_history_length": os.getenv(f"{ENV}REDIS-MAX-HISTORY-LENGTH-R"),
             "redis_history_expiry": os.getenv(f"{ENV}REDIS-HISTORY-EXPIRY-R"),
-            "databricks_access_token": os.getenv(f"{ENV}DATABRICKS-ACCESS-TOKEN")
+            "databricks_access_token": os.getenv(f"{ENV}DATABRICKS-ACCESS-TOKEN"),
         }
 
         # Merge configuration sources
@@ -99,12 +95,7 @@ class Settings(BaseSettings):
             logger.error(f"Error in super().__init__: {e}")
 
         try:
-            keyvault = KeyvaultConnector(
-                os.getenv("AZURE_KEY_VAULT_URI"),
-                os.getenv("TENANT_ID"),
-                os.getenv("CLIENT_ID"),
-                os.getenv("CLIENT_SECRET")
-            )
+            keyvault = KeyvaultConnector(os.getenv("AZURE_KEY_VAULT_URI"), os.getenv("TENANT_ID"), os.getenv("CLIENT_ID"), os.getenv("CLIENT_SECRET"))
             logger.info("KeyVault connection initialized")
 
             # List of secrets to fetch from Azure Key Vault
@@ -130,13 +121,13 @@ class Settings(BaseSettings):
                 "REDIS-PORT-R": "redis_port",
                 "REDIS-MAX-HISTORY-LENGTH-R": "redis_max_history_length",
                 "REDIS-HISTORY-EXPIRY-R": "redis_history_expiry",
-                "DATABRICKS-ACCESS-TOKEN": "databricks_access_token"
+                "DATABRICKS-ACCESS-TOKEN": "databricks_access_token",
             }
 
             # Fetch and override with Azure Key Vault secrets if they exist
             for secret_name, attr_name in secrets_to_fetch.items():
                 try:
-                    logger.info(f"Fetching {secret_name} from KeyVault")
+                    logger.info(f"Fetching {ENV}{secret_name} from KeyVault")
                     secret_value = merged_kwargs.get(attr_name, None)
                     if secret_value is None:
                         secret_value = keyvault.get_secret(f"{ENV}{secret_name}")
