@@ -313,8 +313,17 @@ class UniversalDataAnalyzer:
             df2 = df2.sort_index(axis=1)
 
             #TODO: remove this hardcoding once the issue is fixed
-            df1.rename(columns={'Region': 'RGN'}, inplace=True)
-            df2.rename(columns={'Region': 'RGN'}, inplace=True)
+            for col in ['Region', 'REGION']:
+                df1.rename(columns={col: 'RGN'}, inplace=True)
+                df2.rename(columns={col: 'RGN'}, inplace=True)
+
+            for col in ['BUSINESS_UNIT']:
+                df1.rename(columns={col: 'BU'}, inplace=True)
+                df2.rename(columns={col: 'BU'}, inplace=True)
+
+            for col in ['QTR']:
+                df1.rename(columns={col: 'QUARTER'}, inplace=True)
+                df2.rename(columns={col: 'QUARTER'}, inplace=True)
 
 
             # Check if rows in both dataframes need alignment
