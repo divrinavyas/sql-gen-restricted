@@ -70,7 +70,7 @@ async def process_groups(
 
     # Process groups in batches to prevent overwhelming Databricks
     BATCH_SIZE = 6
-    BATCH_SLEEP_DURATION = 5  # seconds between batches
+    BATCH_SLEEP_DURATION = 2  # seconds between batches
 
     logger.info(f"Processing {len(groups_needing_data)} groups in batches of {BATCH_SIZE}")
 
