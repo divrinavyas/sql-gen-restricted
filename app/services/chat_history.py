@@ -172,6 +172,8 @@ class ChatHistoryManager:
         projection = {
             "_id": 0,  # Exclude the _id field
             "messages": {"$slice": -n_messages},  # Get the last n messages
+            "is_pinned": 1,  # Include pin status
+            "chatTitle": 1,  # Include chat title
         }
 
         try:

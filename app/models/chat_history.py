@@ -68,6 +68,8 @@ class ConversationMessagesResponse(BaseModel):
     userId: str
     conversationId: str
     messages: List[MongoDBMessage]
+    is_pinned: bool = False
+    chatTitle: str = ""
 
 
 class NotFoundResponse(BaseModel):

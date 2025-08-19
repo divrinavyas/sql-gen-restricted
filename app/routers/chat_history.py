@@ -89,7 +89,13 @@ async def get_conversation_messages(
         duration = round(time.time() - start_time, 2)
         logger.info(f"Fetched messages in {duration}s")
 
-        return response
+        # Ensure backward compatibility for pin status and chat title
+        if "is_pinned" not in response:
+            response["is_pinned"] = False
+        if "chatTitle" not in response:
+            response["chatTitle"] = ""
+
+        return ConversationMessagesResponse(**response)
 
     except HTTPException:
         raise
@@ -222,4 +228,3 @@ async def bulk_delete_conversations(
         logger.error(f"Unexpected error occurred during bulk delete: {e}")
         logger.debug(traceback.format_exc())
         raise HTTPException(status_code=400, detail="Failed to bulk delete conversations.")
-
