@@ -89,7 +89,11 @@ async def get_conversation_messages(
         duration = round(time.time() - start_time, 2)
         logger.info(f"Fetched messages in {duration}s")
 
-        # Ensure backward compatibility for pin status and chat title
+        # Ensure all required fields are present for backward compatibility
+        if "userId" not in response:
+            response["userId"] = userid
+        if "conversationId" not in response:
+            response["conversationId"] = conversation_id
         if "is_pinned" not in response:
             response["is_pinned"] = False
         if "chatTitle" not in response:
