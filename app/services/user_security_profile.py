@@ -62,8 +62,8 @@ class UserSecurityProfileService:
                 raise Exception("Security schema not configured")
 
             sql_query = f"""
-            SELECT user_access_level, user_access 
-            FROM {catalog_name}.{security_schema}.user_security_mapping 
+            SELECT user_access_level, user_access
+            FROM {catalog_name}.{security_schema}.user_security_mapping
             WHERE user_id = "{user_id}" AND is_active = "true"
             """
 
@@ -134,12 +134,12 @@ class UserSecurityProfileService:
            → If Region exists with valid values: geography = "Region: <list>"
 
         CATEGORY PROCESSING:
-        - Category comes from rows where user_access_level = "Category"
+        - Category comes from rows where USER_ACCESS_LEVEL = "Category"
         - If category value is "*", return None (unrestricted)
         - Otherwise return the actual category value
 
         Args:
-            df: DataFrame with user_access_level and user_access columns
+            df: DataFrame with USER_ACCESS_LEVEL and USER_ACCESS columns
             logger: Logger instance
 
         Returns:
@@ -151,7 +151,7 @@ class UserSecurityProfileService:
                 return {"geography": "", "category": ""}
 
             # RULE 1: Check for Global access (highest priority)
-            global_rows = df[df['user_access_level'] == 'Global']
+            global_rows = df[df['USER_ACCESS_LEVEL'] == 'Global']
             if not global_rows.empty:
                 logger.info("User has Global access level - returning Global geography")
                 return {"geography": "Global", "category": None}
@@ -161,9 +161,9 @@ class UserSecurityProfileService:
             category = None
 
             # CATEGORY PROCESSING: Extract category from Category access level
-            category_rows = df[df['user_access_level'] == 'Category']
+            category_rows = df[df['USER_ACCESS_LEVEL'] == 'Category']
             if not category_rows.empty:
-                category_access = category_rows['user_access'].iloc[0]
+                category_access = category_rows['USER_ACCESS'].iloc[0]
                 # If category is "*", user has unrestricted category access
                 category = None if category_access == '*' else category_access
                 logger.info(f"Category access found: {category_access} -> {category}")
@@ -171,9 +171,9 @@ class UserSecurityProfileService:
             # HIERARCHICAL GEOGRAPHY PROCESSING - Check each level in order, stop at first valid match
 
             # RULE 2: Check MU (Market Unit) access first
-            mu_rows = df[df['user_access_level'] == 'MU']
+            mu_rows = df[df['USER_ACCESS_LEVEL'] == 'MU']
             if not mu_rows.empty:
-                mu_values = mu_rows['user_access'].tolist()
+                mu_values = mu_rows['USER_ACCESS'].tolist()
                 # Filter out wildcard values (*, ALL) and empty values
                 mu_list = [mu for mu in mu_values if mu and mu not in ['*', 'ALL']]
                 if mu_list:
@@ -186,9 +186,9 @@ class UserSecurityProfileService:
                 logger.info("No MU access found - continuing to BU check")
 
             # RULE 3: Check BU (Business Unit) access - only if no valid MU found
-            bu_rows = df[df['user_access_level'] == 'BU']
+            bu_rows = df[df['USER_ACCESS_LEVEL'] == 'BU']
             if not bu_rows.empty:
-                bu_values = bu_rows['user_access'].tolist()
+                bu_values = bu_rows['USER_ACCESS'].tolist()
                 bu_list = [bu for bu in bu_values if bu and bu not in ['*', 'ALL']]
                 if bu_list:
                     geography = f"BU: {', '.join(bu_list)}"
@@ -200,14 +200,14 @@ class UserSecurityProfileService:
                 logger.info("No BU access found - continuing to OU/Country check")
 
             # RULE 4: Check OU and Country access - only if no valid MU or BU found
-            ou_rows = df[df['user_access_level'] == 'OU']
-            country_rows = df[df['user_access_level'] == 'Country']
+            ou_rows = df[df['USER_ACCESS_LEVEL'] == 'OU']
+            country_rows = df[df['USER_ACCESS_LEVEL'] == 'Country']
 
             geography_parts = []
             has_valid_ou_country = False
 
             if not ou_rows.empty:
-                ou_values = ou_rows['user_access'].tolist()
+                ou_values = ou_rows['USER_ACCESS'].tolist()
                 ou_list = [ou for ou in ou_values if ou and ou not in ['*', 'ALL']]
                 if ou_list:
                     geography_parts.append(f"OU: {', '.join(ou_list)}")
@@ -215,7 +215,7 @@ class UserSecurityProfileService:
                     logger.info(f"OU access found with valid values: {ou_list}")
 
             if not country_rows.empty:
-                country_values = country_rows['user_access'].tolist()
+                country_values = country_rows['USER_ACCESS'].tolist()
                 country_list = [country for country in country_values if country and country not in ['*', 'ALL']]
                 if country_list:
                     geography_parts.append(f"Country: {', '.join(country_list)}")
@@ -230,9 +230,9 @@ class UserSecurityProfileService:
                 logger.info("No valid OU/Country access found - continuing to Region check")
 
             # RULE 5: Check Region access - only if no valid MU, BU, OU, or Country found
-            region_rows = df[df['user_access_level'] == 'Region']
+            region_rows = df[df['USER_ACCESS_LEVEL'] == 'Region']
             if not region_rows.empty:
-                region_values = region_rows['user_access'].tolist()
+                region_values = region_rows['USER_ACCESS'].tolist()
                 region_list = [region for region in region_values if region and region not in ['*', 'ALL']]
                 if region_list:
                     geography = f"Region: {', '.join(region_list)}"
