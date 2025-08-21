@@ -104,7 +104,7 @@ class KnowledgeGraphService:
 
 
     def get_all_terms(
-        self, terms: List[str], user_id: Optional[str] = None
+        self, terms: List[str]
     ) -> Any:
         """
         """
@@ -115,7 +115,7 @@ class KnowledgeGraphService:
         params["source_glossary_panel"] = False
 
         headers = {
-            "X-User-Email": user_id
+            "X-User-Email": "DVS"
         }
 
         try:
@@ -136,7 +136,7 @@ class KnowledgeGraphService:
             raise KnowledgeGraphServiceError(f"Failed to get term from Knowledge Graph")
 
     def get_term(
-        self, term_id: Optional[str] = None, user_id: Optional[str] = None
+        self, term_id: Optional[str] = None
     ) -> Term:
         """
         Get a specific term by ID.
@@ -161,7 +161,7 @@ class KnowledgeGraphService:
             params["term_id"] = term_id
 
         headers = {
-            "X-User-Email": user_id
+            "X-User-Email": "DVS"
         }
 
 

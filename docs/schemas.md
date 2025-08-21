@@ -1,7 +1,12 @@
 # Pydantic Schemas Documentation
 
 ## Overview
-This document provides detailed documentation for all Pydantic schemas used in the Cockpit GenAI Restricted Query Service. These schemas are used for request/response validation, internal data handling, and API serialization.
+This document provides detailed documentation ### QueryExecutionPipelineResponse
+**Internal pipeline response structure**
+- `backend_response` (BackendResponse): Backend processing results
+- `sql_outputs` (list[Any], default: []): SQL query execution results
+- `summary_response` (SummaryResponse, default: SummaryResponse()): LLM-generated summary object
+- `time_taken` (dict[str, Any]): Execution timing metricsl Pydantic schemas used in the Cockpit GenAI Restricted Query Service. These schemas are used for request/response validation, internal data handling, and API serialization.
 
 ---
 
@@ -61,15 +66,32 @@ This document provides detailed documentation for all Pydantic schemas used in t
 - `data` (List[List[int]]): SQL execution results
 
 ### SummaryResponse
-**LLM-generated summary response structure**
-- `answer` (str, optional): Summary answer
-- `calculations` (str, optional): Calculation details
+**LLM-generated summary response structure with intelligent scaling**
+- `answer` (str, optional): Summary answer with scaled numeric values
+- `calculations` (str, optional): Calculation details (unscaled)
 - `assumptions` (str, optional): Assumptions made
 - `glossary` (str, optional): Glossary information
 - `additional_information` (str, optional): Additional context
 - `chart_type` (str, optional): Recommended chart type
-- `chart_data` (str, optional): Chart data
+- `chart_data` (str, optional): Chart data (unscaled for accuracy)
 - `framed_query` (str, optional): Processed query
+- `scaling_metadata` (Dict[str, Any], optional): Metadata about scaling applied
+  - `primary_scale` (str): Primary scale used (Thousands/Millions/Billions/Absolute)
+  - `scaled_values_count` (int): Number of values that were scaled
+  - `preserved_time_values` (List[str]): Time-based values that were protected from scaling
+  - `scaled_financial_values` (List[Dict]): Financial values that were scaled with original/scaled pairs
+  - `auto_detected_scales` (List[Dict]): General numbers that were auto-scaled
+- `raw_data` (Dict[str, Any], optional): Unscaled data for calculations and follow-up queries
+  - `calculations` (str): Original calculation text
+  - `chart_data` (str): Original chart data
+  - `original_answer` (str): Answer before scaling was applied
+
+**Scaling Behavior:**
+- Only the `answer` field receives intelligent text scaling
+- Years, quarters, months, dates are preserved without scaling
+- Financial values ($1,500,000) are scaled to appropriate units ($1.5M)
+- Large numbers (≥1000) are scaled based on glossary or default to millions
+- Chart data and calculations remain unscaled for accuracy
 
 ### SQLQueryResult
 **Individual SQL query execution result**

@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 import traceback
-import uuid
 from typing import Dict, List
 from urllib.parse import quote
 
@@ -16,14 +15,10 @@ settings = get_settings()
 
 MAX_RETRIES = 5  # Max number of retries
 RETRY_DELAY = 10  # Initial delay in seconds before retrying
-INGESTION_HOSTNAME = (
-    os.getenv("KG_HOSTNAME") if os.getenv("KG_HOSTNAME") else settings.kg_hostname
-)
+INGESTION_HOSTNAME = os.getenv("KG_HOSTNAME") if os.getenv("KG_HOSTNAME") else settings.kg_hostname
 SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
 # POST_KG_API_URL = "https://pep-cpgpt-cgf-knowledgegraph.global.gw01.aks01.eus.nonprod.azure.intra.pepsico.com"
-POST_KG_API_URL = (
-    os.getenv("KG_HOSTNAME") if os.getenv("KG_HOSTNAME") else settings.kg_hostname
-)
+POST_KG_API_URL = os.getenv("KG_HOSTNAME") if os.getenv("KG_HOSTNAME") else settings.kg_hostname
 CFG_SCHEMA = settings.cfg_schema
 CATALOG_NAME = settings.catalog_name
 
@@ -36,10 +31,7 @@ DELETE_TERMS_API_URL = INGESTION_HOSTNAME + "/api/v1/tlm/terms"
 
 
 class SDVS:
-
-    async def fetch_sql_data_domain(
-        self, sql_query: str, auth_token: str, logger, user_email
-    ) -> List[Dict]:
+    async def fetch_sql_data_domain(self, sql_query: str, auth_token: str, logger, user_email) -> List[Dict]:
         return await self.fetch_sql_data(sql_query, auth_token, logger, user_email)
 
     async def fetch_sql_data(self, sql_query: str, auth_token: str, logger, user_email) -> List[Dict]:
@@ -110,9 +102,7 @@ class SDVS:
                     )
                     await asyncio.sleep(2)
 
-    async def fetch_existing_terms(
-        self, domain_values_list: List[str], logger, user_email
-    ):
+    async def fetch_existing_terms(self, domain_values_list: List[str], logger, user_email):
         """Fetch existing terms from the glossary in chunks."""
         try:
             logger.info(
@@ -166,20 +156,15 @@ class SDVS:
                 )
 
                 # Combine the results from each chunk
-                combined_response.update(
-                    {str(item.get("term")).lower(): item for item in terms_response}
-                )
-                combined_original_case.extend(
-                    [str(item.get("term")) for item in terms_response]
-                )
+                combined_response.update({str(item.get("term")).lower(): item for item in terms_response})
+                combined_original_case.extend([str(item.get("term")) for item in terms_response])
 
             logger.info(
                 {
                     "before_data": {
                         "service_name": constants.SDVS_GET,
                         "action_type": "fetch_existing_terms completed",
-                        "total_chunks": (len(domain_values_list) + chunk_size - 1)
-                        // chunk_size,
+                        "total_chunks": (len(domain_values_list) + chunk_size - 1) // chunk_size,
                     },
                     "after_data": {"total_response_size": len(combined_response)},
                 }
@@ -333,9 +318,7 @@ class SDVS:
             logger.error(f"Error deleting term {glossary_id}: {e}")
             raise
 
-    def remove_duplicates_by_term(
-        self, input_list: List[Dict], logger, action_type: str = "A"
-    ) -> List[Dict]:
+    def remove_duplicates_by_term(self, input_list: List[Dict], logger, action_type: str = "A") -> List[Dict]:
         try:
             logger.debug(
                 {
@@ -356,27 +339,13 @@ class SDVS:
                 if term:
                     if term in unique_terms:
                         if action_type == "U":
-                            if len(
-                                obj.get("glossary_document", {}).get("businessType", [])
-                            ) > len(
-                                unique_terms[term]
-                                .get("glossary_document", {})
-                                .get("businessType", [])
-                            ):
+                            if len(obj.get("glossary_document", {}).get("businessType", [])) > len(unique_terms[term].get("glossary_document", {}).get("businessType", [])):
                                 unique_terms[term] = obj
                         elif action_type == "D":
-                            if len(
-                                obj.get("glossary_document", {}).get("businessType", [])
-                            ) < len(
-                                unique_terms[term]
-                                .get("glossary_document", {})
-                                .get("businessType", [])
-                            ):
+                            if len(obj.get("glossary_document", {}).get("businessType", [])) < len(unique_terms[term].get("glossary_document", {}).get("businessType", [])):
                                 unique_terms[term] = obj
                         else:
-                            if len(obj.get("businessType", [])) > len(
-                                unique_terms[term].get("businessType", [])
-                            ):
+                            if len(obj.get("businessType", [])) > len(unique_terms[term].get("businessType", [])):
                                 unique_terms[term] = obj
                     else:
                         unique_terms[term] = obj
@@ -396,9 +365,7 @@ class SDVS:
         except Exception as e:
             raise e
 
-    async def update_table_column_schema(
-        self, tables, action_ref, types, schema, logger, user_email
-    ) -> Dict:
+    async def update_table_column_schema(self, tables, action_ref, types, schema, logger, user_email) -> Dict:
         """Post new terms to the glossary."""
         try:
             logger.debug(
@@ -420,6 +387,7 @@ class SDVS:
                     "action_ref": json.loads(action_ref),
                     "types_ref": types,
                 },
+                headers={"x-user-email": "DVS"},
                 logger=logger,
             )
             logger.debug(
@@ -438,9 +406,7 @@ class SDVS:
             logger.error(f"Error posting terms: {e}")
             raise e
 
-    async def update_domain_values_schema(
-        self, tables, action_ref, types, schema, logger, user_email
-    ) -> Dict:
+    async def update_domain_values_schema(self, tables, action_ref, types, schema, logger, user_email) -> Dict:
         """Post new terms to the glossary."""
         try:
             logger.debug(
@@ -462,6 +428,7 @@ class SDVS:
                     "action_ref": json.loads(action_ref),
                     "types_ref": types,
                 },
+                headers={"x-user-email": "DVS"},
                 logger=logger,
             )
             logger.debug(
@@ -481,7 +448,6 @@ class SDVS:
             raise e
 
     async def get_schema(self, logger) -> Dict:
-
         try:
             logger.debug(
                 {
@@ -494,9 +460,7 @@ class SDVS:
                 }
             )
 
-            response = await timed_request(
-                "GET", POST_KG_API_URL + f"/api/v1/db/schema", logger=logger
-            )
+            response = await timed_request("GET", POST_KG_API_URL + "/api/v1/db/schema", headers={"x-user-email": "DVS"}, logger=logger)
             logger.debug(
                 {
                     "before_data": {
@@ -547,25 +511,19 @@ class SDVS:
 
                 sql_query = f"""select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
                             from {CATALOG_NAME}.{schema}.attributedomains;"""
-                
+
                 if os.getenv("KEYVAULT_ENV") in ["TEST-", ""]:
                     microsoft_token = settings.databricks_access_token
                 else:
-                    microsoft_token = await exchange_token(
-                        bearer_token, email, "sdvs_validation_job", logger
-                    )
+                    microsoft_token = await exchange_token(bearer_token, email, "sdvs_validation_job", logger)
 
-                domain_response = await self.fetch_sql_data_domain(
-                    sql_query, microsoft_token, logger, email
-                )
+                domain_response = await self.fetch_sql_data_domain(sql_query, microsoft_token, logger, email)
 
                 ref_table_query = f"""select TABLE_NM, COLUMN_NM, TYPE_NM as Type, TYPE_ACTION as Action
                                 from {CATALOG_NAME}.{CFG_SCHEMA}.attributedomaintypes;"""
                 ref_response = await self.fetch_sql_data(ref_table_query, microsoft_token, logger, email)
 
-                schema_ref_query = (
-                    f"""select * from {CATALOG_NAME}.{CFG_SCHEMA}.schemametadata;"""
-                )
+                schema_ref_query = f"""select * from {CATALOG_NAME}.{CFG_SCHEMA}.schemametadata;"""
                 response = await self.fetch_sql_data(schema_ref_query, microsoft_token, logger, email)
                 # print(response)
                 data = response
@@ -666,9 +624,7 @@ class SDVS:
                 action_ref = format_json(action_ref)
                 types = type_ref.values()
 
-                res = await self.update_table_column_schema(
-                    tables, action_ref, list(types), schema, logger, email
-                )
+                res = await self.update_table_column_schema(tables, action_ref, list(types), schema, logger, email)
                 logger.info(
                     {
                         "before_data": {
@@ -704,15 +660,9 @@ class SDVS:
                 ref_table = ref_response
 
                 ref_dict = {item[1]: item[3] for item in ref_table}
-                domain_values_list = [
-                    str(row[4])
-                    for row in response_data
-                    if ref_dict.get(row[2]) in ["C", "CD", "CDD"]
-                ]
+                domain_values_list = [str(row[4]) for row in response_data if ref_dict.get(row[2]) in ["C", "CD", "CDD"]]
 
-                existing_terms_dict, existing_terms_original_case = (
-                    await self.fetch_existing_terms(domain_values_list, logger, email)
-                )
+                existing_terms_dict, existing_terms_original_case = await self.fetch_existing_terms(domain_values_list, logger, email)
 
                 ref_type_dict = {item[1]: item[2] for item in ref_table}
 
@@ -727,27 +677,18 @@ class SDVS:
                         "CDD",
                     ]:
                         if existing_terms_dict.get(str(row[4]).lower()):
-                            if ref_type_dict.get(row[2]) not in existing_terms_dict.get(
-                                str(row[4]).lower()
-                            ).get("business_type"):
-
+                            if ref_type_dict.get(row[2]) not in existing_terms_dict.get(str(row[4]).lower()).get("business_type"):
                                 curr_term = existing_terms_dict.get(str(row[4]).lower())
-                                curr_term["businessType"] = curr_term.get(
-                                    "business_type", []
-                                )
+                                curr_term["businessType"] = curr_term.get("business_type", [])
                                 curr_type = str(ref_type_dict.get(row[2]))
                                 curr_id = curr_term.get("term")
 
                                 if update_payload_dict.get(curr_term.get("term")):
-                                    curr_term = update_payload_dict.get(
-                                        curr_term.get("term")
-                                    )
+                                    curr_term = update_payload_dict.get(curr_term.get("term"))
 
                                 new_type = []
                                 new_type.extend(curr_term["businessType"])
-                                if curr_type.lower() not in [
-                                    str(tp).lower() for tp in curr_type
-                                ]:
+                                if curr_type.lower() not in [str(tp).lower() for tp in curr_type]:
                                     new_type.append(curr_type)
                                 new_type = list(set(new_type))
 
@@ -771,7 +712,6 @@ class SDVS:
                                 update_payload_dict[curr_id] = curr_term_obj
 
                             if str(row[4]) not in existing_terms_original_case:
-
                                 curr_term = existing_terms_dict.get(str(row[4]).lower())
                                 curr_id = curr_term.get("term")
 
@@ -785,7 +725,6 @@ class SDVS:
                                     name_update_payload.append(obj)
 
                         else:
-
                             businessType = []
 
                             if add_payload_dict.get(str(row[4])):
@@ -808,9 +747,7 @@ class SDVS:
                             add_payload.append(obj)
 
                             add_payload_dict[str(row[4])] = businessType
-                unique_update_payload = self.remove_duplicates_by_term(
-                    update_payload, logger, "U"
-                )
+                unique_update_payload = self.remove_duplicates_by_term(update_payload, logger, "U")
                 unique_add_payload = self.remove_duplicates_by_term(add_payload, logger)
                 print("unique_update_payload", unique_update_payload)
                 print("unique_add_payload", unique_add_payload)
@@ -818,18 +755,12 @@ class SDVS:
                 batch_size = 5
 
                 # Process post terms
-                add_batches = [
-                    unique_add_payload[i : i + batch_size]
-                    for i in range(0, len(unique_add_payload), batch_size)
-                ]
+                add_batches = [unique_add_payload[i : i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
                 for batch in add_batches:
                     await self.post_terms(batch, logger, email)
 
                 # Process update terms
-                update_batches = [
-                    unique_update_payload[i : i + batch_size]
-                    for i in range(0, len(unique_update_payload), batch_size)
-                ]
+                update_batches = [unique_update_payload[i : i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
                 for batch in update_batches:
                     await self.update_terms(batch, logger, email)
 
@@ -874,35 +805,21 @@ class SDVS:
                 # print('terms_for_business_types_response',terms_for_business_types_response)
                 for type in type_list:
                     if ref_dict1.get(type.lower()) in ["CDD"]:
-                        terms_in_glossary = terms_for_business_types_response.get(
-                            type, []
-                        )
+                        terms_in_glossary = terms_for_business_types_response.get(type, [])
                         type = type.lower()
                         # print(type,'-terms_in_glossary-',terms_in_glossary)
-                        terms_in_sql = [
-                            str(term).lower()
-                            for term in sql_dict_type_value.get(type, [])
-                        ]
+                        terms_in_sql = [str(term).lower() for term in sql_dict_type_value.get(type, [])]
                         for curr_term in terms_in_glossary:
-
                             if curr_term.get("term").lower() not in terms_in_sql:
                                 # print('curr_term',curr_term)
                                 curr_id = curr_term.get("term")
                                 curr_name = curr_term.get("term")
-                                if update_payload_dict_for_delete.get(
-                                    curr_term.get("term")
-                                ):
-                                    curr_term = update_payload_dict_for_delete.get(
-                                        curr_term.get("term")
-                                    )
+                                if update_payload_dict_for_delete.get(curr_term.get("term")):
+                                    curr_term = update_payload_dict_for_delete.get(curr_term.get("term"))
 
                                 businessType = curr_term.get("businessType")
                                 if type in [str(tp).lower() for tp in businessType]:
-                                    businessType = [
-                                        item
-                                        for item in businessType
-                                        if item.lower() != type.lower()
-                                    ]
+                                    businessType = [item for item in businessType if item.lower() != type.lower()]
 
                                 if len(businessType):
                                     # cretae update payload
@@ -924,9 +841,7 @@ class SDVS:
                                     }
 
                                     update_payload_for_delete.append(obj)
-                                    update_payload_dict_for_delete[curr_id] = (
-                                        curr_term_obj
-                                    )
+                                    update_payload_dict_for_delete[curr_id] = curr_term_obj
 
                                 else:
                                     if curr_term in update_payload_for_delete:
@@ -934,19 +849,12 @@ class SDVS:
                                     delete_payload.append(curr_name)
 
                 # Removing duplicates for deletion updates
-                unique_update_payload_for_delete = self.remove_duplicates_by_term(
-                    update_payload_for_delete, logger, "D"
-                )
-                print(
-                    "unique_update_payload_for_delete", unique_update_payload_for_delete
-                )
+                unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, "D")
+                print("unique_update_payload_for_delete", unique_update_payload_for_delete)
                 print("delete_payload", delete_payload)
 
                 # Perform update operations for deletions
-                update_batches_for_delete = [
-                    unique_update_payload_for_delete[i : i + batch_size]
-                    for i in range(0, len(unique_update_payload_for_delete), batch_size)
-                ]
+                update_batches_for_delete = [unique_update_payload_for_delete[i : i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
                 for batch in update_batches_for_delete:
                     await self.update_terms(batch, logger, email)
 
@@ -982,9 +890,7 @@ class SDVS:
                         "after_data": {},
                     }
                 )
-                res = await self.update_domain_values_schema(
-                    tables, action_ref, list(types), schema, logger, email
-                )
+                res = await self.update_domain_values_schema(tables, action_ref, list(types), schema, logger, email)
                 logger.info(
                     {
                         "before_data": {
@@ -1026,9 +932,7 @@ class SDVS:
             if os.getenv("KEYVAULT_ENV") in ["TEST-", ""]:
                 microsoft_token = settings.databricks_access_token
             else:
-                microsoft_token = await exchange_token(
-                    bearer_token, email, "sdvs_validation_job", logger
-                )
+                microsoft_token = await exchange_token(bearer_token, email, "sdvs_validation_job", logger)
                 print(settings.databricks_access_token)
 
             # Track mismatch flags
@@ -1056,24 +960,13 @@ class SDVS:
                     f");"
                 )
 
-                domain_db_data = await self.fetch_sql_data_domain(
-                    domain_sql_query, microsoft_token, logger, email
-                )
+                domain_db_data = await self.fetch_sql_data_domain(domain_sql_query, microsoft_token, logger, email)
 
-                domain_db_data = [
-                    {"table": row[0], "column": row[1], "term": "" if row[2] is None else row[2]}
-                    for row in domain_db_data
-                    if not (row[0] == "hfm_pl_glbl_fct" and row[1] == "UNIT")
-                ]
+                domain_db_data = [{"table": row[0], "column": row[1], "term": "" if row[2] is None else row[2]} for row in domain_db_data if not (row[0] == "hfm_pl_glbl_fct" and row[1] == "UNIT")]
 
-                domain_kg_data = await self.fetch_from_kg(
-                    validation_type="domain", logger=logger, user_email=email
-                )
+                domain_kg_data = await self.fetch_from_kg(validation_type="domain", logger=logger, user_email=email)
 
-                domain_kg_data = [
-                    {"table": row["table"], "column": row["column"], "term": "" if row["term"] is None else row["term"]}
-                    for row in domain_kg_data
-                ]
+                domain_kg_data = [{"table": row["table"], "column": row["column"], "term": "" if row["term"] is None else row["term"]} for row in domain_kg_data]
 
                 domain_db_set = set((x["table"], x["column"], x["term"]) for x in domain_db_data)
                 domain_kg_set = set((x["table"], x["column"], x["term"]) for x in domain_kg_data)
@@ -1083,35 +976,18 @@ class SDVS:
 
                 if domain_only_in_db or domain_only_in_kg:
                     domain_mismatch_found = True
-                    domain_validation.append({
-                        "schema": schema,
-                        "only_in_db": [
-                            {"table": t, "column": c, "term": v}
-                            for (t, c, v) in domain_only_in_db
-                        ],
-                        "only_in_kg": [
-                            {"table": t, "column": c, "term": v}
-                            for (t, c, v) in domain_only_in_kg
-                        ]
-                    })
+                    domain_validation.append({"schema": schema, "only_in_db": [{"table": t, "column": c, "term": v} for (t, c, v) in domain_only_in_db], "only_in_kg": [{"table": t, "column": c, "term": v} for (t, c, v) in domain_only_in_kg]})
 
             # -------------------- SCHEMA VALIDATION --------------------
             schema_sql_query = f"SELECT * FROM {CATALOG_NAME}.{CFG_SCHEMA}.schemametadata;"
 
-            schema_db_data = await self.fetch_sql_data_domain(
-                schema_sql_query, microsoft_token, logger, email
-            )
+            schema_db_data = await self.fetch_sql_data_domain(schema_sql_query, microsoft_token, logger, email)
 
-            schema_headers = [
-                "table_name", "column_name", "column_type", "key_type",
-                "ref_table", "ref_column", "table_desc", "column_desc"
-            ]
+            schema_headers = ["table_name", "column_name", "column_type", "key_type", "ref_table", "ref_column", "table_desc", "column_desc"]
 
             schema_db_data = [dict(zip(schema_headers, row)) for row in schema_db_data]
 
-            schema_kg_data = await self.fetch_from_kg(
-                validation_type="schema", logger=logger, user_email=email
-            )
+            schema_kg_data = await self.fetch_from_kg(validation_type="schema", logger=logger, user_email=email)
 
             schema_compare_keys = ["table_name", "column_name", "ref_table"]
             schema_db_dict = {}
@@ -1139,34 +1015,18 @@ class SDVS:
                 elif kg_entry and not db_entry:
                     schema_differences.append({"type": "missing_in_db", "entry": kg_entry})
                 elif db_entry != kg_entry:
-                    schema_differences.append({
-                        "type": "mismatch",
-                        "key": key,
-                        "db_entry": db_entry,
-                        "kg_entry": kg_entry
-                    })
+                    schema_differences.append({"type": "mismatch", "key": key, "db_entry": db_entry, "kg_entry": kg_entry})
 
             if schema_differences:
                 schema_mismatch_found = True
-                schema_validation.append({
-                    "schema": CFG_SCHEMA,
-                    "differences": schema_differences
-                })
+                schema_validation.append({"schema": CFG_SCHEMA, "differences": schema_differences})
 
             # -------------------- FINAL RETURN --------------------
-            return {
-                "messages": {
-                    "domain_validation": "mismatch_found" if domain_mismatch_found else "success",
-                    "schema_validation": "mismatch_found" if schema_mismatch_found else "success"
-                },
-                "domain_validation": domain_validation,
-                "schema_validation": schema_validation
-            }
+            return {"messages": {"domain_validation": "mismatch_found" if domain_mismatch_found else "success", "schema_validation": "mismatch_found" if schema_mismatch_found else "success"}, "domain_validation": domain_validation, "schema_validation": schema_validation}
 
         except Exception as e:
             logger.error(f"Validation job failed: {e}")
             raise
-
 
     async def fetch_from_kg(self, validation_type: str, logger, user_email: str) -> List[Dict]:
         max_retries = 3
@@ -1176,53 +1036,62 @@ class SDVS:
 
         while attempt < max_retries:
             try:
-                logger.debug({
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "fetch_from_kg initiated",
-                        "received_input": {"validation_type": validation_type},
-                    },
-                    "after_data": {},
-                })
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "fetch_from_kg initiated",
+                            "received_input": {"validation_type": validation_type},
+                        },
+                        "after_data": {},
+                    }
+                )
 
                 kg_response = await timed_request(
                     "GET",
                     POST_KG_API_URL + "/api/v2/sdvs/validation",
                     params={"validation_type": validation_type},
                     payload={"user_id": user_email},
+                    headers={"x-user-email": "DVS"},
                     logger=logger,
                 )
 
-                logger.debug({
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": constants.SDVS_VALIDATE_GET,
-                        "received_input": {"validation_type": validation_type},
-                    },
-                    "after_data": {"response": kg_response.get(response_key, [])},
-                })
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": constants.SDVS_VALIDATE_GET,
+                            "received_input": {"validation_type": validation_type},
+                        },
+                        "after_data": {"response": kg_response.get(response_key, [])},
+                    }
+                )
 
                 return kg_response.get(response_key, [])
 
             except Exception as e:
                 attempt += 1
                 if attempt >= max_retries:
-                    logger.error({
-                        "before_data": {
-                            "service_name": constants.SDVS_GET,
-                            "action_type": constants.SDVS_VALIDATE_GET,
-                            "received_input": {"validation_type": validation_type},
-                        },
-                        "after_data": {"error": str(e)},
-                    })
+                    logger.error(
+                        {
+                            "before_data": {
+                                "service_name": constants.SDVS_GET,
+                                "action_type": constants.SDVS_VALIDATE_GET,
+                                "received_input": {"validation_type": validation_type},
+                            },
+                            "after_data": {"error": str(e)},
+                        }
+                    )
                     raise e
                 else:
-                    logger.info({
-                        "before_data": {
-                            "service_name": constants.SDVS_GET,
-                            "action_type": constants.SDVS_VALIDATE_GET,
-                            "received_input": {"validation_type": validation_type},
-                        },
-                        "after_data": {"attempt": attempt},
-                    })
+                    logger.info(
+                        {
+                            "before_data": {
+                                "service_name": constants.SDVS_GET,
+                                "action_type": constants.SDVS_VALIDATE_GET,
+                                "received_input": {"validation_type": validation_type},
+                            },
+                            "after_data": {"attempt": attempt},
+                        }
+                    )
                     await asyncio.sleep(2)

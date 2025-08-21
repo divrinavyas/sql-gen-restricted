@@ -34,8 +34,11 @@ This document provides a comprehensive reference for all public API endpoints ex
   - `sql_outputs`: List of SQL query results grouped by sub-master
     - Each group contains `sub_master` (str) and `queries` array with SQLQueryResult objects
     - SQLQueryResult includes: user_query, sql_query, response, assumptions, status, error (if any), is_empty flag
-  - `summary_response`: LLM-generated summary (SummaryResponse object)
-    - Fields: answer, calculations, assumptions, glossary, additional_information, chart_type, chart_data, framed_query
+  - `summary_response`: LLM-generated summary with intelligent scaling (SummaryResponse object)
+    - `answer`: User-facing text with intelligently scaled numeric values (preserves years/quarters/months)
+    - `calculations`, `chart_data`: Raw unscaled data for accuracy
+    - `scaling_metadata`: Details about what scaling was applied
+    - `raw_data`: Original unscaled content for follow-up processing
   - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time
 - **Authentication:** Required
 - **Error Codes:** 400 (Bad Request), 404 (Not Found), 500 (Internal Error)

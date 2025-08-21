@@ -67,6 +67,7 @@ class MongoAdapter:
                 ),
                 connectTimeoutMS=kwargs.get("connect_timeout_ms", 30000),
                 retryWrites=True,
+                tls=True
             )
             end_time = time.time()
             time_taken = end_time - start_time
