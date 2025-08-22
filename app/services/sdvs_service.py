@@ -512,7 +512,7 @@ class SDVS:
                 sql_query = f"""select SK_DMN_ID, TABLE_NM, COLUMN_NM, COLUMN_TYPE, COLUMN_VALUE
                             from {CATALOG_NAME}.{schema}.attributedomains;"""
 
-                if os.getenv("KEYVAULT_ENV") in ["TEST-", ""]:
+                if os.getenv("KEYVAULT_ENV") in ["TEST-", "", "CGPT-PP-"]:
                     microsoft_token = settings.databricks_access_token
                 else:
                     microsoft_token = await exchange_token(bearer_token, email, "sdvs_validation_job", logger)
