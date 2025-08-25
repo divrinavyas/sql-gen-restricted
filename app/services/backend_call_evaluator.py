@@ -1,8 +1,6 @@
 import json
 import numbers
-import re
 import time
-import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -36,9 +34,14 @@ class BackendCallEvaluator:
         prompt_lines = []
 
         # Fetch recent messages
-        recent_messages = await self.chat_history.get_conversation_messages(
-            n_messages=30
-        )
+        recent_messages = await self.chat_history.get_conversation_messages(n_messages=30)
+        first_query = recent_messages is None
+
+        if first_query:
+            # Handle first query case
+            # TODO - Give a call to LLama 3.3 through PepXLlama and classify the
+            # intent as seeking help or not. If yes, then use the prompt to classify the
+            pass
 
         if recent_messages and recent_messages.get("messages"):
             messages = sorted(
@@ -58,9 +61,7 @@ class BackendCallEvaluator:
 
                     if previous_rephrased_query is None:
                         previous_rephrased_query = content.get("rephrased_query")
-                        context_bundle["previous_rephrased_query"] = (
-                            previous_rephrased_query
-                        )
+                        context_bundle["previous_rephrased_query"] = previous_rephrased_query
 
                 elif role == "assistant" and previous_assistant_response is None:
                     previous_assistant_response = content
@@ -98,9 +99,7 @@ class BackendCallEvaluator:
                     dataframes = {}
                     prompt_lines = []
                     df_counter = 1
-                    for i, group in enumerate(
-                        context_bundle.get("previous_groups_info", []), 1
-                    ):
+                    for i, group in enumerate(context_bundle.get("previous_groups_info", []), 1):
                         group_label = group.get("group_label", f"group_{i}")
                         if group_label not in dataframes:
                             dataframes[group_label] = {}
@@ -113,15 +112,11 @@ class BackendCallEvaluator:
                                 sql_response = query.get("response", [])
                                 if isinstance(sql_response, pd.DataFrame):
                                     if sql_response.empty:
-                                        self.logger.warning(
-                                            f"Group {group_label} had no SQL response rows; skipping calculation."
-                                        )
+                                        self.logger.warning(f"Group {group_label} had no SQL response rows; skipping calculation.")
                                         continue
                                 else:
                                     if not sql_response:
-                                        self.logger.warning(
-                                            f"Group {group_label} had no SQL response rows; skipping calculation."
-                                        )
+                                        self.logger.warning(f"Group {group_label} had no SQL response rows; skipping calculation.")
                                         continue
 
                                 df = pd.DataFrame(sql_response)
@@ -130,41 +125,24 @@ class BackendCallEvaluator:
                                 df_string += f"# dataframe name: {df_name}\n{df.to_string(index=False)}\n\n"
                                 df_counter += 1  # increment globally
 
-                            prompt_lines.append(
-                                f"### group: {group_label}\n{df_string}"
-                            )
+                            prompt_lines.append(f"### group: {group_label}\n{df_string}")
 
                         except Exception as e:
-                            self.logger.warning(
-                                f"Failed to process group {group_label}: {e}"
-                            )
+                            self.logger.warning(f"Failed to process group {group_label}: {e}")
                             continue
 
                 # Exit early once both user query and assistant response are found and processed
-                if (
-                    previous_user_query is not None
-                    and previous_assistant_response is not None
-                ):
+                if previous_user_query is not None and previous_assistant_response is not None:
                     break
-        
-        prompt_lines_str = (
-            "\n".join(prompt_lines) if prompt_lines else "# No previous data available."
-        )
+
+        prompt_lines_str = "\n".join(prompt_lines) if prompt_lines else "# No previous data available."
 
         # Add processed info into context_bundle
-        context_bundle.update(
-            {"previous_dataframes": dataframes, "prompt_lines": prompt_lines_str}
-        )
+        context_bundle.update({"previous_dataframes": dataframes, "prompt_lines": prompt_lines_str})
 
         # Check if there are any dataframes with rows
-        dataframes_present = any(
-            isinstance(df, pd.DataFrame) and not df.empty
-            for group_dfs in context_bundle.get("previous_dataframes", {}).values()
-            for df in group_dfs.values()
-        )
-        previous_response_type = context_bundle.get(
-            "previous_backend_response", {}
-        ).get("response_type")
+        dataframes_present = any(isinstance(df, pd.DataFrame) and not df.empty for group_dfs in context_bundle.get("previous_dataframes", {}).values() for df in group_dfs.values())
+        previous_response_type = context_bundle.get("previous_backend_response", {}).get("response_type")
 
         if dataframes_present and previous_response_type != "ambiguity_clarification":
             # Prepare LLM prompt
@@ -194,12 +172,8 @@ class BackendCallEvaluator:
             if isinstance(llm_response_str, str):
                 try:
                     llm_decision = json.loads(llm_response_str.strip().strip("`"))
-                    is_backend_call_needed = llm_decision.get(
-                        "backend_call_needed", True
-                    )
-                    rephrased_query = (
-                        llm_decision.get("rephrased_query") or self.payload.query
-                    )
+                    is_backend_call_needed = llm_decision.get("backend_call_needed", True)
+                    rephrased_query = llm_decision.get("rephrased_query") or self.payload.query
                 except json.JSONDecodeError as e:
                     self.logger.error(f"Failed to parse LLM response as JSON: {e}")
                     raise ValueError("LLM did not return valid JSON.")
@@ -267,17 +241,26 @@ class BackendCallEvaluator:
             Respond with a valid JSON only — do not wrap your response in quotes, code blocks, or markdown.
         """
 
+    def is_seeking_help_prompt(self, query: str) -> str:
+        return """
+            You are a reasoning assistant helping to determine if the user is seeking help through the question.    
+        """
+
+    def get_help_response_prompt(self, query: str) -> str:
+        return """
+            You are a reasoning assistant helping to provide guidance or resources when a user is seeking help through their question.
+        """
+
 
 async def process_previous_messages(
     auth_token: str,
-    query: str, 
+    query: str,
     rephrased_query: str,
     context_bundle,
     logger,
 ) -> Tuple[BackendResponse, List[Dict[str, Any]], str, Any, List[Dict[str, Any]]]:
-    
     calc_result = context_bundle.get("previous_group_calculations_results", {})
-    
+
     if not query == context_bundle.get("previous_user_query", ""):
         final_prompt = context_bundle.get("prompt_lines", "")
         final_prompt += f"\n\n# Goal: Answer the following question from the table(s) above.\n{rephrased_query}"
@@ -425,18 +408,14 @@ async def process_calculations_for_follow_up(auth_token, data, dataframes, logge
                 eval_duration = time.time() - calc_start
                 break  # success
             except Exception as e:
-                logger.warning(f"Eval error on attempt {retries+1}: {e}")
+                logger.warning(f"Eval error on attempt {retries + 1}: {e}")
                 expression_error = str(e)
                 retries += 1
                 if retries >= max_retries:
                     break
 
                 # Retry with new prompt including error feedback
-                retry_prompt = (
-                    prompt
-                    + f"\n\n# The previous expression failed with error:\n{expression_error}\n"
-                    + f"# The failed expression was:\n{expression}"
-                )
+                retry_prompt = prompt + f"\n\n# The previous expression failed with error:\n{expression_error}\n" + f"# The failed expression was:\n{expression}"
 
                 logger.debug("Retrying with updated prompt:\n" + retry_prompt)
                 response = await llama.invoke(retry_prompt)
@@ -476,8 +455,7 @@ async def process_calculations_for_follow_up(auth_token, data, dataframes, logge
         return {
             "mathematical_analysis": {
                 "suggested_expression": expression,
-                "calculations": {
-                    "custom_expression": normalized_result},
+                "calculations": {"custom_expression": normalized_result},
             },
             "original_data": data,
             "dataframes_used": list(local_dict.keys()),
@@ -491,8 +469,7 @@ async def process_calculations_for_follow_up(auth_token, data, dataframes, logge
         return {
             "mathematical_analysis": {
                 "suggested_expression": "",
-                "calculations": {
-                    "custom_expression": ""},
+                "calculations": {"custom_expression": ""},
                 "custom_expression_error": str(e),
             },
             "original_data": data,
