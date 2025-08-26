@@ -6,11 +6,11 @@ import pandas as pd
 
 from app.models.query import BackendResponse
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
+from app.utils.dataframe_operations import transform_column_names_for_display
 from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
-from app.utils.per_volume_checker import is_per_volume_question
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
-from app.utils.dataframe_operations import transform_column_names_for_display
+from app.utils.per_volume_checker import is_per_volume_question
 from app.utils.timed_request import timed_request
 
 settings = get_settings()
@@ -42,16 +42,53 @@ async def process_groups(
     sql_time_total = 0
     llm_time_total = 0
 
-    tasks = []
-    task_to_label = {}
-    # Collect groups that need calculation only (no data retrieval)
+    # Separate groups into batches for processing
+    groups_needing_data = []
     false_groups = []
 
+    # First, categorize all groups
     for group_label, group_info in sql_queries_groups.items():
         status = group_info.get("status", 500)
         needs_data = group_info.get("needs_data_retrieval", True)
 
         if status == 200 and needs_data:
+            groups_needing_data.append((group_label, group_info))
+        elif not needs_data:
+            # TODO: This should come from GPT model and not hardcoded
+            benefactor_groups = [str(int(group_label) - 2), str(int(group_label) - 1)]
+            false_groups.append(
+                {
+                    "label": group_label,
+                    "info": group_info,
+                    "calculation_expr": group_info.get("calculation"),
+                    "group_labels_of_benefactor_groups_of_this_false_group": benefactor_groups,
+                }
+            )
+
+    if not groups_needing_data and not false_groups:
+        return [], 0, 0  # Return empty list instead of empty dict
+
+    # Process groups in batches to prevent overwhelming Databricks
+    BATCH_SIZE = 8
+    BATCH_SLEEP_DURATION = 2  # seconds between batches
+
+    logger.info(f"Processing {len(groups_needing_data)} groups in batches of {BATCH_SIZE}")
+
+    labeled_results = {}
+
+    # Process groups in batches
+    for i in range(0, len(groups_needing_data), BATCH_SIZE):
+        batch = groups_needing_data[i : i + BATCH_SIZE]
+        batch_number = (i // BATCH_SIZE) + 1
+        total_batches = (len(groups_needing_data) + BATCH_SIZE - 1) // BATCH_SIZE
+
+        logger.info(f"Processing batch {batch_number}/{total_batches} with {len(batch)} groups")
+
+        # Create tasks for current batch
+        batch_tasks = []
+        batch_task_to_label = {}
+
+        for group_label, group_info in batch:
             task = asyncio.create_task(
                 process_group(
                     group_info,
@@ -64,26 +101,22 @@ async def process_groups(
                     logger,
                 )
             )
-            task_to_label[task] = group_label
-            tasks.append(task)
-        elif not needs_data:
-            false_groups.append(
-                {
-                    "label": group_label,
-                    "info": group_info,
-                    "calculation_expr": group_info.get("calculation"),
-                    "group_labels_of_benefactor_groups_of_this_false_group": [str(int(group_label)-2), str(int(group_label)-1)], #TODO: This should come from GPT model and not hardcoded
-                }
-            )
+            batch_task_to_label[task] = group_label
+            batch_tasks.append(task)
 
-    if not tasks and not false_groups:
-        return [], 0, 0  # Return empty list instead of empty dict
+        # Execute current batch
+        batch_results = await asyncio.gather(*batch_tasks, return_exceptions=True)
 
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+        # Store results from current batch
+        for task, result in zip(batch_tasks, batch_results):
+            labeled_results[batch_task_to_label[task]] = result
 
-    labeled_results = {
-        task_to_label[task]: result for task, result in zip(tasks, results)
-    }
+        logger.info(f"Completed batch {batch_number}/{total_batches}")
+
+        # Sleep between batches (except after the last batch)
+        if i + BATCH_SIZE < len(groups_needing_data):
+            logger.info(f"Sleeping for {BATCH_SLEEP_DURATION} seconds before next batch...")
+            await asyncio.sleep(BATCH_SLEEP_DURATION)
 
     processed_results = []
     calculation_inputs = []
@@ -103,9 +136,7 @@ async def process_groups(
         llm_time_total += llm_time
 
         # Save results for use by false groups
-        calculation_inputs.append(
-            {"group_label": group_label, "calculation_result": calc_results}
-        )
+        calculation_inputs.append({"group_label": group_label, "calculation_result": calc_results})
 
     # Process each "false" group separately
     for false_group in false_groups:
@@ -119,24 +150,18 @@ async def process_groups(
             value = None
 
             try:
-                value = result["mathematical_analysis"]["calculations"][
-                    "custom_expression"
-                ]
+                value = result["mathematical_analysis"]["calculations"]["custom_expression"]
                 # Only create DataFrame if value is a valid data structure
                 if isinstance(value, (list, dict)) and value:
                     dataframes[f"df_{dataframe_idx}"] = pd.DataFrame(value)
                     dataframe_idx += 1
                 elif isinstance(value, str):
                     # Log that we're skipping DataFrame creation for string values
-                    logger.debug(
-                        f"Skipping DataFrame creation for string value: {value}"
-                    )
+                    logger.debug(f"Skipping DataFrame creation for string value: {value}")
             except (KeyError, IndexError, TypeError):
                 pass
 
-            prompt_lines.append(
-                f"### group: {item['group_label']}\n- calculation_result: {value}"
-            )
+            prompt_lines.append(f"### group: {item['group_label']}\n- calculation_result: {value}")
 
         data_prompt = "\n\n".join(prompt_lines)
 
@@ -149,9 +174,7 @@ async def process_groups(
             f"The groups listed above contain the intermediate values required to perform this calculation."
         )
 
-        false_group_result, false_group_llm_time = await process_calculations_for_group(
-            llm_auth_token, data_prompt, logger, dataframes, sort_on, group_level=True
-        )
+        false_group_result, false_group_llm_time = await process_calculations_for_group(llm_auth_token, data_prompt, logger, dataframes, sort_on, group_level=True)
 
         false_group_result["group_labels_of_benefactor_groups_of_this_false_group"] = false_group["group_labels_of_benefactor_groups_of_this_false_group"]
 
@@ -174,9 +197,7 @@ async def process_group(
     logger.info("processing group")
     sql_queries = group_obj.get("sql_response", [])
     calculation_expressions = group_obj.get("calculation")
-    calculation_expressions = [
-        e.strip() for e in calculation_expressions if isinstance(e, str) and e.strip()
-    ]
+    calculation_expressions = [e.strip() for e in calculation_expressions if isinstance(e, str) and e.strip()]
     volume_flag = False
     volume_subquery_label = ""
     if calculation_expressions:
@@ -190,15 +211,9 @@ async def process_group(
     sql_time_total = 0  # Initialize SQL time accumulator
     llm_time_total = 0  # Initialize LLM time accumulator
     # Process SQL queries in parallel with error handling
-    sql_tasks = [
-        process_sql_query(query_obj, user_id, conversation_id, sql_auth_token, logger)
-        for query_obj in sql_queries
-        if query_obj.get("type") == "sql"
-    ]
+    sql_tasks = [process_sql_query(query_obj, user_id, conversation_id, sql_auth_token, logger) for query_obj in sql_queries if query_obj.get("type") == "sql"]
 
-    logger.debug(
-        f"SQL queries: {[{k: v for k, v in s.items() if k != 'filled_in_prompt'} for s in sql_queries if s.get('type') == 'sql']}"
-    )
+    logger.debug(f"SQL queries: {[{k: v for k, v in s.items() if k != 'filled_in_prompt'} for s in sql_queries if s.get('type') == 'sql']}")
     # Gather results without raising exceptions immediately
     sql_results = await asyncio.gather(*sql_tasks, return_exceptions=True)
     logger.debug(f"SQL results: {sql_results}")
@@ -216,11 +231,7 @@ async def process_group(
     logger.info(f"calulation_expressions: {calculation_expressions}")
     logger.info(f"volume_flag: {volume_flag}")
     # Only dominant volume units should be passed to calculations
-    if (
-        calculation_expressions
-        and volume_flag
-        and is_per_volume_question(user_original_question)
-    ):
+    if calculation_expressions and volume_flag and is_per_volume_question(user_original_question):
         for sql_output in sql_outputs:
             if sql_output.get("sql_query_label") == volume_subquery_label:
                 df = sql_output.get("response")
@@ -230,13 +241,9 @@ async def process_group(
                         df = filter_by_dominant_unit(df, logger)
                         sql_output["response"] = df
                     except Exception as e:
-                        logger.warning(
-                            f"Could not apply volume unit filter: {e}. Using original data."
-                        )
+                        logger.warning(f"Could not apply volume unit filter: {e}. Using original data.")
                 else:
-                    logger.warning(
-                        f"Skipping volume filter for empty DataFrame in label {volume_subquery_label}"
-                    )
+                    logger.warning(f"Skipping volume filter for empty DataFrame in label {volume_subquery_label}")
 
     if calculation_expressions:
         try:
@@ -253,63 +260,42 @@ async def process_group(
 
                     # Check if this query has actual data
                     is_empty = sql.get("is_empty", False)
-                    if (
-                        not is_empty
-                        and isinstance(response_values, pd.DataFrame)
-                        and not response_values.empty
-                    ):
+                    if not is_empty and isinstance(response_values, pd.DataFrame) and not response_values.empty:
                         has_actual_data = True
                         dataframes[f"df_{str(df_idx)}"] = response_values
                         df_idx += 1
                         # Transform column names for better display before converting to markdown
-                        response_values_display = transform_column_names_for_display(
-                            response_values
-                        )
+                        response_values_display = transform_column_names_for_display(response_values)
                         response_md = df_to_markdown(response_values_display)
                     else:
                         # Handle empty data case
                         response_md = "No data found for this query."
 
-                    prompt_parts.append(
-                        f"### query_label: {label}\n"
-                        f"- sub_query: {question}\n"
-                        f"- answer (as table):\n{response_md}\n"
-                    )
+                    prompt_parts.append(f"### query_label: {label}\n- sub_query: {question}\n- answer (as table):\n{response_md}\n")
 
             if len(prompt_parts):
                 data = "\n".join(prompt_parts)
-                data = (
-                    data
-                    + f"\n reference calculation expression: {calculation_expressions}"
-                )
+                data = data + f"\n reference calculation expression: {calculation_expressions}"
 
                 # Only perform calculations if we have actual data
                 if has_actual_data:
                     (
                         calculations_results,
                         group_llm_time,
-                    ) = await process_calculations_for_group(
-                        llm_auth_token, data, logger, dataframes, sort_on
-                    )
+                    ) = await process_calculations_for_group(llm_auth_token, data, logger, dataframes, sort_on)
                     llm_time_total += group_llm_time  # Accumulate LLM time
                 else:
-                    logger.warning(
-                        "All queries returned empty data - creating empty calculations result"
-                    )
+                    logger.warning("All queries returned empty data - creating empty calculations result")
                     calculations_results = {
                         "mathematical_analysis": {
                             "suggested_expression": calculation_expressions,
-                            "calculations": {
-                                "custom_expression": "No data available for calculations"
-                            },
+                            "calculations": {"custom_expression": "No data available for calculations"},
                         },
                         "original_data": "No data found in any of the sub-queries",
                         "interpretation": "Unable to perform calculations due to lack of data",
                     }
             else:
-                logger.warning(
-                    "Skipping calculations for group - no valid data available"
-                )
+                logger.warning("Skipping calculations for group - no valid data available")
         except Exception as e:
             logger.error(f"Error processing calculations: {e}")
             calculations_results = {}
@@ -332,9 +318,7 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
     try:
         # Time only the actual SQL execution
         sql_start_time = time.time()
-        logger.info(
-            f"SQL Execution started at {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(sql_start_time))}"
-        )
+        logger.info(f"SQL Execution started at {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(sql_start_time))}")
         sql_response = await timed_request(
             method="POST",
             url=SQL_EXEC_API_URL,
@@ -348,17 +332,11 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
             logger=logger,
         )
         sql_time = time.time() - sql_start_time
-        logger.info(
-            f"SQL Execution completed at {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))}. Time taken: {sql_time:.4f}s"
-        )
+        logger.info(f"SQL Execution completed at {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))}. Time taken: {sql_time:.4f}s")
 
         # Check if the response indicates an error
-        if ("error" in sql_response and sql_response["error"] is not None) or (
-            "code" in sql_response and sql_response["code"] != 200
-        ):
-            raise Exception(
-                f"SQL execution failed: {sql_response.get('error', 'Unknown error')}"
-            )
+        if ("error" in sql_response and sql_response["error"] is not None) or ("code" in sql_response and sql_response["code"] != 200):
+            raise Exception(f"SQL execution failed: {sql_response.get('error', 'Unknown error')}")
 
         response_data = sql_response.get("data", [])
 
@@ -408,9 +386,7 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
     return sql_outputs, sql_time
 
 
-async def process_calculations_for_group(
-    auth_token, data, logger, dataframes, sort_on, group_level=False
-):
+async def process_calculations_for_group(auth_token, data, logger, dataframes, sort_on, group_level=False):
     analyzer = UniversalDataAnalyzer(logger)
     calculations_results = {}
     llm_time = 0  # Initialize LLM time
@@ -420,9 +396,7 @@ async def process_calculations_for_group(
         llm_start_time = time.time()
 
         # Process calculations in parallel
-        calculations_results = await analyzer.analyze_data(
-            auth_token, data, dataframes, group_level, sort_on
-        )
+        calculations_results = await analyzer.analyze_data(auth_token, data, dataframes, group_level, sort_on)
         # Calculate LLM processing time
         llm_time = time.time() - llm_start_time
     except Exception as e:
@@ -432,15 +406,12 @@ async def process_calculations_for_group(
             "dataframes_used": list(dataframes.keys()) if dataframes else [],
             "mathematical_analysis": {
                 "suggested_expression": "",
-                "calculations": {
-                    "custom_expression": [],
-                    "custom_expression_error": str(e)
-                },
+                "calculations": {"custom_expression": [], "custom_expression_error": str(e)},
             },
             "interpretation": f"Error occurred during analysis: {str(e)}",
             "llama_initialization-time": 0,
             "pepgenx_math_time": 0,
-            "error": str(e)
+            "error": str(e),
         }
 
     return calculations_results, llm_time
