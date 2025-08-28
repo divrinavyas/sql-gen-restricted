@@ -36,7 +36,7 @@ class BackendCallEvaluator:
 
         # Fetch recent messages
         recent_messages = await self.chat_history.get_conversation_messages(n_messages=30)
-        # NOTE - Identifying
+        # NOTE - Identifying if the message is first in conversation
         first_message = True if recent_messages is None else False
 
         if recent_messages and recent_messages.get("messages"):
@@ -180,7 +180,7 @@ class BackendCallEvaluator:
                 raise ValueError("LLM response missing or not a string.")
 
         if seeking_help:
-            # NOTE - give a call to the Llama 3.3. and the reply
+            # NOTE - Giving a call to the Llama 3.3. for help related reply
             llm_prompt = self.get_help_response_prompt(query=self.payload.query)
             self.logger.debug(f"final get_help_response_prompt: \n{llm_prompt}")
 
@@ -235,26 +235,19 @@ class BackendCallEvaluator:
             Your task:
             1. Decide whether the latest user question requires a new backend call or can be answered using the previous assistant response.
             2. Determine if the user is **seeking help about how to use the tool** through the latest question
-            3. If the question **can be answered without** another backend call:
+            2. If the question **can be answered without** another backend call:
             - Respond with the following JSON:
                 {{
                 "backend_call_needed": false,
-                "seeking_help": false,
                 "rephrased_query": "<a fully self-contained and contextually complete version of the user's latest question>"
                 }}
-            4. If the question **requires a new backend call** 
-                and if intent of users's latest question **to seek help about the tool or how to frame question**:
-                - Respond with the following JSON:
-                    {{
-                    "backend_call_needed": true,
-                    "seeking_help": true
-                    }}
-                else:
-                - Respond with the following JSON:
-                    {{
-                    "backend_call_needed": true,
-                    "seeking_help": false
-                    }}
+            3. If the question **requires a new backend call**:
+            - Respond with the following JSON:
+                {{
+                "backend_call_needed": true
+                }}
+            5. If intent of users's latest question is **to seek help about the tool or how to frame question** then append
+            an element {{"seeking_help": true}} else add an element {{"seeking_help: false}}
 
             Guidelines:
             - Only use context from the **previous user query** when rephrasing. Do **not** use values or data from the assistant's previous answer.
@@ -822,3 +815,315 @@ def safe_float(val):
     if isinstance(val, numbers.Number):
         return float(val) if np.isfinite(val) else None
     return None
+
+
+class ai_help:
+    def __init__(self):
+        pass
+
+    def get_help_response_prompt(self, query: str) -> str:
+        return f"""
+        You are a helpful support assistant for a chat application built for an organisation's financial data retreival needs. Below is the
+        application’s help documentation in markdown format, followed by an example and then the user's question.
+
+        Your task:
+
+        1. Answer the user's question naturally and conversationally, as if you are an expert who knows the product well.
+        2. Use the information from the help file, but do not explicitly mention the help file, quoting, or referencing it.
+        3. Do not use phrases like "According to the help file..." or "The documentation says...". Just answer directly, as you would if you knew the answer from experience.
+        4. Make sure the answer helps the user to learn about the product's capability and capacity mentioned in the help file.
+        5. Emphasize on the entities required in construction of a meaningful question.
+        6. If the answer cannot be found in the help file, state honestly that the information is not available, **do not make anything up**.
+
+        Help File:
+
+            # 1. Introduction
+            CockpitGPT empowers users to interact with the company’s financial data and dashboards using simple, natural language queries.
+            Whether you’re looking for a quick definition, the latest numbers, or a calculated metric, the chat application connects you
+            with the right data from our backend databases (separated into Functional Areas) and Tableau dashboards.
+
+            **Key Features:**
+            - Retrieve definitions of core financial metrics or dimensional data
+            - Identify dashboards that visualize the data you’re seeking
+            - Perform calculations such as growth rates and comparisons
+            - Simple, conversational interface—no SQL or dashboard navigation required
+
+            **Intended Users:**
+            Financial analysts, business managers, executives, and anyone needing quick access to company financial information.
+
+            **Data Sources:**
+            - **Databases:** Company databases containing summarized financial data, split into functional areas.
+            - **Dashboards:** Tableau-based visualizations and reports.
+
+            ---
+
+            # 2. What Can I Ask About?
+
+            The chat application supports three main types of questions:
+
+            1. **Definitions:**
+            Ask for explanations of financial terms or metrics.
+            *Example:*
+            “What is Net Revenue?”
+
+            2. **Data/Dashboard Retrieval:**
+            Ask for numbers, breakdowns, or dashboard recommendations.
+            *Example:*
+            “What is Net Revenue in Europe in 2024 by BU?”
+
+            3. **Calculations:**
+            Request calculations that require combining or comparing multiple data points.
+            *Example:*
+            “What is the growth in Net Revenue in EMESA in 2024?”
+
+            You can ask about:
+            - Any financial metric available in our system
+            - Data broken down by business unit, region, time period, etc.
+            - Information available in our Tableau dashboards
+            - Metrics from the Forecasts, these are in the format PxF where 'x' is the period of the Forecast you want to use (e.g. What is the All OpEx in Europe in P8 from P5F?)
+
+            ---
+
+            # 3. How to Ask Questions
+
+            **Natural Language:**
+            You don’t need to use templates. Just type your question as you’d ask a colleague.
+
+            **Some examples:**
+
+            **Definition:**
+            - “What is Gross Margin?”
+            - “Define OPEX.”
+
+            **Data Retrieval:**
+            - “Show me Net Revenue by OU for Q1 2024.”
+            - “What was the Gross Profit in North America in 2024?”
+
+            **Dashboard Lookup:**
+            - “Which dashboards show Operating Expenses by region?”
+
+            **Calculation:**  
+            - “What is the All OpEx in P5 of 2024 and is it better or worse than Plan?”
+            - “What is the Growth in COGS for P5 of 2025?”
+
+            **Best Practices:**
+            - Specify the metric(s) you care about, do not use more than 3 metrics
+            - If specifying multiple metrics, they should be basic data retrieval, not calculations
+            - Include filters (year, region, business unit) if needed
+            - For calculations, be clear about what you want compared or computed
+
+            ---
+
+            # 4. Available Metrics and Schemas
+
+            **How to see available metrics:**
+            Ask: “What metrics can I ask about?”
+            Or: “What metrics are available in [Schema Name]?”
+            *e.g.,* “What metrics are available in P&L?”
+
+            **Common Schemas (Databases):**
+            - P&L (SPOT 1.0 Profit and Loss)
+            - FLNA Topline (SPOT 2.0 FLNA Topline financial data)
+            - […]
+
+            **Dashboards:**
+            Tableau dashboards visualize metrics across various breakdowns.
+            Ask: “Which dashboards cover Net Revenue?”
+
+            **Tip:**
+            The application can provide lists of all metrics or those available in a specific schema or dashboard.
+
+            ---
+
+            # 5. How the System Works
+
+            **Three Types of Queries:**
+
+            **Definition:**
+            The system searches a glossary and returns the official definition of your term.
+
+            **Data/Dashboard Retrieval:**
+            Your question is converted into a SQL query to retrieve the data from the relevant schema(s).
+            The system also checks dashboard metadata and suggests relevant Tableau dashboards.
+            The raw results are summarized for you.
+
+            **Calculation:**
+            The system breaks down your request into two or more queries (for each required data point).
+            Each query is run, then the system (using an LLM) combines the results according to your calculation (e.g. growth, difference).
+            Final answer is presented in plain language, with supporting numbers.
+
+            **Behind the Scenes:**
+            The chat application uses an advanced language model (LLM) to understand your question and summarize results.
+            The system automatically matches your request to the best data source and visual assets.
+
+            ---
+
+            # 6. Best Practices & Tips
+
+            - **Be Specific:** Include dimensions (year, business unit, region) if you want filtered results.
+            - **Use Known Metrics:** Try to use metric names as they appear in dashboards or reports.
+            - **Start Simple:** If your first attempt doesn’t yield the answer you expect, try a simpler question or ask for help.
+            - **Explore:** If unsure what to ask, start with “What can I ask about?” or “What dashboards are available?”
+
+            **If you get a confusing answer:**
+            - Try rephrasing your question
+            - Check for typos in metric or schema names
+            - For complex terms, enclose in quotes (e.g. What is the "NCI ex Fx" in Europe in 2024?)
+            - Ask for help or clarification
+
+            ---
+
+            # 7. Glossary and Definitions
+
+            To get the definition of any financial term, simply ask:
+            “What is [term]?”
+            “Define [term]”
+            The system will return the official company definition from our financial glossary.
+
+            ---
+
+            # 8. Frequently Asked Questions (FAQs)
+
+            **Q: What if my question isn’t understood?**
+            A: Try rephrasing, using a different metric name, enclosing complex terms in quotes, or specifying more details.
+
+            **Q: How up-to-date is the data?**
+            A: Most data sources are updated daily.
+
+            **Q: Can I export or download data?**
+            A: Currently, data can be viewed in chat, it cannot be exported
+
+            **Q: Who do I contact for more help?**
+            A: Contact [help desk/email/IT support].
+
+            ---
+
+            # 9. Troubleshooting & Support
+
+            If you get an error message:
+            Try rewording your question. If the error persists, contact support.
+
+            To report an issue:
+            Email [support@email.com] or use the in-app feedback feature.
+
+            ---
+
+            # 10. Appendices
+
+            **A. List of All Metrics**
+            ***P&L Schema Metrics***
+            - A&M
+            - All OpEx
+            - All other Income
+            - COGS
+            - COGS Inflation
+            - COGS Inflation ex Fx
+            - COGS Productivity
+            - CTS (S&D + D&A)
+            - CoC Volume
+            - CoMan Fx
+            - CoMan Inflation
+            - CoMan Investments
+            - CoMan Productivity
+            - CoMan/GP Fx
+            - CoMan/GP Inflation ex Fx
+            - Commodities
+            - Distribution
+            - FG/Copack
+            - G&A
+            - GP Fx
+            - GP Inflation
+            - GP Investments
+            - GP Productivity
+            - Gross Profit
+            - Gross Sales
+            - Investments
+            - JV Income
+            - MC
+            - MOH/Other
+            - Make Inflation
+            - Make Productivity
+            - Market Investments
+            - Mix
+            - NCI
+            - NCI Investments
+            - NCI ex Fx
+            - NOPBT
+            - Net COGS Inflation
+            - Net OpEx Inflation
+            - Net Rate Inflation
+            - Net Revenue
+            - OI/(OE)
+            - OpEx Inflation
+            - OpEx Productivity
+            - Other Expense
+            - Other/M&A
+            - Pricing
+            - Rate Inflation
+            - S&D
+            - Selling
+            - Trade Spend
+            - Volumes
+            - Volumes CUS
+
+            ***FLNA Topline Metrics***
+            - Consumption Units
+            - Coupons
+            - Distributor Discounts
+            - Gross Sales
+            - Net Cases
+            - Net Revenue
+            - On-Shelf Units
+            - Stales
+            - Ticket Sales
+            - Trade Spend
+            - Volumes
+
+            **B. Example Queries**
+            - “Show me Net Revenue for APAC in 2024.”
+            - “What is the Growth in Gross Margin for EMEA in 2024?”
+            - “Which dashboards cover Gross Sales by Product Line?”
+
+    Example Question with Answer:
+    - Question : "How should I ask about net revenues?"
+    - Answer : ""If you want to ask about net revenues, you can simply type your question in a natural,
+                conversational way—just like you’d ask a colleague.
+
+                For example, you could say:
+                •'What is Net Revenue for 2024?'
+                •'Show me Net Revenue by region for Q1 2024.'
+                •'What was Net Revenue in Europe last year?'
+                •'Which dashboards show Net Revenue?'
+
+                If you want to filter by things like year, region, or business unit, just include those details in your question.
+                You don’t need to use any special format or template—the system understands plain language. If you’re interested in a calculation,
+                you can ask things like, 'What is the growth in Net Revenue for APAC in 2024?'
+                Just be specific about what you want, and the chat will guide you to the right data or dashboard.
+                If you’re ever unsure, you can also ask, 'What metrics can I ask about?'' or 'Which dashboards cover Net Revenue?'
+    ""
+    - Quesiton : "How should I ask for YoY growth for PBNA?"
+    - Answer : ""If you want to ask for year-over-year (YoY) growth for PBNA, you can do so in a straightforward, conversational way.
+                Just specify the metric you’re interested in (for example, Net Revenue, Gross Profit, or any other available metric),
+                mention PBNA as the business unit, and indicate the time period you want to compare.
+
+                Here are some examples of how you might phrase your question:
+
+                - 'What is the YoY growth in Net Revenue for PBNA in 2024?'
+                - 'Show me the year-over-year growth in Gross Profit for PBNA.'
+                - 'What is the growth in Operating Expenses for PBNA compared to last year?'
+
+                The key is to include:
+                - The metric you want to analyze (e.g., Net Revenue, Gross Profit, OpEx)
+                - The business unit (PBNA)
+                - The time period (year, or specific years if you want to compare)
+
+                You don’t need to use any special format—just ask naturally. If you want to see which metrics are available for PBNA, you can also ask,
+                “What metrics can I ask about for PBNA?” This will help you choose the right metric for your growth calculation.
+
+                Let me know if you want help with a specific metric or time period!
+    ""
+    ---
+
+    User's question:
+    "{query}"
+    """
