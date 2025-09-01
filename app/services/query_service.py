@@ -231,8 +231,6 @@ async def process_group(
     # Check if we should use previous message's original_question from ambiguity solution
     # This ensures continuity when a question was previously sent to ambiguity resolution
     try:
-        # Import here to avoid circular imports
-
         chat_service = ChatHistoryManager(
             userid=user_id,
             conversation_id=conversation_id,
@@ -240,8 +238,8 @@ async def process_group(
         )
 
         # Get the previous message from conversation history
-        previous_messages = await chat_service.get_conversation_messages(n_messages=3)
-        previous_messages = previous_messages.get("messages",[])
+        previous_messages = await chat_service.get_conversation_messages(n_messages=2)
+        previous_messages = previous_messages.get("messages", [])
 
         # Check if previous message went to ambiguity solution
         if (
