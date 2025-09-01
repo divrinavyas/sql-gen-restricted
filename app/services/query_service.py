@@ -5,6 +5,7 @@ import traceback
 import pandas as pd
 
 from app.models.query import BackendResponse
+from app.services.chat_history import ChatHistoryManager
 from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.dataframe_operations import transform_column_names_for_display
 from app.utils.filter_non_dominant_volume_units import filter_by_dominant_unit
@@ -227,8 +228,37 @@ async def process_group(
         sql_outputs.extend(outputs)
         sql_time_total += sql_time  # Accumulate SQL time from each query
 
+    # Check if we should use previous message's original_question from ambiguity solution
+    # This ensures continuity when a question was previously sent to ambiguity resolution
+    try:
+        # Import here to avoid circular imports
+
+        chat_service = ChatHistoryManager(
+            userid=user_id,
+            conversation_id=conversation_id,
+            logger=logger,
+        )
+
+        # Get the previous message from conversation history
+        previous_messages = await chat_service.get_conversation_messages(n_messages=3)
+        previous_messages = previous_messages.get("messages",[])
+
+        # Check if previous message went to ambiguity solution
+        if (
+            previous_messages
+            and len(previous_messages) >= 2
+            and previous_messages[-2]["content"]["response_type"] == "ambiguity_clarification"
+        ):
+
+            user_original_question = previous_messages[-2]["content"]["backend_response"]["question"]
+            logger.info(f"Using previous message's original_question due to ambiguity solution in previous question (This helps to find `per volume` flag): {user_original_question}")
+
+    except Exception as e:
+        logger.warning(f"Error in retrieving previous messages. Could not find original question (It is in previous messages if it is processed to ambiguity clarification.")
+        logger.error(f"Error in retrieving chat history for conversation ID: {conversation_id}. Detailed error: {traceback.format_exc()}")
+
     logger.info(f"per_volume flag {is_per_volume_question(user_original_question)}")
-    logger.info(f"calulation_expressions: {calculation_expressions}")
+    logger.info(f"calculation_expressions: {calculation_expressions}")
     logger.info(f"volume_flag: {volume_flag}")
     # Only dominant volume units should be passed to calculations
     if calculation_expressions and volume_flag and is_per_volume_question(user_original_question):

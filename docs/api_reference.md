@@ -155,4 +155,26 @@ This document provides a comprehensive reference for all public API endpoints ex
 ```
 
 ---
+
+## Runnable Scripts
+
+### llama_run.py
+- **Location:** `runnables/llama_run.py`
+- **Description:** Command-line script to execute a prompt against the Llama model (PepXLlama) using project context7 configuration.
+- **Input Files Required:**
+  - `runnables/prompt.txt`: Contains the prompt to send to the Llama model (must be created manually).
+  - `runnables/token.txt`: Contains the bearer token for authentication (must be created manually).
+  - Both files are ignored by git and must not be tracked in version control.
+- **Usage:**
+  - Run from terminal: `python runnables/llama_run.py`
+  - The script will read the prompt and token from the above files.
+  - If either file is missing or empty, a clear error message is printed and the script exits.
+- **Logging:**
+  - Uses Loguru logger for structured logging (token is never logged).
+- **Output:**
+  - Prints the LLM response to the console. The response structure matches the `SummaryResponse` schema documented in `docs/schemas.md`.
+- **Error Handling:**
+  - Errors are logged and printed in a user-friendly format.
+
+---
 _Last updated: July 17, 2025_
