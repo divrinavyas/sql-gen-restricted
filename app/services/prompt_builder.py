@@ -44,7 +44,6 @@ class PromptBuilder:
             "     - Always ensure the format is `(number)unit` - currency symbols stay outside parentheses\n"
             "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
             "   - **For Percentages**: if the calculation has percenatage show the percentage symbol at the end of the number :\n"
-            "     - Use `1.1%` instead of `1.1`\n"
             "   - **For Data**: Only summarize based on the provided input; do not make up or fabricate any data.”\n"
         )
 
