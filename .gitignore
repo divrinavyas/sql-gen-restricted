@@ -156,3 +156,6 @@ app/.DS_Store
 .idea
 captured_prompts/
 deb/
+runnables/prompt.txt
+runnables/token.txt
+.vscode
