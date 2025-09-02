@@ -63,6 +63,71 @@ class QueryExecutionPipeline:
                 context_bundle,
             ) = await self.backend_call_eval.evaluate()
 
+            # Process the AI Help query
+            # Check if this is an AI Help response
+            if context_bundle.get("response_type") == "ai_help":
+                self.logger.info("Processing AI Help response")
+
+                # Create basic exec_time structure
+                exec_time = {
+                    "total_backend_time": 0,
+                    "sql_exec_time": 0,
+                    "summary_api_time": 0,
+                    "summary_sort_api_time": 0,
+                    "token_exchange_time": 0,
+                }
+
+                # Create a mock backend response for AI Help
+                from app.models.query import BackendResponseData
+
+                help_backend_response = BackendResponse(
+                    status="success",
+                    data=BackendResponseData(
+                        message_id=self.payload.message_id,
+                        exec_time=exec_time,
+                        response_type="ai_help",
+                        framed_question=self.payload.query,
+                        glossary={},
+                        sql_query=None,
+                        narrative_summary=False,
+                    ),
+                )
+
+                # Persist user message
+                await self.chat_history.persist(
+                    role="user",
+                    message_id=self.payload.message_id,
+                    content={
+                        "user_query": self.payload.query,
+                        "rephrased_query": rephrased_query,
+                    },
+                    schema_name=self.payload.schema_name,
+                )
+
+                # Persist assistant message with help response
+                await self.chat_history.persist(
+                    role="assistant",
+                    message_id=help_backend_response.data.message_id,
+                    content={
+                        "backend_response": help_backend_response.data,
+                        "response_type": "ai_help",
+                        "help_response": context_bundle.get("ai_help_response"),
+                    },
+                    schema_name=self.payload.schema_name,
+                )
+
+                # Create SummaryResponse with AI help content
+                from app.models.query import SummaryResponse
+
+                help_summary = SummaryResponse(answer=context_bundle.get("ai_help_response", "Unable to provide help at this time."))
+
+                return QueryExecutionPipelineResponse(
+                    sql_outputs=[],
+                    summary_response=help_summary,
+                    backend_response=help_backend_response,
+                    time_taken=exec_time,
+                )
+
             # Persist user message
             persist_response = await self.chat_history.persist(
                 role="user",
