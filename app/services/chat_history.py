@@ -134,14 +134,22 @@ class ChatHistoryManager:
 
         return response
 
-    async def get_conversations(self, n_conversations: int):
+    async def get_conversations(self, n_conversations: int, cutoff_date=None):
         self.logger.debug(f"Fetching last {n_conversations} conversations for user: {self.userid}")
+        if cutoff_date:
+            self.logger.debug(f"Filtering conversations from: {cutoff_date}")
 
         mongodb_adaptor = MongoAdapter(self.logger)
         query_builder = QueryBuilder()
 
         # Build query to find all non-deleted conversations for this user
-        query = query_builder.add_condition("userId", "=", self.userid).add_condition("is_deleted", "!=", True).build()
+        query = query_builder.add_condition("userId", "=", self.userid).add_condition("is_deleted", "!=", True)
+
+        # Add date filtering if cutoff_date is provided
+        if cutoff_date:
+            query = query.add_condition("dateCreated", ">=", cutoff_date)
+
+        query = query.build()
 
         projection = {"_id": 0, "messages": 0}  # Exclude the messages field
 

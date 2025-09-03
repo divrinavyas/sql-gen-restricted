@@ -45,27 +45,7 @@ async def get_conversations(
             userid=userid,
             logger=logger,
         )
-        conversations = await chat_history.get_conversations(n_conversations=n_conversations)
-
-        # Filter conversations by date (last 60 days by default)
-        if conversations and days_limit < 365:  # Only filter if not requesting all data
-            filtered_conversations = []
-            for conv in conversations:
-                # Assuming conversations have a 'created_at' or 'timestamp' field
-                if "created_at" in conv or "timestamp" in conv:
-                    conv_date_str = conv.get("created_at") or conv.get("timestamp")
-                    try:
-                        # Parse the date string (assuming ISO format)
-                        conv_date = datetime.fromisoformat(conv_date_str.replace("Z", "+00:00"))
-                        if conv_date >= cutoff_date:
-                            filtered_conversations.append(conv)
-                    except (ValueError, TypeError):
-                        # If date parsing fails, include the conversation
-                        filtered_conversations.append(conv)
-                else:
-                    # If no date field, include the conversation
-                    filtered_conversations.append(conv)
-            conversations = filtered_conversations
+        conversations = await chat_history.get_conversations(n_conversations=n_conversations, cutoff_date=cutoff_date)
         if not conversations:
             raise HTTPException(status_code=404, detail="No conversations found.")
 
@@ -91,18 +71,14 @@ async def get_conversations(
 async def get_conversation_messages(
     conversation_id: str,
     n_messages: int = Query(default=30, ge=1, description="Number of recent messages to return"),
-    days_limit: int = Query(default=60, ge=1, le=365, description="Number of days back to fetch messages from current date"),
     bearer_token: str = Depends(get_bearer_token),
     userid: str = Depends(get_user_email),
 ):
     start_time = time.time()
     logger = get_logger()
     user_context.set(userid)
-    logger.info(f"Fetching messages for conversation_id: {conversation_id} (last {days_limit} days, max {n_messages} messages)")
+    logger.info(f"Fetching messages for conversation_id: {conversation_id}")
     try:
-        # Calculate the cutoff date for filtering messages
-        cutoff_date = datetime.now() - timedelta(days=days_limit)
-
         chat_history = ChatHistoryManager(
             userid=userid,
             conversation_id=conversation_id,
@@ -111,26 +87,6 @@ async def get_conversation_messages(
         )
 
         response = await chat_history.get_conversation_messages(n_messages=n_messages)
-
-        # Filter messages by date (last 60 days by default)
-        if response and "messages" in response and days_limit < 365:  # Only filter if not requesting all data
-            filtered_messages = []
-            for message in response["messages"]:
-                # Assuming messages have a 'created_at' or 'timestamp' field
-                if "created_at" in message or "timestamp" in message:
-                    msg_date_str = message.get("created_at") or message.get("timestamp")
-                    try:
-                        # Parse the date string (assuming ISO format)
-                        msg_date = datetime.fromisoformat(msg_date_str.replace("Z", "+00:00"))
-                        if msg_date >= cutoff_date:
-                            filtered_messages.append(message)
-                    except (ValueError, TypeError):
-                        # If date parsing fails, include the message
-                        filtered_messages.append(message)
-                else:
-                    # If no date field, include the message
-                    filtered_messages.append(message)
-            response["messages"] = filtered_messages
 
         if not response:
             raise HTTPException(status_code=404, detail="No conversations found.")
