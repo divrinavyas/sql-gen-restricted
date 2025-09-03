@@ -1,5 +1,6 @@
+from datetime import datetime
 from enum import Enum
-from typing import List
+from typing import List, Optional
 
 import pandas as pd
 
@@ -134,7 +135,7 @@ class ChatHistoryManager:
 
         return response
 
-    async def get_conversations(self, n_conversations: int, cutoff_date=None):
+    async def get_conversations(self, n_conversations: int, cutoff_date: Optional[datetime] = None):
         self.logger.debug(f"Fetching last {n_conversations} conversations for user: {self.userid}")
         if cutoff_date:
             self.logger.debug(f"Filtering conversations from: {cutoff_date}")
