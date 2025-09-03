@@ -224,9 +224,8 @@ class BackendCallEvaluator:
 
             Your task:
             1. Determine if the user is **seeking help about how to use the tool or any enquiry about tool's capability or its contents** through the latest question
-            2. If the intent of question is **to seek help about the tool or how to frame question**
-            - Respond with the following JSON:
-                {{"seeking_help": true}}
+            2. If the intent of question is **to seek help about the tool or how to frame question** 
+            - Append {{"seeking_help": true}} to following JSON else with {{"seeking_help": false}}
             3. Decide whether the latest user question requires a new backend call or can be answered using the previous assistant response.
             4. If the question **can be answered without** another backend call:
             - Respond with the following JSON:
