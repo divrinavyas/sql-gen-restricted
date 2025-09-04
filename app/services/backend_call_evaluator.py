@@ -517,7 +517,7 @@ class AIHelper:
 
     async def process_query_for_help(self, user_query: str) -> str:
         if self.is_first_message:
-            help_intent_prompt = self._is_user_seeking_help(query=user_query)
+            help_intent_prompt = self._is_user_seeking_help_prompt(query=user_query)
             help_intent_response = await self._call_llm_service(help_intent_prompt)
             if not help_intent_response.get("seeking_help", False):
                 return None
