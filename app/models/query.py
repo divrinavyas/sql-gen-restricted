@@ -103,6 +103,7 @@ class SummaryResponse(BaseModel):
     chart_type: Optional[str] = None
     chart_data: Optional[str] = None
     framed_query: Optional[str] = None
+    critical_analysis: Optional[str] = None
 
     # New fields for scaling metadata
     scaling_metadata: Optional[Dict[str, Any]] = Field(default=None, description="Metadata about scaling applied to different value types")
