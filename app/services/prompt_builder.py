@@ -43,6 +43,7 @@ class PromptBuilder:
             "     - STRICTLY AVOID parentheses around units - `$(36.36M)` should be `$(36.36)M`\n"
             "     - Always ensure the format is `(number)unit` - currency symbols stay outside parentheses\n"
             "     - When sorting by numeric values, treat parenthetical (negative) numbers as less than positive numbers\n"
+            "   - **For Percentages**: if the calculation has percenatage show the percentage symbol at the end of the number :\n"
             "   - **For Data**: Only summarize based on the provided input; do not make up or fabricate any data.”\n"
         )
 

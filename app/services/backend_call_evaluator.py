@@ -141,8 +141,10 @@ class BackendCallEvaluator:
         dataframes_present = any(isinstance(df, pd.DataFrame) and not df.empty for group_dfs in context_bundle.get("previous_dataframes", {}).values() for df in group_dfs.values())
         previous_response_type = context_bundle.get("previous_backend_response", {}).get("response_type")
 
-        if dataframes_present and previous_response_type != "ambiguity_clarification":
-            # Prepare LLM prompt, This also checks if the user is intending to seek help about tool usage
+        exclude_intent = ["ambiguity_clarification", "dashboard"]
+
+        if dataframes_present and previous_response_type not in exclude_intent:
+            # Prepare LLM prompt
             llm_prompt = self.should_call_backend_prompt(
                 query=self.payload.query,
                 context_bundle=context_bundle,

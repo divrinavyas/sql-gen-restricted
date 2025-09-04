@@ -246,3 +246,21 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 
 ---
 _Last updated: July 17, 2025_
+
+---
+
+## Runnable Script Output Schema
+
+### llama_run.py
+- **Input Files Required:**
+  - `runnables/prompt.txt`: Contains the prompt to send to the Llama model (must be created manually).
+  - `runnables/token.txt`: Contains the bearer token for authentication (must be created manually).
+  - Both files are ignored by git and must not be tracked in version control.
+- The output of the `runnables/llama_run.py` script matches the `SummaryResponse` schema.
+- See the `SummaryResponse` section above for field definitions and expected structure.
+- Typical fields include:
+  - `answer`: User-facing summary text
+  - `calculations`: Calculation results (if any)
+  - `chart_data`: Chart/table data (if any)
+  - `scaling_metadata`: Details about scaling applied
+  - `raw_data`: Original unscaled content
