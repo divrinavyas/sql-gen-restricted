@@ -86,9 +86,9 @@ EVALUATION CRITERIA:
 5. Are JOINs, WHERE clauses, and aggregate functions used correctly?
 6. Will the query produce actionable business insights?
 
-RESPONSE FORMAT:
-Return ONLY a valid JSON object with this exact structure:
+CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after.
 
+RESPONSE FORMAT:
 {{
     "adherence_score": "PASS",
     "analysis_details": "Brief explanation of assessment (2-3 sentences)",
@@ -101,7 +101,15 @@ SCORING:
 - PARTIAL: Query mostly correct but has minor issues or inefficiencies
 - FAIL: Query has significant problems or doesn't address requirements
 
-Important: Return only the JSON object, no additional text or explanation."""
+EXAMPLE VALID RESPONSE:
+{{
+    "adherence_score": "PASS",
+    "analysis_details": "Query effectively addresses the business requirements with appropriate filtering and joins.",
+    "issues_found": [],
+    "recommendations": ["Consider adding an index on the date column for better performance"]
+}}
+
+Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
         return prompt
 
     def _create_output_error_analysis_prompt(self, output_data: Dict[str, Any]) -> str:
@@ -140,9 +148,9 @@ ANALYSIS TASKS:
 3. Distinguish between "no data found" vs execution failure
 4. Assess business impact of any errors
 
-RESPONSE FORMAT:
-Return ONLY a valid JSON object with this exact structure:
+CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after.
 
+RESPONSE FORMAT:
 {{
     "has_errors": true,
     "error_types": ["List of error categories"],
@@ -159,7 +167,15 @@ ERROR CATEGORIES:
 - RESOURCE_ERROR: Insufficient resources or limits exceeded
 - DATA_QUALITY_ISSUE: Unexpected data patterns or values
 
-Important: Return only the JSON object, no additional text or explanation."""
+EXAMPLE VALID RESPONSE:
+{{
+    "has_errors": false,
+    "error_types": [],
+    "error_details": "Query executed successfully and returned expected results.",
+    "impact_assessment": "No negative impact on business operations or data quality."
+}}
+
+Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
         return prompt
 
     async def _analyze_sql_adherence_batch(self, sql_data_list: List[AnalysisPromptData]) -> List[SQLQueryAnalysis]:
@@ -183,31 +199,11 @@ Important: Return only the JSON object, no additional text or explanation."""
             task = self._analyze_single_sql_adherence(sql_data)
             tasks.append(task)
 
-        # Execute all analyses in parallel
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        # Execute all analyses in parallel - fail fast on errors
+        results = await asyncio.gather(*tasks)
 
-        # Process results and handle exceptions
-        analysis_results = []
-        for i, result in enumerate(results):
-            if isinstance(result, Exception):
-                self.logger.error(f"Error analyzing SQL query {i}: {result}")
-                # Create fallback analysis for failed cases
-                fallback_analysis = SQLQueryAnalysis(
-                    subquery=sql_data_list[i].subquery,
-                    scenario=sql_data_list[i].scenario,
-                    report_type=sql_data_list[i].report_type,
-                    sql=sql_data_list[i].sql,
-                    adherence_score="FAIL",
-                    analysis_details=f"Analysis failed due to technical error: {str(result)}",
-                    issues_found=["Technical analysis failure"],
-                    recommendations=["Re-run analysis with corrected configuration"],
-                )
-                analysis_results.append(fallback_analysis)
-            else:
-                analysis_results.append(result)
-
-        self.logger.info(f"Completed batch SQL adherence analysis with {len(analysis_results)} results")
-        return analysis_results
+        self.logger.info(f"Completed batch SQL adherence analysis with {len(results)} results")
+        return results
 
     async def _analyze_single_sql_adherence(self, sql_data: AnalysisPromptData) -> SQLQueryAnalysis:
         """
@@ -227,26 +223,14 @@ Important: Return only the JSON object, no additional text or explanation."""
 
             # Get LLM analysis
             response = await llm_client.invoke(prompt)
-            response_content = response.get("choices", [{}])[0].get("message", {}).get("content", "")
-
-            # Parse JSON response with improved extraction
+            response_content = response.get("response","")
+            # Parse JSON response - fail fast on parsing errors
             try:
                 # Method 1: Try direct JSON parsing first
                 analysis_data = json.loads(response_content.strip())
-            except (json.JSONDecodeError, ValueError):
-                try:
-                    # Method 2: Extract JSON from response (in case there's extra text)
-                    json_start = response_content.find("{")
-                    json_end = response_content.rfind("}") + 1
-                    if json_start >= 0 and json_end > json_start:
-                        json_content = response_content[json_start:json_end]
-                        analysis_data = json.loads(json_content)
-                    else:
-                        raise ValueError("No valid JSON found in response")
-                except (json.JSONDecodeError, ValueError) as e:
-                    self.logger.warning(f"Failed to parse JSON response: {e}. Response content: {response_content[:200]}...")
-                    # Method 3: Use fallback parsing
-                    analysis_data = self._parse_text_response(response_content)
+            except json.JSONDecodeError:
+                self.logger.error(f"No valid JSON found in response. Response content: {response_content[:500]}")
+                raise ValueError("No valid JSON found in LLM response")
 
             # Create structured result
             return SQLQueryAnalysis(
@@ -294,33 +278,11 @@ Important: Return only the JSON object, no additional text or explanation."""
             task = self._analyze_single_output_errors(output_data)
             tasks.append(task)
 
-        # Execute all analyses in parallel
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        # Execute all analyses in parallel - fail fast on errors
+        results = await asyncio.gather(*tasks)
 
-        # Process results and handle exceptions
-        analysis_results = []
-        for i, result in enumerate(results):
-            if isinstance(result, Exception):
-                self.logger.error(f"Error analyzing SQL output {i}: {result}")
-                # Create fallback analysis for failed cases
-                output_data = output_data_list[i]
-                fallback_analysis = SQLOutputAnalysis(
-                    query_label=output_data.get("sql_query_label", "Unknown"),
-                    user_query=output_data.get("user_query", "Unknown"),
-                    sql_query=output_data.get("sql_query", "Unknown"),
-                    has_errors=True,
-                    error_types=["ANALYSIS_FAILURE"],
-                    error_details=f"Critical analysis system error: {str(result)}",
-                    impact_assessment="Unable to assess due to analysis failure",
-                    status=output_data.get("status", "unknown"),
-                    is_empty=output_data.get("is_empty", False),
-                )
-                analysis_results.append(fallback_analysis)
-            else:
-                analysis_results.append(result)
-
-        self.logger.info(f"Completed batch SQL output error analysis with {len(analysis_results)} results")
-        return analysis_results
+        self.logger.info(f"Completed batch SQL output error analysis with {len(results)} results")
+        return results
 
     async def _analyze_single_output_errors(self, output_data: Dict[str, Any]) -> SQLOutputAnalysis:
         """
@@ -341,26 +303,14 @@ Important: Return only the JSON object, no additional text or explanation."""
 
             # Get LLM analysis
             response = await llm_client.invoke(prompt)
-            response_content = response.get("choices", [{}])[0].get("message", {}).get("content", "")
+            response_content = response.get("response","")
 
-            # Parse JSON response with improved extraction
+            # Parse JSON response - fail fast on parsing errors
             try:
-                # Method 1: Try direct JSON parsing first
                 analysis_data = json.loads(response_content.strip())
-            except (json.JSONDecodeError, ValueError):
-                try:
-                    # Method 2: Extract JSON from response (in case there's extra text)
-                    json_start = response_content.find("{")
-                    json_end = response_content.rfind("}") + 1
-                    if json_start >= 0 and json_end > json_start:
-                        json_content = response_content[json_start:json_end]
-                        analysis_data = json.loads(json_content)
-                    else:
-                        raise ValueError("No valid JSON found in response")
-                except (json.JSONDecodeError, ValueError) as e:
-                    self.logger.warning(f"Failed to parse JSON response: {e}. Response content: {response_content[:200]}...")
-                    # Method 3: Use fallback parsing for error analysis
-                    analysis_data = self._parse_text_response(response_content, is_error_analysis=True)
+            except json.JSONDecodeError:
+                self.logger.error(f"No valid JSON found in response. Response content: {response_content[:500]}")
+                raise ValueError("No valid JSON found in LLM response")
 
             # Create structured result
             return SQLOutputAnalysis(
@@ -388,42 +338,6 @@ Important: Return only the JSON object, no additional text or explanation."""
                 status=output_data.get("status", "unknown"),
                 is_empty=output_data.get("is_empty", False),
             )
-
-    def _parse_text_response(self, response_text: str, is_error_analysis: bool = False) -> Dict[str, Any]:
-        """
-        Fallback parser for non-JSON LLM responses.
-
-        Args:
-            response_text (str): LLM response text
-            is_error_analysis (bool): Whether this is for error analysis or SQL adherence
-
-        Returns:
-            Dict[str, Any]: Parsed response data
-        """
-        if is_error_analysis:
-            # Simple parsing for error analysis
-            has_errors = any(keyword in response_text.lower() for keyword in ["error", "failed", "problem", "issue"])
-            return {
-                "has_errors": has_errors,
-                "error_types": ["PARSING_FALLBACK"],
-                "error_details": response_text[:500] + "..." if len(response_text) > 500 else response_text,
-                "impact_assessment": "Analysis using fallback parsing - review manually",
-            }
-        else:
-            # Simple parsing for SQL adherence
-            if any(keyword in response_text.lower() for keyword in ["pass", "good", "correct", "appropriate"]):
-                score = "PASS"
-            elif any(keyword in response_text.lower() for keyword in ["fail", "wrong", "incorrect", "inappropriate"]):
-                score = "FAIL"
-            else:
-                score = "PARTIAL"
-
-            return {
-                "adherence_score": score,
-                "analysis_details": response_text[:300] + "..." if len(response_text) > 300 else response_text,
-                "issues_found": ["Fallback parsing used"],
-                "recommendations": ["Review analysis manually"],
-            }
 
     def _extract_sql_data_from_backend_response(self, backend_response) -> List[AnalysisPromptData]:
         """
@@ -531,17 +445,8 @@ Important: Return only the JSON object, no additional text or explanation."""
         except Exception as e:
             self.logger.error(f"Critical error in analysis process: {e}")
             traceback.print_exc()
-
-            # Return fallback result
-            return CriticalAnalysisResult(
-                sql_query_analysis=[],
-                sql_output_analysis=[],
-                overall_assessment=f"Critical analysis failed due to system error: {str(e)}",
-                critical_issues_count=1,
-                warnings_count=0,
-                recommendations=["Contact technical support to resolve analysis system issues"],
-                analysis_metadata={"analysis_duration_seconds": round(time.time() - start_time, 2), "error": str(e), "timestamp": time.time()},
-            )
+            # Re-raise the exception to fail fast during development
+            raise
 
     def _generate_overall_assessment(self, sql_analyses: List[SQLQueryAnalysis], output_analyses: List[SQLOutputAnalysis]) -> str:
         """
