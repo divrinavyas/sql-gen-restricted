@@ -38,7 +38,8 @@ class BackendCallEvaluator:
         # Fetch recent messages
         recent_messages = await self.chat_history.get_conversation_messages(n_messages=30)
         # NOTE - Identifying if the message is first in conversation
-        first_message = True if recent_messages is None else False
+        first_message_flag = True if recent_messages is None else False
+        self.logger.debug(f"Is this query first one in conversation? {first_message_flag}")
 
         if recent_messages and recent_messages.get("messages"):
             messages = sorted(
@@ -180,11 +181,12 @@ class BackendCallEvaluator:
             else:
                 raise ValueError("LLM response missing or not a string.")
 
-        if seeking_help or first_message:
+        self.logger.info(f"AI Help : Is seeking help? {seeking_help}")
+        if seeking_help or first_message_flag:
             # Either its a first query in conversation or the user's intent is to seek help
-            ai_help = AIHelper(self.auth_token, self.logger)
+            ai_help = AIHelper(self.auth_token, self.logger, first_message_flag)
             ai_help_response = await ai_help.process_query_for_help(user_query=self.payload.query)
-            self.logger.debug(f"AI Help response: {ai_help_response}")
+            self.logger.info(f"AI Help response: {ai_help_response}")
 
             if ai_help_response:
                 context_bundle["ai_help_response"] = ai_help_response
@@ -520,18 +522,22 @@ class AIHelper:
     async def process_query_for_help(self, user_query: str) -> str:
         if self.is_first_message:
             help_intent_prompt = self._is_user_seeking_help_prompt(query=user_query)
+
+            self.logger.debug("AI Help : Sending the prompt to Llama for Intent recognition !")
             help_intent_response = await self._call_llm_service(help_intent_prompt)
-            if not help_intent_response.get("seeking_help", False):
+            if (not help_intent_response) or ("false" in help_intent_response):
                 return None
 
+        self.logger.debug("AI Help : Sending the prompt to Llama for Help related response !")
         help_prompt = self._get_help_response_prompt(query=user_query)
         help_response = await self._call_llm_service(help_prompt)
+
         if not help_response:
             return "Unable to provide help response to this query."
         return help_response
 
     async def _call_llm_service(self, llm_prompt: str) -> Dict:
-        self.logger.debug(f"final get_help_response_prompt: \n{llm_prompt}")
+        self.logger.debug(f"AI Help : Sending the prompt to Llama: \n{llm_prompt}")
 
         # LLM invocation
         start_llm_timer = time.time()
@@ -545,12 +551,10 @@ class AIHelper:
         llm_decision_raw = await restricted_llm.invoke(llm_prompt)
         llm_response_time = time.time() - start_llm_timer
 
-        self.logger.debug(f"LLM Response Time: {llm_response_time}")
-        self.logger.debug(f"get_help_response_prompt llm decision (raw): {llm_decision_raw}")
+        self.logger.debug(f"AI Help : LLM Response Time: {llm_response_time}")
+        self.logger.debug(f"AI Help : Raw response from Llama 3.3 (raw):: {llm_decision_raw}")
 
-        # Parse JSON safely
-        llm_response = llm_decision_raw.get("response", None)
-        return llm_response
+        return llm_decision_raw.get("response", None)
 
     def _is_user_seeking_help_prompt(self, query: str) -> str:
         intent_prompt = f"""
@@ -562,8 +566,8 @@ class AIHelper:
             particularly Tableau dashboards, which allow users to apply various filters to refine data views.
 
             ## Response Format
-            Provide your response in JSON format as follows:
-            {{  "seeking_help": <true / false> }}
+            Provide your response in **String format** as follows:
+                "seeking_help : <true / false>"
 
             ## Intent Classification Guidelines
             Use when asking for:
@@ -573,23 +577,23 @@ class AIHelper:
 
             ## Examples:
             Question: "Would you mind helping me run a query for GrossSales by business unit?"
-            Response: {{ "seeking_help": true }}
+            Response: "seeking_help : true"
             Question: "Could you guide me through to compare month on month revenue across sectors?"
-            Response: {{ "seeking_help": true }}
+            Response: "seeking_help : true"
             Question: "Please assist me in finding last quarter’s NOPBT figures."
-            Response: {{ "seeking_help": true }}
+            Response: "seeking_help : true"
             Question: "How can I get the YTD NetRevenue for EMEA?"
-            Response: {{ "seeking_help": true }}
+            Response: "seeking_help : true"
             Question: "How should I ask about net revenues?"
-            Response: {{ "seeking_help": true }}
+            Response: "seeking_help : true"
             Question: "What can I know about Gross Profit?"
-            Response: {{ "seeking_help": true }}
+            Response: "seeking_help : true"
             Question: "How can I access the Sector wise plan details?"
-            Response: {{ "seeking_help": true }}
+            Response: "seeking_help : true"
             Question: "How should I ask for YoY growth for PBNA?"
-            Response: {{ "seeking_help": true }}
+            Response: "seeking_help : true"
             Question: "What is the NetRevenue of Tukrey BU in 2024 split by Quarter"
-            Response: {{ "seeking_help": false}}
+            Response: "seeking_help : false"
 
             Now, analyze the following query for intent:
             {query}

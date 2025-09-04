@@ -66,7 +66,7 @@ class QueryExecutionPipeline:
             # Process the AI Help query
             # Check if this is an AI Help response
             if context_bundle.get("response_type") == "ai_help":
-                self.logger.info("Processing AI Help response")
+                self.logger.info("AI Help : Processing AI Help response")
 
                 # Create basic exec_time structure
                 exec_time = {
@@ -78,18 +78,24 @@ class QueryExecutionPipeline:
                 }
 
                 # Create a mock backend response for AI Help
-                from app.models.query import BackendResponseData
+                from app.models.query import BackendData
 
                 help_backend_response = BackendResponse(
                     status="success",
-                    data=BackendResponseData(
+                    data=BackendData(
                         message_id=self.payload.message_id,
+                        question=self.payload.query,
+                        framed_question=self.payload.query,
+                        intent="seeking_help",
                         exec_time=exec_time,
                         response_type="ai_help",
-                        framed_question=self.payload.query,
-                        glossary={},
-                        sql_query=None,
+                        glossary=[],
+                        sql_query={},
                         narrative_summary=False,
+                        dashboard_preamble="",
+                        answer=context_bundle.get("ai_help_response"),
+                        dashboards=[],
+                        total_dashboards=0,
                     ),
                 )
 
