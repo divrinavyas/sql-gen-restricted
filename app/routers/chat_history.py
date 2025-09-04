@@ -1,5 +1,6 @@
 import time
 import traceback
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -27,20 +28,24 @@ router = APIRouter()
 )
 async def get_conversations(
     n_conversations: int = Query(default=30, ge=1, description="Number of recent conversations to return"),
+    days_limit: int = Query(default=60, ge=1, le=365, description="Number of days back to fetch conversations from current date"),
     bearer_token: str = Depends(get_bearer_token),
     userid: str = Depends(get_user_email),
 ):
     start_time = time.time()
     logger = get_logger()
     user_context.set(userid)
-    logger.info(f"Fetching conversations for user: {userid}")
+    logger.info(f"Fetching conversations for user: {userid} (last {days_limit} days, max {n_conversations} conversations)")
 
     try:
+        # Calculate the cutoff date for filtering conversations
+        cutoff_date = datetime.now() - timedelta(days=days_limit)
+
         chat_history = ChatHistoryManager(
             userid=userid,
             logger=logger,
         )
-        conversations = await chat_history.get_conversations(n_conversations=n_conversations)
+        conversations = await chat_history.get_conversations(n_conversations=n_conversations, cutoff_date=cutoff_date)
         if not conversations:
             raise HTTPException(status_code=404, detail="No conversations found.")
 
@@ -72,7 +77,7 @@ async def get_conversation_messages(
     start_time = time.time()
     logger = get_logger()
     user_context.set(userid)
-    logger.info(f"Fetching messages for conversation_id : {conversation_id}")
+    logger.info(f"Fetching messages for conversation_id: {conversation_id}")
     try:
         chat_history = ChatHistoryManager(
             userid=userid,
