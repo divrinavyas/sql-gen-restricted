@@ -55,61 +55,63 @@ class CriticalAnalysisService:
             )
         return self.llm_client
 
-    def _create_sql_adherence_prompt(self, analysis_data: AnalysisPromptData) -> str:
+    def _create_sql_adherence_prompt(self, analysis_data: AnalysisPromptData, group_label: str) -> str:
         """
         Create a Context7-enhanced prompt for SQL query adherence analysis.
 
         Args:
             analysis_data (AnalysisPromptData): Data structure containing query context
+            group_label (str): Label of the SQL query group for context
 
         Returns:
             str: Formatted prompt for LLM analysis
         """
         prompt = f"""
-You are an expert SQL analyst. Analyze whether a SQL query properly adheres to business requirements.
+                You are an expert SQL analyst. Analyze whether a SQL query properly adheres to business requirements.
 
-CONTEXT:
-- Subquery Intent: {analysis_data.subquery}
-- Business Scenario: {analysis_data.scenario or "Not specified"}
-- Report Type: {analysis_data.report_type or "Not specified"}
+                CONTEXT:
+                - SQL Identifier: Group {group_label or "Unknown"} | Query {analysis_data["sql_query_label"] or "Unknown"}
+                - Subquery: {analysis_data["user_query"] or "Not provided"}
+                - Business Scenario: {analysis_data["assumptions"]["SCENARIO"] or "Not specified"}
+                - Report Type: {analysis_data["assumptions"]["REPORT_TYPE"] or "Not specified"}
 
-SQL TO ANALYZE:
-```sql
-{analysis_data.sql}
-```
+                SQL TO ANALYZE:
+                ```sql
+                {analysis_data["sql_query"] or "No SQL provided"}
+                ```
 
-EVALUATION CRITERIA:
-1. Does the SQL logically address the subquery intent?
-2. Are selected columns relevant to the business question?
-3. Does the query align with the specified scenario context?
-4. Are appropriate filters/conditions applied for the report type?
-5. Are JOINs, WHERE clauses, and aggregate functions used correctly?
-6. Will the query produce actionable business insights?
+                EVALUATION CRITERIA:
+                1. Does the SQL logically address the subquery intent?
+                2. Are selected columns relevant to the business question?
+                3. Does the query align with the specified scenario context?
+                4. Are appropriate filters/conditions applied for the report type?
+                5. Are JOINs, WHERE clauses, and aggregate functions used correctly?
+                6. Will the query produce actionable business insights?
 
-CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after.
+                CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after.
 
-RESPONSE FORMAT:
-{{
-    "adherence_score": "PASS",
-    "analysis_details": "Brief explanation of assessment (2-3 sentences)",
-    "issues_found": ["List of specific issues if any"],
-    "recommendations": ["List of improvement suggestions if any"]
-}}
+                RESPONSE FORMAT:
+                {{
+                    "adherence_score": "PASS",
+                    "analysis_details": "Brief explanation of assessment (2-3 sentences)",
+                    "issues_found": ["List of specific issues if any"],
+                    "recommendations": ["List of improvement suggestions if any"]
+                }}
 
-SCORING:
-- PASS: Query fully meets requirements and follows best practices
-- PARTIAL: Query mostly correct but has minor issues or inefficiencies
-- FAIL: Query has significant problems or doesn't address requirements
+                SCORING:
+                - PASS: Query fully meets requirements and follows best practices
+                - PARTIAL: Query mostly correct but has minor issues or inefficiencies
+                - FAIL: Query has significant problems or doesn't address requirements
 
-EXAMPLE VALID RESPONSE:
-{{
-    "adherence_score": "PASS",
-    "analysis_details": "Query effectively addresses the business requirements with appropriate filtering and joins.",
-    "issues_found": [],
-    "recommendations": ["Consider adding an index on the date column for better performance"]
-}}
+                EXAMPLE VALID RESPONSE:
+                {{
+                    "adherence_score": "PASS",
+                    "analysis_details": "Query effectively addresses the business requirements with appropriate filtering and joins.",
+                    "issues_found": [],
+                    "recommendations": ["Consider adding an index on the date column for better performance"]
+                }}
 
-Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
+                Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
         return prompt
 
     def _create_output_error_analysis_prompt(self, output_data: Dict[str, Any]) -> str:
@@ -178,26 +180,28 @@ EXAMPLE VALID RESPONSE:
 Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
         return prompt
 
-    async def _analyze_sql_adherence_batch(self, sql_data_list: List[AnalysisPromptData]) -> List[SQLQueryAnalysis]:
+    async def _analyze_sql_adherence_batch(self, output_data_list: List[Dict[str, Any]]) -> List[SQLQueryAnalysis]:
         """
         Analyze multiple SQL queries for adherence in parallel.
 
         Args:
-            sql_data_list (List[AnalysisPromptData]): List of SQL query data to analyze
+            output_data_list (List[Dict[str, Any]]): List of SQL output data to analyze
 
         Returns:
             List[SQLQueryAnalysis]: List of analysis results
         """
-        if not sql_data_list:
+        if not output_data_list:
             return []
 
-        self.logger.info(f"Starting batch SQL adherence analysis for {len(sql_data_list)} queries")
+        self.logger.info(f"Starting batch SQL adherence analysis for {len(output_data_list)} queries")
 
         # Create analysis tasks
         tasks = []
-        for sql_data in sql_data_list:
-            task = self._analyze_single_sql_adherence(sql_data)
-            tasks.append(task)
+        for sql_group in output_data_list:
+            group_label = sql_group["group_label"]
+            for sql_data in sql_group["queries"]:
+                task = self._analyze_single_sql_adherence(sql_data, group_label)
+                tasks.append(task)
 
         # Execute all analyses in parallel - fail fast on errors
         results = await asyncio.gather(*tasks)
@@ -205,21 +209,23 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
         self.logger.info(f"Completed batch SQL adherence analysis with {len(results)} results")
         return results
 
-    async def _analyze_single_sql_adherence(self, sql_data: AnalysisPromptData) -> SQLQueryAnalysis:
+    async def _analyze_single_sql_adherence(self, sql_data: Any, group_label: str) -> SQLQueryAnalysis:
         """
         Analyze a single SQL query for adherence.
 
         Args:
-            sql_data (AnalysisPromptData): SQL query data to analyze
+            sql_data (Any): SQL query data to analyze
+            group_label (str): Label of the SQL query group for context
 
         Returns:
             SQLQueryAnalysis: Analysis result
         """
         try:
             llm_client = self._initialize_llm_client()
-            prompt = self._create_sql_adherence_prompt(sql_data)
+            prompt = self._create_sql_adherence_prompt(sql_data, group_label)
 
-            self.logger.debug(f"Analyzing SQL adherence for subquery: {sql_data.subquery[:50]}...")
+            sql_identifier = f"Group {group_label or 'Unknown'} | Query {sql_data.get('sql_query_label','Unknown')}"
+            self.logger.debug(f"Analyzing SQL adherence for subquery: {sql_identifier}...")
 
             # Get LLM analysis
             response = await llm_client.invoke(prompt)
@@ -234,10 +240,10 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
 
             # Create structured result
             return SQLQueryAnalysis(
-                subquery=sql_data.subquery,
-                scenario=sql_data.scenario,
-                report_type=sql_data.report_type,
-                sql=sql_data.sql,
+                subquery=sql_data["user_query"],
+                scenario=sql_data["assumptions"]["SCENARIO"],
+                report_type=sql_data["assumptions"]["REPORT_TYPE"],
+                sql=sql_data["sql_query"],
                 adherence_score=analysis_data.get("adherence_score", "FAIL"),
                 analysis_details=analysis_data.get("analysis_details", "Analysis completed"),
                 issues_found=analysis_data.get("issues_found", []),
@@ -247,10 +253,10 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
         except Exception as e:
             self.logger.error(f"Error in SQL adherence analysis: {e}")
             return SQLQueryAnalysis(
-                subquery=sql_data.subquery,
-                scenario=sql_data.scenario,
-                report_type=sql_data.report_type,
-                sql=sql_data.sql,
+                subquery=sql_data["user_query"],
+                scenario=sql_data["assumptions"]["SCENARIO"],
+                report_type=sql_data["assumptions"]["REPORT_TYPE"],
+                sql=sql_data["sql_query"],
                 adherence_score="FAIL",
                 analysis_details=f"Technical analysis error: {str(e)}",
                 issues_found=["Analysis system error"],
@@ -402,7 +408,7 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
 
             # Phase 1: Analyze SQL query adherence in parallel
             self.logger.info("Phase 1: Analyzing SQL query adherence")
-            sql_query_analyses = await self._analyze_sql_adherence_batch(sql_data_list)
+            sql_query_analyses = await self._analyze_sql_adherence_batch(sql_outputs)
 
             # Phase 2: Analyze SQL output errors in parallel
             self.logger.info("Phase 2: Analyzing SQL output errors")
