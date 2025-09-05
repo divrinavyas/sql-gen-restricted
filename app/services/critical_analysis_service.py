@@ -70,7 +70,7 @@ class CriticalAnalysisService:
                 You are an expert SQL analyst. Analyze whether a SQL query properly adheres to business requirements.
 
                 CONTEXT:
-                - SQL Identifier: Group {group_label or "Unknown"} | Query {analysis_data["sql_query_label"] or "Unknown"}
+                - SQL Identifier: Group_{group_label or "Unknown"}-Query_{analysis_data["sql_query_label"] or "Unknown"}
                 - Subquery: {analysis_data["user_query"] or "Not provided"}
                 - Business Scenario: {analysis_data["assumptions"]["SCENARIO"] or "Not specified"}
                 - Report Type: {analysis_data["assumptions"]["REPORT_TYPE"] or "Not specified"}
@@ -135,7 +135,7 @@ class CriticalAnalysisService:
             You are an expert database analyst. Analyze SQL execution results to identify errors and issues.
 
             EXECUTION CONTEXT:
-            - Result Identifier: Query Group {group_label} | Query label {query_label}
+            - Result Identifier: Group_{group_label}-Query_{query_label}
             - User Query: {user_query}
             - Status: {status}
             - Is Empty Result: {is_empty}
@@ -221,7 +221,7 @@ class CriticalAnalysisService:
             llm_client = self._initialize_llm_client()
             prompt = self._create_sql_adherence_prompt(sql_data, group_label)
 
-            sql_identifier = f"Group {group_label or 'Unknown'} | Query {sql_data.get('sql_query_label', 'Unknown')}"
+            sql_identifier = f"Group_{group_label or 'Unknown'}-Query_{sql_data.get('sql_query_label', 'Unknown')}"
             self.logger.debug(f"Analyzing SQL adherence for subquery: {sql_identifier}...")
 
             # Get LLM analysis
@@ -599,7 +599,7 @@ class CriticalAnalysisService:
         if analysis_result.sql_query_analysis:
             lines.append("SQL Query Analysis:")
             for i, sql_analysis in enumerate(analysis_result.sql_query_analysis, 1):
-                lines.append(f"  {i}. {sql_analysis.subquery[:60]}...")
+                lines.append(f"  {i}. {sql_analysis.subquery}")
                 lines.append(f"     Status: {sql_analysis.adherence_score}")
                 lines.append(f"     Details: {sql_analysis.analysis_details}")
                 if sql_analysis.issues_found:
@@ -624,37 +624,52 @@ class CriticalAnalysisService:
                 lines.append(f"  {i}. {recommendation}")
             lines.append("")
 
-        # Analysis Info
-        duration = analysis_result.analysis_metadata.get("analysis_duration_seconds", 0)
-        lines.append(f"Analysis completed in {duration}s using {analysis_result.analysis_metadata.get('llm_model_used', 'N/A')}")
-
         return "\n".join(lines)
 
-    def _map_critical_analysis_to_sql_outputs(self, sql_outputs: List[Dict[str, Any]], sql_query_analyses: List[SQLQueryAnalysis]) -> List[Dict[str, Any]]:
+    def _map_critical_analysis_to_sql_outputs(
+        self, sql_outputs: List[Dict[str, Any]], sql_query_analyses: List[SQLQueryAnalysis], sql_output_analyses: List[SQLOutputAnalysis] = None
+    ) -> List[Dict[str, Any]]:
         """
         Map critical analysis results to corresponding SQL queries in sql_outputs.
 
         Args:
             sql_outputs (List[Dict[str, Any]]): SQL outputs with group and query structure
-            sql_query_analyses (List[SQLQueryAnalysis]): Critical analysis results
+            sql_query_analyses (List[SQLQueryAnalysis]): Critical analysis results for SQL generation
+            sql_output_analyses (List[SQLOutputAnalysis], optional): Critical analysis results for SQL execution
 
         Returns:
-            List[Dict[str, Any]]: Updated sql_outputs with critical_analysis field added to each query
+            List[Dict[str, Any]]: Updated sql_outputs with critical_analysis field containing both analyses
         """
+        if sql_output_analyses is None:
+            sql_output_analyses = []
+
         try:
-            # Create a mapping index for quick lookup
-            # Use subquery as the primary key for matching since it's the most reliable identifier
-            analysis_map = {}
+            # Create mapping indexes for quick lookup
+            # SQL Generation Analysis mapping
+            generation_analysis_map = {}
             for analysis in sql_query_analyses:
                 # Create a composite key using subquery and SQL query for unique identification
                 key = f"{analysis.subquery.strip()[:100]}|{analysis.sql.strip()[:100]}"  # Truncate for safety
-                analysis_map[key] = {
+                generation_analysis_map[key] = {
                     "adherence_score": analysis.adherence_score,
                     "analysis_details": analysis.analysis_details,
                     "issues_found": analysis.issues_found,
                     "recommendations": analysis.recommendations,
                     "scenario": analysis.scenario,
                     "report_type": analysis.report_type,
+                }
+
+            # SQL Execution Analysis mapping
+            execution_analysis_map = {}
+            for analysis in sql_output_analyses:
+                # Use query_label as the key for execution analysis
+                execution_analysis_map[analysis.query_label] = {
+                    "has_errors": analysis.has_errors,
+                    "error_types": analysis.error_types,
+                    "error_details": analysis.error_details,
+                    "impact_assessment": analysis.impact_assessment,
+                    "status": analysis.status,
+                    "is_empty": analysis.is_empty,
                 }
 
             # Update sql_outputs with critical analysis
@@ -666,33 +681,54 @@ class CriticalAnalysisService:
                 for query in group.get("queries", []):
                     updated_query = query.copy()
 
-                    # Create matching key for this query
+                    # Get SQL Generation Analysis
                     user_query = query.get("user_query", "").strip()
                     sql_query = query.get("sql_query", "").strip()
-                    key = f"{user_query[:100]}|{sql_query[:100]}"
+                    generation_key = f"{user_query[:100]}|{sql_query[:100]}"
 
-                    # Add critical analysis if found
-                    if key in analysis_map:
-                        updated_query["critical_analysis"] = analysis_map[key]
-                        self.logger.debug(f"Mapped critical analysis for query: {query.get('sql_query_label', 'Unknown')}")
-                    else:
-                        # Add default critical analysis structure if no match found
-                        updated_query["critical_analysis"] = {
+                    sql_generation_analysis = generation_analysis_map.get(
+                        generation_key,
+                        {
                             "adherence_score": "UNKNOWN",
-                            "analysis_details": "Critical analysis not available for this query",
+                            "analysis_details": "SQL Generation analysis not available for this query",
                             "issues_found": [],
                             "recommendations": [],
                             "scenario": None,
                             "report_type": None,
-                        }
-                        self.logger.warning(f"No critical analysis found for query: {query.get('sql_query_label', 'Unknown')}")
+                        },
+                    )
+
+                    # Get SQL Execution Analysis
+                    query_label = query.get("sql_query_label", "")
+                    sql_execution_analysis = execution_analysis_map.get(
+                        query_label,
+                        {
+                            "has_errors": False,
+                            "error_types": [],
+                            "error_details": "SQL Execution analysis not available for this query",
+                            "impact_assessment": "Impact assessment not available",
+                            "status": "unknown",
+                            "is_empty": False,
+                        },
+                    )
+
+                    # Create the combined critical analysis structure
+                    updated_query["critical_analysis"] = {"sql_generation_analysis": sql_generation_analysis, "sql_execution_analysis": sql_execution_analysis}
+
+                    if generation_key in generation_analysis_map:
+                        self.logger.debug(f"Mapped SQL generation analysis for query: {query.get('sql_query_label', 'Unknown')}")
+
+                    if query_label in execution_analysis_map:
+                        self.logger.debug(f"Mapped SQL execution analysis for query: {query.get('sql_query_label', 'Unknown')}")
 
                     updated_queries.append(updated_query)
 
                 updated_group["queries"] = updated_queries
                 updated_sql_outputs.append(updated_group)
 
-            self.logger.info(f"Successfully mapped critical analysis to {len(sql_query_analyses)} queries across {len(updated_sql_outputs)} groups")
+            self.logger.info(
+                f"Successfully mapped critical analysis: {len(sql_query_analyses)} generation analyses and {len(sql_output_analyses)} execution analyses across {len(updated_sql_outputs)} groups"
+            )
             return updated_sql_outputs
 
         except Exception as e:
@@ -718,12 +754,22 @@ class CriticalAnalysisService:
             for query in group.get("queries", []):
                 updated_query = query.copy()
                 updated_query["critical_analysis"] = {
-                    "adherence_score": "ERROR",
-                    "analysis_details": "Critical analysis failed to process",
-                    "issues_found": ["Analysis system error"],
-                    "recommendations": ["Contact technical support"],
-                    "scenario": None,
-                    "report_type": None,
+                    "sql_generation_analysis": {
+                        "adherence_score": "ERROR",
+                        "analysis_details": "SQL Generation analysis failed to process",
+                        "issues_found": ["Analysis system error"],
+                        "recommendations": ["Contact technical support"],
+                        "scenario": None,
+                        "report_type": None,
+                    },
+                    "sql_execution_analysis": {
+                        "has_errors": True,
+                        "error_types": ["ANALYSIS_SYSTEM_ERROR"],
+                        "error_details": "SQL Execution analysis failed to process",
+                        "impact_assessment": "Cannot assess impact due to system error",
+                        "status": "error",
+                        "is_empty": False,
+                    },
                 }
                 updated_queries.append(updated_query)
 
@@ -731,35 +777,6 @@ class CriticalAnalysisService:
             updated_sql_outputs.append(updated_group)
 
         return updated_sql_outputs
-
-    async def analyze_query_execution(self, backend_response, sql_outputs: List[Dict[str, Any]], user_query: str = None) -> str:
-        """
-        Main interface method for analyzing query execution.
-
-        This method serves as the primary entry point for the critical analysis service,
-        providing a clean interface that matches the controller's expectations.
-        Based on Context7 FastAPI best practices for service method naming.
-
-        Args:
-            backend_response: Backend response containing SQL query definitions
-            sql_outputs (List[Dict[str, Any]]): List of SQL execution outputs
-            user_query (str, optional): Original user query for additional context
-
-        Returns:
-            str: Critical analysis summary as formatted text
-        """
-        self.logger.info(f"Starting query execution analysis for user query: {user_query[:50] if user_query else 'N/A'}...")
-
-        try:
-            # Get the structured analysis result
-            analysis_result = await self.perform_critical_analysis(backend_response, sql_outputs)
-
-            # Convert to formatted text summary
-            return self._format_analysis_as_text(analysis_result)
-
-        except Exception as e:
-            self.logger.error(f"Critical analysis failed: {e}")
-            return f"Critical Analysis Error: {str(e)}"
 
     async def analyze_and_map_to_sql_outputs(self, backend_response, sql_outputs: List[Dict[str, Any]], user_query: str = None) -> tuple[List[Dict[str, Any]], str]:
         """
@@ -782,8 +799,8 @@ class CriticalAnalysisService:
             # Get the structured analysis result
             analysis_result = await self.perform_critical_analysis(backend_response, sql_outputs)
 
-            # Map critical analysis to sql_outputs
-            updated_sql_outputs = self._map_critical_analysis_to_sql_outputs(sql_outputs, analysis_result.sql_query_analysis)
+            # Map critical analysis to sql_outputs (both generation and execution analysis)
+            updated_sql_outputs = self._map_critical_analysis_to_sql_outputs(sql_outputs, analysis_result.sql_query_analysis, analysis_result.sql_output_analysis)
 
             # Convert to formatted text summary
             analysis_summary = self._format_analysis_as_text(analysis_result)

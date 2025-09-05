@@ -47,6 +47,13 @@ class CriticalAnalysisResult(BaseModel):
     analysis_metadata: Dict[str, Any] = Field(default_factory=dict, description="Metadata about the analysis process")
 
 
+class SQLCriticalAnalysis(BaseModel):
+    """Combined critical analysis structure for SQL outputs containing both generation and execution analysis."""
+
+    sql_generation_analysis: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Analysis of SQL query adherence to requirements (SQL Generation Analysis)")
+    sql_execution_analysis: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Analysis of SQL execution outputs for errors and issues (SQL Execution Analysis)")
+
+
 class AnalysisPromptData(BaseModel):
     """Data structure for constructing analysis prompts."""
 
