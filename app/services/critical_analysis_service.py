@@ -114,70 +114,67 @@ class CriticalAnalysisService:
                 Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
         return prompt
 
-    def _create_output_error_analysis_prompt(self, output_data: Dict[str, Any]) -> str:
+    def _create_output_error_analysis_prompt(self, output_data: Dict[str, Any], group_label: str) -> str:
         """
         Create a Context7-enhanced prompt for SQL output error analysis.
 
         Args:
             output_data (Dict[str, Any]): SQL execution output data
+            group_label (str): Label of the SQL query group for context
 
         Returns:
             str: Formatted prompt for LLM analysis
         """
         status = output_data.get("status", "unknown")
         response = output_data.get("response")
-        error = output_data.get("error", "")
         is_empty = output_data.get("is_empty", False)
         query_label = output_data.get("sql_query_label", "Unknown")
         user_query = output_data.get("user_query", "Not provided")
-        sql_query = output_data.get("sql_query", "Not provided")
 
         prompt = f"""
-You are an expert database analyst. Analyze SQL execution results to identify errors and issues.
+            You are an expert database analyst. Analyze SQL execution results to identify errors and issues.
 
-EXECUTION CONTEXT:
-- Query Label: {query_label}
-- User Query: {user_query}
-- SQL Query: {sql_query[:200]}...
-- Status: {status}
-- Is Empty Result: {is_empty}
-- Error Message: {error if error else "None"}
-- Response Content: {str(response)[:200] + "..." if response and len(str(response)) > 200 else str(response)}
+            EXECUTION CONTEXT:
+            - Result Identifier: Query Group {group_label} | Query label {query_label}
+            - User Query: {user_query}
+            - Status: {status}
+            - Is Empty Result: {is_empty}
+            - Response Content: {str(response)[:200] + "..." if response and len(str(response)) > 200 else str(response)}
 
-ANALYSIS TASKS:
-1. Evaluate execution status (success/failed/unknown)
-2. Identify error patterns and root causes
-3. Distinguish between "no data found" vs execution failure
-4. Assess business impact of any errors
+            ANALYSIS TASKS:
+            1. Evaluate execution status (success/failed/unknown)
+            2. Identify error patterns and root causes
+            3. Distinguish between "no data found" vs execution failure
+            4. Assess business impact of any errors
 
-CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after.
+            CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after.
 
-RESPONSE FORMAT:
-{{
-    "has_errors": true,
-    "error_types": ["List of error categories"],
-    "error_details": "Comprehensive explanation of issues identified",
-    "impact_assessment": "How errors affect business results and reliability"
-}}
+            RESPONSE FORMAT:
+            {{
+                "has_errors": true,
+                "error_types": ["List of error categories"],
+                "error_details": "Comprehensive explanation of issues identified",
+                "impact_assessment": "How errors affect business results and reliability"
+            }}
 
-ERROR CATEGORIES:
-- EXECUTION_FAILURE: Query failed to execute
-- SYNTAX_ERROR: SQL syntax problems
-- DATA_ACCESS_ERROR: Permission or connectivity issues
-- EMPTY_RESULT: No data returned (may or may not be an error)
-- TIMEOUT_ERROR: Query execution timeout
-- RESOURCE_ERROR: Insufficient resources or limits exceeded
-- DATA_QUALITY_ISSUE: Unexpected data patterns or values
+            ERROR CATEGORIES:
+            - EXECUTION_FAILURE: Query failed to execute
+            - SYNTAX_ERROR: SQL syntax problems
+            - DATA_ACCESS_ERROR: Permission or connectivity issues
+            - EMPTY_RESULT: No data returned (may or may not be an error)
+            - TIMEOUT_ERROR: Query execution timeout
+            - RESOURCE_ERROR: Insufficient resources or limits exceeded
+            - DATA_QUALITY_ISSUE: Unexpected data patterns or values
 
-EXAMPLE VALID RESPONSE:
-{{
-    "has_errors": false,
-    "error_types": [],
-    "error_details": "Query executed successfully and returned expected results.",
-    "impact_assessment": "No negative impact on business operations or data quality."
-}}
+            EXAMPLE VALID RESPONSE:
+            {{
+                "has_errors": false,
+                "error_types": [],
+                "error_details": "Query executed successfully and returned expected results.",
+                "impact_assessment": "No negative impact on business operations or data quality."
+            }}
 
-Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
+            Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
         return prompt
 
     async def _analyze_sql_adherence_batch(self, output_data_list: List[Dict[str, Any]]) -> List[SQLQueryAnalysis]:
@@ -281,8 +278,10 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
         # Create analysis tasks
         tasks = []
         for output_data in output_data_list:
-            task = self._analyze_single_output_errors(output_data)
-            tasks.append(task)
+            group_label = output_data["group_label"]
+            for response_group in output_data["queries"]:
+                task = self._analyze_single_output_errors(response_group, group_label)
+                tasks.append(task)
 
         # Execute all analyses in parallel - fail fast on errors
         results = await asyncio.gather(*tasks)
@@ -290,19 +289,20 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
         self.logger.info(f"Completed batch SQL output error analysis with {len(results)} results")
         return results
 
-    async def _analyze_single_output_errors(self, output_data: Dict[str, Any]) -> SQLOutputAnalysis:
+    async def _analyze_single_output_errors(self, output_data: Dict[str, Any], group_label: str) -> SQLOutputAnalysis:
         """
         Analyze a single SQL output for errors.
 
         Args:
             output_data (Dict[str, Any]): SQL output data to analyze
+            group_label (str): Label of the SQL query group for context
 
         Returns:
             SQLOutputAnalysis: Analysis result
         """
         try:
             llm_client = self._initialize_llm_client()
-            prompt = self._create_output_error_analysis_prompt(output_data)
+            prompt = self._create_output_error_analysis_prompt(output_data, group_label)
 
             query_label = output_data.get("sql_query_label", "Unknown")
             self.logger.debug(f"Analyzing SQL output errors for query: {query_label}")
