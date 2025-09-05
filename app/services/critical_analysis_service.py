@@ -85,10 +85,10 @@ class CriticalAnalysisService:
                 2. Are selected columns relevant to the business question?
                 3. Does the query align with the specified scenario context?
                 4. Are appropriate filters/conditions applied for the report type?
-                5. Are JOINs, WHERE clauses, and aggregate functions used correctly?
+                5. Do not check for JOINS or SCHEMA related issues.
                 6. Will the query produce actionable business insights?
 
-                CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after.
+                CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after. In the output use SQL Identifier to reference the query analyzed.
 
                 RESPONSE FORMAT:
                 {{
@@ -224,12 +224,12 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
             llm_client = self._initialize_llm_client()
             prompt = self._create_sql_adherence_prompt(sql_data, group_label)
 
-            sql_identifier = f"Group {group_label or 'Unknown'} | Query {sql_data.get('sql_query_label','Unknown')}"
+            sql_identifier = f"Group {group_label or 'Unknown'} | Query {sql_data.get('sql_query_label', 'Unknown')}"
             self.logger.debug(f"Analyzing SQL adherence for subquery: {sql_identifier}...")
 
             # Get LLM analysis
             response = await llm_client.invoke(prompt)
-            response_content = response.get("response","")
+            response_content = response.get("response", "")
             # Parse JSON response - fail fast on parsing errors
             try:
                 # Method 1: Try direct JSON parsing first
@@ -309,7 +309,7 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
 
             # Get LLM analysis
             response = await llm_client.invoke(prompt)
-            response_content = response.get("response","")
+            response_content = response.get("response", "")
 
             # Parse JSON response - fail fast on parsing errors
             try:
@@ -630,6 +630,108 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
 
         return "\n".join(lines)
 
+    def _map_critical_analysis_to_sql_outputs(self, sql_outputs: List[Dict[str, Any]], sql_query_analyses: List[SQLQueryAnalysis]) -> List[Dict[str, Any]]:
+        """
+        Map critical analysis results to corresponding SQL queries in sql_outputs.
+
+        Args:
+            sql_outputs (List[Dict[str, Any]]): SQL outputs with group and query structure
+            sql_query_analyses (List[SQLQueryAnalysis]): Critical analysis results
+
+        Returns:
+            List[Dict[str, Any]]: Updated sql_outputs with critical_analysis field added to each query
+        """
+        try:
+            # Create a mapping index for quick lookup
+            # Use subquery as the primary key for matching since it's the most reliable identifier
+            analysis_map = {}
+            for analysis in sql_query_analyses:
+                # Create a composite key using subquery and SQL query for unique identification
+                key = f"{analysis.subquery.strip()[:100]}|{analysis.sql.strip()[:100]}"  # Truncate for safety
+                analysis_map[key] = {
+                    "adherence_score": analysis.adherence_score,
+                    "analysis_details": analysis.analysis_details,
+                    "issues_found": analysis.issues_found,
+                    "recommendations": analysis.recommendations,
+                    "scenario": analysis.scenario,
+                    "report_type": analysis.report_type,
+                }
+
+            # Update sql_outputs with critical analysis
+            updated_sql_outputs = []
+            for group in sql_outputs:
+                updated_group = group.copy()
+                updated_queries = []
+
+                for query in group.get("queries", []):
+                    updated_query = query.copy()
+
+                    # Create matching key for this query
+                    user_query = query.get("user_query", "").strip()
+                    sql_query = query.get("sql_query", "").strip()
+                    key = f"{user_query[:100]}|{sql_query[:100]}"
+
+                    # Add critical analysis if found
+                    if key in analysis_map:
+                        updated_query["critical_analysis"] = analysis_map[key]
+                        self.logger.debug(f"Mapped critical analysis for query: {query.get('sql_query_label', 'Unknown')}")
+                    else:
+                        # Add default critical analysis structure if no match found
+                        updated_query["critical_analysis"] = {
+                            "adherence_score": "UNKNOWN",
+                            "analysis_details": "Critical analysis not available for this query",
+                            "issues_found": [],
+                            "recommendations": [],
+                            "scenario": None,
+                            "report_type": None,
+                        }
+                        self.logger.warning(f"No critical analysis found for query: {query.get('sql_query_label', 'Unknown')}")
+
+                    updated_queries.append(updated_query)
+
+                updated_group["queries"] = updated_queries
+                updated_sql_outputs.append(updated_group)
+
+            self.logger.info(f"Successfully mapped critical analysis to {len(sql_query_analyses)} queries across {len(updated_sql_outputs)} groups")
+            return updated_sql_outputs
+
+        except Exception as e:
+            self.logger.error(f"Error mapping critical analysis to sql_outputs: {e}")
+            # Return original sql_outputs with empty critical analysis fields
+            return self._add_empty_critical_analysis_to_sql_outputs(sql_outputs)
+
+    def _add_empty_critical_analysis_to_sql_outputs(self, sql_outputs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Add empty critical analysis structure to all queries in sql_outputs.
+
+        Args:
+            sql_outputs (List[Dict[str, Any]]): Original SQL outputs
+
+        Returns:
+            List[Dict[str, Any]]: SQL outputs with empty critical analysis fields
+        """
+        updated_sql_outputs = []
+        for group in sql_outputs:
+            updated_group = group.copy()
+            updated_queries = []
+
+            for query in group.get("queries", []):
+                updated_query = query.copy()
+                updated_query["critical_analysis"] = {
+                    "adherence_score": "ERROR",
+                    "analysis_details": "Critical analysis failed to process",
+                    "issues_found": ["Analysis system error"],
+                    "recommendations": ["Contact technical support"],
+                    "scenario": None,
+                    "report_type": None,
+                }
+                updated_queries.append(updated_query)
+
+            updated_group["queries"] = updated_queries
+            updated_sql_outputs.append(updated_group)
+
+        return updated_sql_outputs
+
     async def analyze_query_execution(self, backend_response, sql_outputs: List[Dict[str, Any]], user_query: str = None) -> str:
         """
         Main interface method for analyzing query execution.
@@ -658,3 +760,40 @@ Important: Return ONLY the JSON object, no additional text, markdown formatting,
         except Exception as e:
             self.logger.error(f"Critical analysis failed: {e}")
             return f"Critical Analysis Error: {str(e)}"
+
+    async def analyze_and_map_to_sql_outputs(self, backend_response, sql_outputs: List[Dict[str, Any]], user_query: str = None) -> tuple[List[Dict[str, Any]], str]:
+        """
+        Perform critical analysis and map results to SQL outputs, returning both updated outputs and analysis summary.
+
+        This method provides the complete critical analysis workflow including mapping analysis results
+        to individual SQL queries in the sql_outputs structure.
+
+        Args:
+            backend_response: Backend response containing SQL query definitions
+            sql_outputs (List[Dict[str, Any]]): List of SQL execution outputs
+            user_query (str, optional): Original user query for additional context
+
+        Returns:
+            tuple[List[Dict[str, Any]], str]: Updated sql_outputs with critical_analysis fields and analysis summary text
+        """
+        self.logger.info(f"Starting critical analysis and mapping for user query: {user_query[:50] if user_query else 'N/A'}...")
+
+        try:
+            # Get the structured analysis result
+            analysis_result = await self.perform_critical_analysis(backend_response, sql_outputs)
+
+            # Map critical analysis to sql_outputs
+            updated_sql_outputs = self._map_critical_analysis_to_sql_outputs(sql_outputs, analysis_result.sql_query_analysis)
+
+            # Convert to formatted text summary
+            analysis_summary = self._format_analysis_as_text(analysis_result)
+
+            self.logger.info("Successfully completed critical analysis and mapping")
+            return updated_sql_outputs, analysis_summary
+
+        except Exception as e:
+            self.logger.error(f"Critical analysis and mapping failed: {e}")
+            # Return original sql_outputs with error analysis and error summary
+            error_sql_outputs = self._add_empty_critical_analysis_to_sql_outputs(sql_outputs)
+            error_summary = f"Critical Analysis Error: {str(e)}"
+            return error_sql_outputs, error_summary

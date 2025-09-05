@@ -533,7 +533,7 @@ class QueryExecutionPipeline:
             try:
                 self.logger.info("Starting critical analysis")
                 start_critical_time = time.time()
-                critical_analysis_text = await self.critical_analysis_service.analyze_query_execution(
+                sql_outputs, critical_analysis_text = await self.critical_analysis_service.analyze_and_map_to_sql_outputs(
                     backend_response=backend_response, sql_outputs=sql_outputs, user_query=self.payload.query
                 )
                 critical_analysis_time = time.time() - start_critical_time
