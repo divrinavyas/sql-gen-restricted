@@ -22,7 +22,7 @@ class CriticalAnalysisService:
     1. SQL query adherence to provided subquery, scenario, and report_type context
     2. SQL execution outputs for errors, failures, and empty results
 
-    Uses LLM-powered analysis with Context7-enhanced prompts for accurate evaluation.
+    Uses LLM-powered analysis with prompts for accurate evaluation.
     """
 
     def __init__(self, auth_token: str, logger):
