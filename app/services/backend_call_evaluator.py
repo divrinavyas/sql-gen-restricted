@@ -608,7 +608,6 @@ class AIHelper:
         try:
             with open(ai_help_file_path, "r") as f:
                 ai_help_content = f.read()
-                print(ai_help_content)
         except FileNotFoundError:
             self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
             ai_help_content = """
@@ -867,6 +866,7 @@ class AIHelper:
         except Exception as e:
             self.logger.info(f"AI Help : An error occurred: {e}")
 
+        # TODO - Add another clause about Using the help file strictly to answer the question not make things up
         return f"""
             You are a helpful support assistant for a chat application built for an organisation's financial data retreival needs. Below is the
             application’s help documentation in markdown format, followed by an example and then the user's question.
