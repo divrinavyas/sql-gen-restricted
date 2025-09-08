@@ -7,6 +7,7 @@ import pandas as pd
 from app.models.query import BackendResponse, QueryExecutionPipelineResponse, QueryPayload
 from app.services.backend_call_evaluator import BackendCallEvaluator, process_previous_messages
 from app.services.chat_history import ChatHistoryManager
+from app.services.critical_analysis_service import CriticalAnalysisService
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
 from app.services.text_scaling_service import TextScalingService
@@ -39,6 +40,7 @@ class QueryExecutionPipeline:
 
         self.backend_call_eval = BackendCallEvaluator(payload, self.chat_history, auth_token, logger)
         self.summary_service = SummaryService(user_email, payload, auth_token, logger)
+        self.critical_analysis_service = CriticalAnalysisService(auth_token, logger)
 
     async def execute(self) -> QueryExecutionPipelineResponse:
         try:
@@ -524,6 +526,28 @@ class QueryExecutionPipeline:
             )
 
             self.logger.debug(f"persist_response: {persist_response}")
+
+            # Run critical analysis at the end
+            critical_analysis_text = None
+            critical_analysis_time = 0
+            try:
+                self.logger.info("Starting critical analysis")
+                start_critical_time = time.time()
+                sql_outputs, critical_analysis_text = await self.critical_analysis_service.analyze_and_map_to_sql_outputs(
+                    backend_response=backend_response, sql_outputs=sql_outputs, user_query=self.payload.query
+                )
+                critical_analysis_time = time.time() - start_critical_time
+                self.logger.info(f"Critical analysis completed successfully in {critical_analysis_time:.4f}s")
+
+                # Add critical analysis to summary response if available
+                if critical_analysis_text and summary_response:
+                    summary_response.critical_analysis = critical_analysis_text
+
+            except Exception as e:
+                self.logger.error(f"Critical analysis failed: {e}")
+
+            # Add critical analysis time to exec_time
+            exec_time["Critical Analysis"] = critical_analysis_time
 
             return QueryExecutionPipelineResponse(
                 backend_response=backend_response,

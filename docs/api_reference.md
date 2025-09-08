@@ -34,15 +34,31 @@ This document provides a comprehensive reference for all public API endpoints ex
   - `backend_response`: Backend processing details (BackendResponse object)
     - `status` (str): Response status
     - `data` (BackendData): Contains message_id, question, framed_question, intent, glossary, answer, dashboards, sql_query, exec_time, etc.
-  - `sql_outputs`: List of SQL query results grouped by sub-master
-    - Each group contains `sub_master` (str) and `queries` array with SQLQueryResult objects
+  - `sql_outputs`: List of SQL query results grouped by sub-master **with comprehensive critical analysis**
+    - Each group contains `group_label` (str) and `queries` array with SQLQueryResult objects
     - SQLQueryResult includes: user_query, sql_query, response, assumptions, status, error (if any), is_empty flag
+    - **ENHANCED:** `critical_analysis` field in each query now contains:
+      - `sql_generation_analysis`: Analysis of SQL query adherence to requirements
+        - `adherence_score`: "PASS", "PARTIAL", "FAIL", "UNKNOWN", or "ERROR"
+        - `analysis_details`: Detailed explanation of SQL quality assessment
+        - `issues_found`: Array of specific issues identified
+        - `recommendations`: Array of improvement suggestions
+        - `scenario`: Business scenario context
+        - `report_type`: Report type context
+      - `sql_execution_analysis`: Analysis of SQL execution output errors
+        - `has_errors`: Boolean indicating presence of errors
+        - `error_types`: Array of error categories (EXECUTION_FAILURE, SYNTAX_ERROR, etc.)
+        - `error_details`: Comprehensive explanation of issues identified
+        - `impact_assessment`: How errors affect business results and reliability
+        - `status`: Execution status
+        - `is_empty`: Whether the result set is empty
   - `summary_response`: LLM-generated summary with intelligent scaling (SummaryResponse object)
     - `answer`: User-facing text with intelligently scaled numeric values (preserves years/quarters/months)
     - `calculations`, `chart_data`: Raw unscaled data for accuracy
     - `scaling_metadata`: Details about what scaling was applied
     - `raw_data`: Original unscaled content for follow-up processing
-  - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time
+    - `critical_analysis`: **NEW** Overall critical analysis summary text
+  - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time, **and critical analysis time**
 - **Authentication:** Required
 - **Error Codes:** 400 (Bad Request), 404 (Not Found), 500 (Internal Error)
 - **Special Features:**
@@ -62,6 +78,57 @@ This document provides a comprehensive reference for all public API endpoints ex
   "message_id": "msg001",
   "show_summary": true,
   "schema_name": "sem_glbl_fincl_cpgpt_dev"
+}
+```
+
+- **Example Response (Partial):**
+```json
+{
+  "backend_response": {
+    "status": "success",
+    "data": {
+      "message_id": "msg001",
+      "question": "What is the growth of NR in Europe sector in Dec YTD 2024?",
+      "framed_question": "Retrieve Net Revenue growth for Europe sector in December YTD 2024",
+      "intent": "analytics",
+      "scenario": "Financial Analysis",
+      "answer": "Query processed successfully"
+    }
+  },
+  "sql_outputs": [
+    {
+      "group_label": "1",
+      "queries": [
+        {
+          "sql_query_label": "1.1",
+          "user_query": "Retrieve Net Revenue for Europe sector in Dec YTD 2024",
+          "sql_query": "SELECT SUM(AMT) as net_revenue FROM fact_table WHERE geography='Europe' AND period='Dec YTD 2024'",
+          "status": "success",
+          "response": {...},
+          "is_empty": false,
+          "critical_analysis": {
+            "adherence_score": "PASS",
+            "analysis_details": "Query effectively addresses the business requirements with appropriate filtering and aggregation for Net Revenue in Europe sector for Dec YTD 2024.",
+            "issues_found": [],
+            "recommendations": ["Consider adding an index on geography and period columns for better performance"],
+            "scenario": "Financial Analysis",
+            "report_type": "Analytics"
+          }
+        }
+      ]
+    }
+  ],
+  "summary_response": {
+    "answer": "Net Revenue in Europe sector for Dec YTD 2024 shows...",
+    "critical_analysis": "=== CRITICAL ANALYSIS SUMMARY ===\n\nOverall Assessment: System is performing well with high-quality queries and reliable execution\n\nKey Metrics:\n• Critical Issues: 0\n• Warnings: 0\n• Queries Analyzed: 1\n• Outputs Analyzed: 1\n\nSQL Query Analysis:\n  1. Retrieve Net Revenue for Europe sector in Dec YTD 2024...\n     Status: PASS\n     Details: Query effectively addresses the business requirements\n\nRecommendations:\n  1. System is performing well - maintain current quality standards\n\nAnalysis completed in 2.34s using llama-3.3-70b-optimized"
+  },
+  "time_taken": {
+    "total_backend_time": 1.23,
+    "sql_exec_time": 0.45,
+    "summary_api_time": 0.67,
+    "Critical Analysis": 2.34,
+    "token_exchange_time": 0.12
+  }
 }
 ```
 
@@ -178,16 +245,13 @@ This document provides a comprehensive reference for all public API endpoints ex
 
 - **Location:** `runnables/llama_run.py`
 - **Description:** Command-line script to execute a prompt against the Llama model (PepXLlama) using project context7 configuration.
-- **Input Files Required:**
-  - `runnables/prompt.txt`: Contains the prompt to send to the Llama model (must be created manually).
-  - `runnables/token.txt`: Contains the bearer token for authentication (must be created manually).
-  - Both files are ignored by git and must not be tracked in version control.
 - **Usage:**
-  - Run from terminal: `python runnables/llama_run.py`
-  - The script will read the prompt and token from the above files.
-  - If either file is missing or empty, a clear error message is printed and the script exits.
+  - Run from terminal: `python runnables/llama_run.py "Your prompt here"`
+  - Or run and enter a prompt interactively if no argument is provided.
+- **Authentication:**
+  - Uses bearer token from environment variable `LLAMA_BEARER_TOKEN` (defaults to `test-token` for local testing).
 - **Logging:**
-  - Uses Loguru logger for structured logging (token is never logged).
+  - Uses Loguru logger for structured logging.
 - **Output:**
   - Prints the LLM response to the console. The response structure matches the `SummaryResponse` schema documented in `docs/schemas.md`.
 - **Error Handling:**
