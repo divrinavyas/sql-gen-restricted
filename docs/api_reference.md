@@ -1,11 +1,13 @@
 # API Reference Documentation
 
 ## Overview
+
 This document provides a comprehensive reference for all public API endpoints exposed by the Cockpit GenAI Restricted Query Service. All endpoints require authentication via bearer token and user email headers.
 
 ---
 
 ## Authentication
+
 - **Headers Required:**
   - `X-Authorization-Token`: Bearer token for authentication (can be empty string in test environments)
   - `X-User-Email`: User's email address (can be empty string)
@@ -17,6 +19,7 @@ This document provides a comprehensive reference for all public API endpoints ex
 ## Endpoints
 
 ### 1. Execute Query
+
 - **POST** `/api/v2/execute_query`
 - **Description:** Submit a natural language business query and receive structured results and summaries.
 - **Request Body:**
@@ -50,6 +53,7 @@ This document provides a comprehensive reference for all public API endpoints ex
   - Token exchange (Okta-to-Microsoft) for Databricks access
   - Fallback responses for authentication failures
 - **Example Request:**
+
 ```json
 {
   "query": "What is the growth of NR in Europe sector in Dec YTD 2024?",
@@ -64,17 +68,23 @@ This document provides a comprehensive reference for all public API endpoints ex
 ---
 
 ### 2. Get Conversations
+
 - **GET** `/api/v2/conversations`
-- **Description:** Retrieve recent user conversations from MongoDB and Redis storage.
+- **Description:** Retrieve recent user conversations from MongoDB and Redis storage with date filtering.
 - **Query Parameters:**
   - `n_conversations` (int, optional): Number of conversations to return (default: 30, minimum: 1)
+  - `days_limit` (int, optional): Number of days back to fetch conversations from current date (default: 60, range: 1-365)
 - **Response:**
   - `conversations`: List of conversation objects with conversationId, userId, chatTitle, dateCreated
 - **Authentication:** Required
+- **Notes:**
+  - Conversations are filtered by `dateCreated >= (current_date - days_limit)` at the MongoDB query level for optimal performance
+  - Results are sorted by pinned status first, then by date created (newest first)
 
 ---
 
 ### 3. Get Conversation Messages
+
 - **GET** `/api/v2/conversations/{conversation_id}/messages`
 - **Description:** Retrieve all messages for a specific conversation.
 - **Path Parameters:**
@@ -83,13 +93,14 @@ This document provides a comprehensive reference for all public API endpoints ex
   - `n_messages` (int, optional): Number of recent messages to return (default: 30, minimum: 1)
 - **Response:**
   - `userId`: User identifier
-  - `conversationId`: Conversation identifier  
+  - `conversationId`: Conversation identifier
   - `messages`: List of message objects with message_id, role, content, schema_name, sentAt
 - **Authentication:** Required
 
 ---
 
 ### 4. User Security Profile
+
 - **GET** `/api/v2/user-security-profile`
 - **Description:** Retrieve user security profile information including hierarchical geography and category access.
 - **Response:**
@@ -102,6 +113,7 @@ This document provides a comprehensive reference for all public API endpoints ex
 ---
 
 ### 5. SDVS Service
+
 - **GET** `/api/v2/sdvs`
 - **Description:** Trigger SDVS workflow to synchronize schema, domain values, and glossary terms between Databricks and Knowledge Graph.
 - **Response:**
@@ -109,6 +121,7 @@ This document provides a comprehensive reference for all public API endpoints ex
   - Batch processing results (processes glossary terms in batches of 5)
 - **Authentication:** Required
 - **Technical Details:**
+
   - Performs token exchange (Okta-to-Microsoft) for Databricks access
   - Fetches domain values from `attributedomains` table
   - Synchronizes glossary terms with Knowledge Graph API
@@ -128,6 +141,7 @@ This document provides a comprehensive reference for all public API endpoints ex
 ---
 
 ### 6. Health Check
+
 - **GET** `/alive_check`
 - **Description:** Health check endpoint to verify service availability.
 - **Response:**
@@ -137,6 +151,7 @@ This document provides a comprehensive reference for all public API endpoints ex
 ---
 
 ## Error Handling
+
 - All endpoints return structured error responses with `error`, `message`, and (for 500) `traceback` fields.
 - Common error codes: 400 (validation), 401 (auth), 404 (not found), 500 (internal error)
 - **500 Internal Server Error** responses include detailed traceback information for debugging
@@ -147,6 +162,7 @@ This document provides a comprehensive reference for all public API endpoints ex
 ---
 
 ## Example Error Response
+
 ```json
 {
   "error": "Invalid request",
@@ -155,4 +171,28 @@ This document provides a comprehensive reference for all public API endpoints ex
 ```
 
 ---
+
+## Runnable Scripts
+
+### llama_run.py
+
+- **Location:** `runnables/llama_run.py`
+- **Description:** Command-line script to execute a prompt against the Llama model (PepXLlama) using project context7 configuration.
+- **Input Files Required:**
+  - `runnables/prompt.txt`: Contains the prompt to send to the Llama model (must be created manually).
+  - `runnables/token.txt`: Contains the bearer token for authentication (must be created manually).
+  - Both files are ignored by git and must not be tracked in version control.
+- **Usage:**
+  - Run from terminal: `python runnables/llama_run.py`
+  - The script will read the prompt and token from the above files.
+  - If either file is missing or empty, a clear error message is printed and the script exits.
+- **Logging:**
+  - Uses Loguru logger for structured logging (token is never logged).
+- **Output:**
+  - Prints the LLM response to the console. The response structure matches the `SummaryResponse` schema documented in `docs/schemas.md`.
+- **Error Handling:**
+  - Errors are logged and printed in a user-friendly format.
+
+---
+
 _Last updated: July 17, 2025_
