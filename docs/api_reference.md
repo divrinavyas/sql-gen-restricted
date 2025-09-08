@@ -244,7 +244,7 @@ This document provides a comprehensive reference for all public API endpoints ex
 ### llama_run.py
 
 - **Location:** `runnables/llama_run.py`
-- **Description:** Command-line script to execute a prompt against the Llama model (PepXLlama) using project context7 configuration.
+- **Description:** Command-line script to execute a prompt against the Llama model (PepXLlama) using project configuration.
 - **Usage:**
   - Run from terminal: `python runnables/llama_run.py "Your prompt here"`
   - Or run and enter a prompt interactively if no argument is provided.

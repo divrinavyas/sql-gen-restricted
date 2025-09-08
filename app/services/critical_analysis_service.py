@@ -22,7 +22,7 @@ class CriticalAnalysisService:
     1. SQL query adherence to provided subquery, scenario, and report_type context
     2. SQL execution outputs for errors, failures, and empty results
 
-    Uses LLM-powered analysis with Context7-enhanced prompts for accurate evaluation.
+    Uses LLM-powered analysis with prompts for accurate evaluation.
     """
 
     def __init__(self, auth_token: str, logger):
@@ -57,7 +57,7 @@ class CriticalAnalysisService:
 
     def _create_sql_adherence_prompt(self, analysis_data: AnalysisPromptData, group_label: str) -> str:
         """
-        Create a Context7-enhanced prompt for SQL query adherence analysis.
+        Create a prompt for SQL query adherence analysis.
 
         Args:
             analysis_data (AnalysisPromptData): Data structure containing query context
@@ -116,7 +116,7 @@ class CriticalAnalysisService:
 
     def _create_output_error_analysis_prompt(self, output_data: Dict[str, Any], group_label: str) -> str:
         """
-        Create a Context7-enhanced prompt for SQL output error analysis.
+        Create prompt for SQL output error analysis.
 
         Args:
             output_data (Dict[str, Any]): SQL execution output data
