@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.models.query import QueryPayload
+from app.services.sdvs_service_v2 import SDVSV2
 from app.utils.logger import get_logger
 from run import app
 
