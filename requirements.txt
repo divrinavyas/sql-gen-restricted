@@ -16,7 +16,7 @@ python-dotenv==1.0.1
 tenacity==8.3.0
 uvicorn==0.34.0
 starlette==0.40.0
-setuptools==75.8.0
+setuptools>=75.8.1
 contextvars==2.4
 python-multipart==0.0.20
 motor==3.4.0
