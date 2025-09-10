@@ -2,6 +2,7 @@ import traceback
 
 import aiohttp
 
+from app.config.security_config import get_allowed_fields_for_endpoint
 from app.services import get_ssl_context
 from app.utils.keyvault_secrets import get_settings
 from app.utils.security_validator import validate_request_payload, validate_response_data, validate_url_for_request
@@ -42,8 +43,6 @@ async def exchange_token(bearer_token: str, user_id: str, conversation_id: str, 
 
         # Validate payload
         try:
-            from app.config.security_config import get_allowed_fields_for_endpoint
-
             allowed_fields = get_allowed_fields_for_endpoint("token_exchange")
             payload = validate_request_payload(payload, allowed_fields)
         except ValueError as e:

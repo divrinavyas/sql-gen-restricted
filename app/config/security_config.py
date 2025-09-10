@@ -80,61 +80,66 @@ def get_allowed_domains_from_env() -> List[AllowedDomain]:
         except Exception:
             pass
 
-    # Add common PepsiCo internal domains for Azure infrastructure
-    pepsico_internal_domains = [
-        # PepsiCo Azure internal domains
-        AllowedDomain(domain="pep-cpgpt-cgf-backend.global.gw01.aks01.eus.nonprod.azure.intra.pepsico.com", schemes=["https"]),
-        # Add other common PepsiCo internal patterns (should be reviewed by security team)
-    ]
-
-    # Add environment-specific domains if available
-    if hasattr(settings, "environment"):
-        env = getattr(settings, "environment", "").lower()
-        if env in ["nonprod", "dev", "test"]:
-            # Add additional non-production domains if needed
-            pepsico_internal_domains.extend(
-                [
-                    # Add more nonprod domains here as needed
-                ]
-            )
-        elif env in ["prod", "production"]:
-            # Add production-specific domains
-            pepsico_internal_domains.extend(
-                [
-                    # Add production domains here as needed
-                ]
-            )
-
-    allowed_domains.extend(pepsico_internal_domains)
-
-    # Development/testing domains (should be removed in production)
-    if hasattr(settings, "environment") and settings.environment in ["dev", "test", "local"]:
-        allowed_domains.extend(
-            [
-                AllowedDomain(domain="localhost", port=8000, schemes=["http", "https"]),
-                AllowedDomain(domain="127.0.0.1", port=8000, schemes=["http", "https"]),
-                AllowedDomain(domain="localhost", port=8080, schemes=["http", "https"]),
-                AllowedDomain(domain="127.0.0.1", port=8080, schemes=["http", "https"]),
-            ]
-        )
-
-    # TODO: Add actual PepsiCo production domains here
-    # Example production domains (replace with actual domains):
-    # allowed_domains.extend([
-    #     AllowedDomain(domain="api.pepsico.internal", schemes=["https"]),
-    #     AllowedDomain(domain="databricks.pepsico.internal", schemes=["https"]),
-    #     AllowedDomain(domain="knowledgegraph.pepsico.internal", schemes=["https"]),
-    # ])
-
     return allowed_domains
 
 
 # Allowed request payload fields for different endpoints
 ALLOWED_PAYLOAD_FIELDS = {
-    "sql_exec": ["sql_query", "user_id", "conversation_id", "is_sdvs", "schema_name"],
+    "sql_exec": [
+        "sql_query",
+        "user_id",
+        "conversation_id",
+        "is_sdvs",
+        "schema_name",
+        # Additional fields discovered in codebase analysis
+        "assumptions",
+        "error",
+        "is_empty",
+        "response",
+        "sql_query_label",
+        "status",
+        "user_query",
+    ],
     "token_exchange": ["okta_token", "user_id", "conversation_id"],
-    "knowledge_graph": ["search", "source_glossary_panel", "terms", "tables", "action_ref", "types_ref", "columns", "name", "schema_name"],
-    "pepgenx_llm": ["prompt", "max_tokens", "temperature", "model", "messages"],
+    "knowledge_graph": [
+        "search",
+        "source_glossary_panel",
+        "terms",
+        "tables",
+        "action_ref",
+        "types_ref",
+        "columns",
+        "name",
+        "schema_name",
+        # Additional fields discovered in codebase analysis
+        "action_type",
+        "before_data",
+        "conversation_id",
+        "is_sdvs",
+        "okta_token",
+        "received_input",
+        "service_name",
+        "sql_query",
+        "user_id",
+        "validation_type",
+    ],
+    "pepgenx_llm": [
+        "prompt",
+        "max_tokens",
+        "temperature",
+        "model",
+        "messages",
+        # Additional fields discovered in codebase analysis
+        "custom_prompt",
+        "frequency_penalty",
+        "generation_model",
+        "presence_penalty",
+        "raw_response",
+        "restricted_guardail_input",
+        "restricted_guardail_output",
+        "tools_choice",
+        "top_p",
+    ],
 }
 
 
