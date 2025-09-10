@@ -50,26 +50,39 @@ class SecurityValidator:
 
     def __init__(self):
         """Initialize the security validator with default allowed domains."""
+        logger.info("Initializing Security Validator")
         self.allowed_domains = self._get_default_allowed_domains()
+        logger.info(f"Security Validator initialized with {len(self.allowed_domains)} allowed domains")
+
+        # Log all configured domains at startup
+        for i, domain in enumerate(self.allowed_domains):
+            logger.info(f"   [{i + 1}] {domain.domain} (schemes: {domain.schemes}, port: {domain.port})")
 
     def _get_default_allowed_domains(self) -> List[AllowedDomain]:
         """Get default allowed domains for PepsiCo services."""
         try:
+            logger.debug("Loading allowed domains from security configuration")
             from app.config.security_config import get_allowed_domains_from_env
 
-            return get_allowed_domains_from_env()
+            domains = get_allowed_domains_from_env()
+            logger.info(f"Loaded {len(domains)} domains from security configuration")
+            return domains
         except ImportError:
             # Fallback if security_config is not available
             logger.warning("Security config not found, using fallback domains")
-            return [
+            fallback_domains = [
                 AllowedDomain(domain="localhost", port=8000, schemes=["http", "https"]),
                 AllowedDomain(domain="127.0.0.1", port=8000, schemes=["http", "https"]),
             ]
+            logger.warning(f"Using {len(fallback_domains)} fallback domains")
+            return fallback_domains
 
     def add_allowed_domain(self, domain: AllowedDomain) -> None:
         """Add an allowed domain to the allowlist."""
+        logger.info(f"Adding new allowed domain: {domain.domain}")
+        logger.debug(f"   Domain details - schemes: {domain.schemes}, port: {domain.port}")
         self.allowed_domains.append(domain)
-        logger.info(f"Added allowed domain: {domain.domain}")
+        logger.info(f"Domain added successfully. Total domains: {len(self.allowed_domains)}")
 
     def is_private_ip(self, ip_str: str) -> bool:
         """Check if an IP address is private/internal."""
@@ -103,8 +116,15 @@ class SecurityValidator:
             if not parsed.hostname:
                 return False, "URL must include a hostname"
 
+            # Log detailed validation information
+            logger.info(f"Validating URL: {url}")
+            logger.info(f"Parsed hostname: {parsed.hostname}, scheme: {parsed.scheme}, port: {parsed.port}")
+            logger.debug(f"Total allowed domains configured: {len(self.allowed_domains)}")
 
-            print("Allowed Domains:", self.allowed_domains)
+            # Log all configured allowed domains for debugging
+            for i, domain in enumerate(self.allowed_domains):
+                logger.debug(f"Allowed domain [{i + 1}]: {domain.domain} (schemes: {domain.schemes}, port: {domain.port})")
+
             # Check for IP addresses and prevent access to private networks
             try:
                 if self.is_private_ip(parsed.hostname):
@@ -116,10 +136,17 @@ class SecurityValidator:
                 pass
 
             # Check against allowlist
-            for allowed_domain in self.allowed_domains:
+            logger.debug(f"Checking {parsed.hostname} against {len(self.allowed_domains)} allowed domains")
+            for i, allowed_domain in enumerate(self.allowed_domains):
+                logger.debug(f"Comparing with allowed domain [{i + 1}]: {allowed_domain.domain}")
                 if self._matches_domain(parsed, allowed_domain):
+                    logger.info(f"URL validation SUCCESS: {parsed.hostname} matches allowed domain {allowed_domain.domain}")
                     return True, ""
+                else:
+                    logger.debug(f"No match with domain {allowed_domain.domain}")
 
+            logger.warning(f"URL validation FAILED: Domain {parsed.hostname} not in allowlist")
+            logger.info(f"Available allowed domains: {[d.domain for d in self.allowed_domains]}")
             return False, f"Domain not in allowlist: {parsed.hostname}"
 
         except Exception as e:
@@ -127,12 +154,18 @@ class SecurityValidator:
 
     def _matches_domain(self, parsed_url, allowed_domain: AllowedDomain) -> bool:
         """Check if a parsed URL matches an allowed domain."""
+        logger.debug("Domain matching check:")
+        logger.debug(f"   URL: {parsed_url.hostname}:{parsed_url.port} ({parsed_url.scheme})")
+        logger.debug(f"   Allowed: {allowed_domain.domain}:{allowed_domain.port} ({allowed_domain.schemes})")
+
         # Check scheme
         if parsed_url.scheme.lower() not in allowed_domain.schemes:
+            logger.debug(f"   Scheme mismatch: {parsed_url.scheme} not in {allowed_domain.schemes}")
             return False
 
         # Check domain
         if parsed_url.hostname.lower() != allowed_domain.domain.lower():
+            logger.debug(f"   Domain mismatch: {parsed_url.hostname.lower()} != {allowed_domain.domain.lower()}")
             return False
 
         # Check port if specified
@@ -144,8 +177,14 @@ class SecurityValidator:
                 url_port = 80
 
             if url_port != allowed_domain.port:
+                logger.debug(f"   Port mismatch: {url_port} != {allowed_domain.port}")
                 return False
+            else:
+                logger.debug(f"   Port match: {url_port}")
+        else:
+            logger.debug("   Port check skipped (allowed domain has no specific port)")
 
+        logger.debug("   Full domain match successful!")
         return True
 
     def sanitize_url_parameters(self, url: str, allowed_params: Optional[List[str]] = None) -> str:
@@ -303,14 +342,21 @@ def validate_url_for_request(url: str) -> str:
     Raises:
         ValueError: If the URL is not allowed
     """
+    logger.info(f"Starting URL validation for: {url}")
     validator = get_security_validator()
     is_valid, error_message = validator.validate_url(url)
 
     if not is_valid:
+        logger.error(f"URL validation REJECTED: {url} - Reason: {error_message}")
         raise ValueError(f"URL validation failed: {error_message}")
 
     # Sanitize URL parameters
     sanitized_url = validator.sanitize_url_parameters(url)
+
+    if sanitized_url != url:
+        logger.info(f"URL parameters sanitized: {url} -> {sanitized_url}")
+    else:
+        logger.info(f"URL validation APPROVED: {url}")
 
     return sanitized_url
 
@@ -329,12 +375,18 @@ def validate_request_payload(payload: Dict[str, Any], allowed_fields: Optional[L
     Raises:
         ValueError: If validation fails
     """
+    logger.info(f"Validating request payload with {len(payload)} fields")
+    if allowed_fields:
+        logger.debug(f"   Allowed fields: {allowed_fields}")
+
     validator = get_security_validator()
     is_valid, error_message, sanitized_payload = validator.validate_request_data(payload, allowed_fields)
 
     if not is_valid:
+        logger.error(f"Payload validation FAILED: {error_message}")
         raise ValueError(f"Payload validation failed: {error_message}")
 
+    logger.info(f"Payload validation SUCCESS: {len(sanitized_payload)}/{len(payload)} fields approved")
     return sanitized_payload
 
 
@@ -356,6 +408,8 @@ def validate_response_data(response_data: Any, key: str, default_value: Any = No
         token = validate_response_data(response_data, "microsoft_token", "")
     """
     try:
+        logger.debug(f"Validating response data for key: '{key}'")
+
         # Validate that response_data is a dictionary
         if not isinstance(response_data, dict):
             logger.warning(f"Response data is not a dictionary, type: {type(response_data)}")
@@ -363,11 +417,13 @@ def validate_response_data(response_data: Any, key: str, default_value: Any = No
 
         # Validate that the key exists in the response
         if key not in response_data:
-            logger.warning(f"Key '{key}' not found in response data")
+            logger.warning(f"Key '{key}' not found in response data. Available keys: {list(response_data.keys())}")
             return default_value
 
         # Return the value
-        return response_data.get(key, default_value)
+        extracted_value = response_data.get(key, default_value)
+        logger.debug(f"Successfully extracted '{key}' from response data")
+        return extracted_value
 
     except Exception as e:
         logger.error(f"Error validating response data for key '{key}': {e}")
