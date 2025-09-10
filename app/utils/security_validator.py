@@ -10,8 +10,11 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-from loguru import logger
 from pydantic import BaseModel, Field, field_validator
+
+from app.utils.logger import get_logger
+
+logger = get_logger()
 
 
 class AllowedDomain(BaseModel):
