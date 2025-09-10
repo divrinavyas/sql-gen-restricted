@@ -37,11 +37,12 @@ def get_allowed_domains_from_env() -> List[AllowedDomain]:
             pass
 
     # Knowledge Graph service domain
-    if hasattr(settings, "knowledge_graph_hostname") and settings.knowledge_graph_hostname:
+    if hasattr(settings, "kg_hostname") and settings.kg_hostname:
         try:
+            
             from urllib.parse import urlparse
 
-            parsed = urlparse(settings.knowledge_graph_hostname)
+            parsed = urlparse(settings.kg_hostname)
             if parsed.hostname:
                 allowed_domains.append(AllowedDomain(domain=parsed.hostname, port=parsed.port, schemes=[parsed.scheme or "https"]))
         except Exception:

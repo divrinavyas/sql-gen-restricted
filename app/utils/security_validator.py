@@ -103,6 +103,8 @@ class SecurityValidator:
             if not parsed.hostname:
                 return False, "URL must include a hostname"
 
+
+            print("Allowed Domains:", self.allowed_domains)
             # Check for IP addresses and prevent access to private networks
             try:
                 if self.is_private_ip(parsed.hostname):
