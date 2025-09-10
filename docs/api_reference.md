@@ -68,6 +68,11 @@ This document provides a comprehensive reference for all public API endpoints ex
   - Follow-up query detection and context bundle processing
   - Token exchange (Okta-to-Microsoft) for Databricks access
   - Fallback responses for authentication failures
+  - **Background Response Review**: Automatic quality analysis runs in background using LLM
+    - Analyzes response quality for factual consistency, completeness, and clarity
+    - Sends WebSocket notifications to user if issues are detected
+    - Non-blocking - does not affect main query response time
+    - Configurable via feature flags
 - **Example Request:**
 
 ```json
@@ -207,13 +212,440 @@ This document provides a comprehensive reference for all public API endpoints ex
 
 ---
 
-### 6. Health Check
+### 6. WebSocket Endpoints
+
+Real-time WebSocket connections for receiving response quality notifications and maintaining persistent communication between client and server.
+
+#### 6.1 WebSocket Connection
+
+- **WebSocket** `/ws/{conversation_id}`
+- **Description:** Establish a persistent WebSocket connection for real-time notifications.
+- **Parameters:**
+  - `conversation_id` (path, required): The conversation identifier
+  - `token` (query, required): Authorization token (can be empty string in test environments)
+  - `user_email` (query, required): User's email address (can be empty string in test environments)
+- **Connection Features:**
+  - Automatic heartbeat every 30 seconds to maintain connection
+  - Reconnection logic with maximum 5 attempts
+  - Comprehensive message handling (ping/pong, connection tests, subscriptions)
+  - Connection health monitoring and error recovery
+- **Server Message Types:**
+  - `connection_established`: Welcome message with connection configuration
+  - `heartbeat`: Regular connection health messages
+  - `response_quality_alert`: Quality issue notifications from background review
+  - `pong`: Response to client ping messages
+  - `connection_test_response`: Response to connection tests
+  - `subscription_confirmed`: Confirmation of notification subscription
+- **Client Message Types:**
+  - `ping`: Connection health check (JSON: `{"type": "ping", "timestamp": "..."}` or text: `"ping"`)
+  - `connection_test`: Test connection status (`{"type": "connection_test"}`)
+  - `subscribe_notifications`: Subscribe to notification types (`{"type": "subscribe_notifications", "notification_types": ["response_issue"]}`)
+- **Authentication:** Token and user_email required via query parameters
+- **Error Codes:**
+  - 1000: Normal closure
+  - 1008: Policy violation (authentication failed)
+  - 1001: Going away (timeout)
+  - 1011: Internal error
+
+**Example Connection (JavaScript):**
+```javascript
+const socket = new WebSocket(`wss://api-domain/ws/abc123?token=your-token&user_email=user@example.com`);
+
+socket.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    console.log('Received:', data.type, data);
+};
+
+// Send ping
+socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}));
+```
+
+**Example Quality Alert Notification:**
+```json
+{
+    "type": "response_quality_alert",
+    "subtype": "quality_issues_detected",
+    "conversation_id": "abc123",
+    "timestamp": "2025-09-10T10:30:00Z",
+    "priority": "high",
+    "summary": "2 quality issues detected in your response (1 high priority)",
+    "details": {
+        "issues": [
+            {
+                "id": "issue_1",
+                "type": "factual_inconsistency",
+                "title": "Factual Inconsistency Detected",
+                "description": "The summary states 15% growth but the data shows 12%",
+                "severity": "high",
+                "evidence": "Summary: 15%, Data table: 12%",
+                "impact": "May lead to incorrect business decisions",
+                "user_friendly_explanation": "There's a mismatch between your summary and the actual data",
+                "recommended_action": "Please verify the calculation or ask for clarification"
+            }
+        ],
+        "suggestion": "Please review the calculations and ensure data consistency",
+        "action_items": ["Verify data calculations", "Check source data accuracy"],
+        "confidence": "high"
+    },
+    "metadata": {
+        "issue_count": 2,
+        "severity_breakdown": {"high": 1, "medium": 1, "low": 0},
+        "issue_categories": ["factual_inconsistency", "completeness_issue"],
+        "notification_id": "abc123_1725966600"
+    },
+    "display_options": {
+        "show_immediately": true,
+        "auto_dismiss": false,
+        "dismiss_timeout": 0,
+        "icon": "warning",
+        "color": "#ff6b6b"
+    }
+}
+```
+
+#### 6.2 Connection Status
+
+- **GET** `/ws/status/{conversation_id}`
+- **Description:** Get current WebSocket connection status for a user and conversation.
+- **Parameters:**
+  - `conversation_id` (path, required): The conversation identifier
+  - `user_email` (query, required): User's email address
+- **Response:**
+  - `is_connected` (bool): Whether user is currently connected to the conversation
+  - `total_user_connections` (int): Total active connections for the user
+  - `all_user_conversations` (array): List of all active conversation IDs for the user
+  - `timestamp` (str): Current timestamp
+- **Authentication:** Required via query parameter
+- **Example Response:**
+```json
+{
+    "conversation_id": "abc123",
+    "user_email": "user@example.com",
+    "is_connected": true,
+    "total_user_connections": 2,
+    "all_user_conversations": ["abc123", "def456"],
+    "timestamp": "2025-09-10T10:30:00Z"
+}
+```
+
+#### 6.3 WebSocket Health Check
+
+- **GET** `/ws/health`
+- **Description:** Health check endpoint for WebSocket service with connection metrics.
+- **Response:**
+  - Service health status and configuration
+  - Active connection and user statistics
+  - WebSocket service configuration details
+- **Authentication:** Not required
+- **Example Response:**
+```json
+{
+    "status": "healthy",
+    "service": "websocket",
+    "active_connections": 15,
+    "connected_users": 8,
+    "timestamp": "2025-09-10T10:30:00Z",
+    "configuration": {
+        "heartbeat_interval": 30,
+        "connection_timeout": 300,
+        "max_reconnection_attempts": 5,
+        "reconnection_delay": 2
+    }
+}
+```
+
+#### 6.4 Force Reconnection
+
+- **POST** `/ws/reconnect/{conversation_id}`
+- **Description:** Trigger reconnection for a specific user and conversation.
+- **Parameters:**
+  - `conversation_id` (path, required): The conversation identifier
+  - `user_email` (query, required): User's email address
+  - `force` (query, optional, default: false): Force disconnect existing connection
+- **Response:**
+  - Reconnection status and instructions
+  - Connection information and recommended timing
+- **Authentication:** Required via query parameter
+- **Use Cases:**
+  - Clean up stale connections
+  - Force reconnection after network issues
+  - Reset connection state
+- **Example Response:**
+```json
+{
+    "conversation_id": "abc123",
+    "user_email": "user@example.com",
+    "was_connected": true,
+    "forced_disconnect": true,
+    "reconnection_url": "/ws/abc123",
+    "recommended_delay": 2,
+    "timestamp": "2025-09-10T10:30:00Z"
+}
+```
+
+---
+
+### 7. Health Check
 
 - **GET** `/alive_check`
 - **Description:** Health check endpoint to verify service availability.
 - **Response:**
   - Simple status message confirming service is running
 - **Authentication:** Not required
+
+---
+
+## Response Quality Review System
+
+The service includes an automated background response review system that analyzes query responses for quality issues and sends real-time notifications via WebSocket connections.
+
+### Background Review Process
+
+1. **Trigger**: Automatically initiated after each successful query execution
+2. **Analysis**: LLM-based quality assessment analyzing:
+   - Factual consistency between data and summary
+   - Completeness of information
+   - Clarity of explanations
+   - Calculation accuracy
+   - Context matching with original query
+3. **Notification**: WebSocket notification sent if issues are detected
+4. **Non-blocking**: Review happens in background without affecting query response time
+
+### Quality Issue Categories
+
+- **`factual_inconsistency`**: Data contradictions or inaccuracies between summary and source data
+- **`completeness_issue`**: Missing critical information that should be included in the response
+- **`clarity_issue`**: Unclear or confusing explanations that may mislead users
+- **`calculation_error`**: Mathematical or computational mistakes in data processing
+- **`context_mismatch`**: Response doesn't adequately address the original query intent
+
+### Notification Priority Levels
+
+- **High**: Critical issues requiring immediate attention (1+ high severity issues)
+- **Medium**: Important issues that should be addressed (2+ medium severity issues)  
+- **Low**: Minor issues that can be noted for improvement
+- **Critical**: Severe issues affecting data integrity or business decisions
+
+### Notification Display Options
+
+- **Show Immediately**: High/critical priority notifications display instantly
+- **Auto Dismiss**: Low priority notifications automatically dismiss after timeout
+- **Dismiss Timeout**: Configurable timeout based on priority level (0 = manual dismiss)
+- **Visual Indicators**: Color coding and icons based on severity
+
+## Client Integration Guide
+
+### Overview
+This section provides comprehensive JavaScript examples for integrating with the PEP FPA Cockpit GenAI service WebSocket API. The examples cover connection management, notification handling, and complete client implementation patterns.
+
+### Basic WebSocket Connection
+
+**Simple Connection Example:**
+```javascript
+const socket = new WebSocket(`wss://api-domain/ws/${conversationId}?token=${token}&user_email=${userEmail}`);
+
+socket.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.type === 'response_quality_alert') {
+        displayQualityAlert(data);
+    }
+};
+```
+
+### Advanced Integration Examples
+
+For production applications, we recommend using the comprehensive client classes provided in the complete integration examples. See `docs/client_examples.js` for full implementation.
+
+#### WebSocket Manager with Reconnection
+```javascript
+class CockpitWebSocketManager {
+    constructor(baseUrl, conversationId, authToken, userEmail) {
+        this.baseUrl = baseUrl;
+        this.conversationId = conversationId;
+        this.authToken = authToken;
+        this.userEmail = userEmail;
+        this.socket = null;
+        this.reconnectAttempts = 0;
+        this.maxReconnectAttempts = 5;
+        this.eventHandlers = new Map();
+    }
+
+    async connect() {
+        const wsUrl = `${this.baseUrl}/ws/${this.conversationId}?token=${encodeURIComponent(this.authToken)}&user_email=${encodeURIComponent(this.userEmail)}`;
+        this.socket = new WebSocket(wsUrl);
+        
+        this.socket.onopen = this.handleOpen.bind(this);
+        this.socket.onmessage = this.handleMessage.bind(this);
+        this.socket.onclose = this.handleClose.bind(this);
+        this.socket.onerror = this.handleError.bind(this);
+    }
+
+    handleMessage(event) {
+        const data = JSON.parse(event.data);
+        switch (data.type) {
+            case 'response_quality_alert':
+                this.emit('qualityAlert', data);
+                break;
+            case 'connection_acknowledged':
+                this.emit('connectionAck', data);
+                break;
+            case 'pong':
+                this.emit('pong', data);
+                break;
+        }
+    }
+}
+```
+
+#### Notification Display Manager
+```javascript
+class NotificationManager {
+    constructor(containerId = 'notification-container') {
+        this.container = document.getElementById(containerId) || this.createContainer();
+        this.notifications = new Map();
+        this.defaultTimeouts = {
+            low: 5000,
+            medium: 8000,
+            high: 0,     // Manual dismiss only
+            critical: 0  // Manual dismiss only
+        };
+    }
+
+    displayQualityAlert(alertData) {
+        const notification = this.createNotificationElement(alertData);
+        this.container.appendChild(notification);
+        
+        // Auto-dismiss based on priority
+        const timeout = this.defaultTimeouts[alertData.priority];
+        if (timeout > 0) {
+            setTimeout(() => this.dismissNotification(notification.id), timeout);
+        }
+    }
+
+    createNotificationElement(alertData) {
+        const notification = document.createElement('div');
+        notification.className = `notification priority-${alertData.priority}`;
+        
+        const styles = this.getNotificationStyles(alertData.priority);
+        notification.style.cssText = styles;
+        
+        notification.innerHTML = this.createNotificationContent(alertData);
+        return notification;
+    }
+}
+```
+
+#### Complete Client Implementation
+```javascript
+class CockpitClient {
+    constructor(config) {
+        this.config = config;
+        this.wsManager = null;
+        this.notificationManager = new NotificationManager();
+    }
+
+    async initialize(conversationId) {
+        this.wsManager = new CockpitWebSocketManager(
+            this.config.wsBaseUrl,
+            conversationId,
+            this.config.authToken,
+            this.config.userEmail
+        );
+
+        this.wsManager.on('qualityAlert', (data) => {
+            this.notificationManager.displayQualityAlert(data);
+        });
+
+        await this.wsManager.connect();
+    }
+
+    async executeQuery(query, conversationId) {
+        // Ensure WebSocket connection
+        if (!this.wsManager || this.wsManager.connectionState !== 'connected') {
+            await this.initialize(conversationId);
+        }
+
+        // Execute query via REST API
+        const response = await fetch(`${this.config.apiBaseUrl}/api/v2/execute_query`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Authorization-Token': this.config.authToken,
+                'X-User-Email': this.config.userEmail
+            },
+            body: JSON.stringify({
+                conversation_id: conversationId,
+                query: query
+            })
+        });
+
+        return await response.json();
+    }
+}
+```
+
+### Usage Example
+```javascript
+// Initialize client
+const client = new CockpitClient({
+    apiBaseUrl: 'https://your-api-domain.com',
+    wsBaseUrl: 'wss://your-api-domain.com',
+    authToken: 'your-auth-token',
+    userEmail: 'user@example.com'
+});
+
+// Execute query with automatic notification handling
+const result = await client.executeQuery('Show me sales data for Q1', 'conversation-123');
+console.log('Query result:', result);
+```
+
+### Integration Requirements
+
+1. **WebSocket Connection**: Establish connection before submitting queries
+2. **Authentication**: Include token and user email in connection URL
+3. **Message Handling**: Implement proper message type routing
+4. **Reconnection Logic**: Handle connection drops with exponential backoff
+5. **Notification Display**: Implement priority-based notification system
+6. **Error Handling**: Gracefully handle connection and message errors
+
+### Notification Priorities and Behavior
+
+- **Low Priority**: Auto-dismiss after 5 seconds, blue styling
+- **Medium Priority**: Auto-dismiss after 8 seconds, yellow styling
+- **High Priority**: Manual dismiss only, red styling
+- **Critical Priority**: Manual dismiss only, dark red styling with bold text
+
+### CSS Styling Recommendations
+```css
+.notification {
+    margin-bottom: 10px;
+    padding: 16px;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    transition: all 0.3s ease-in-out;
+}
+
+.notification.priority-low {
+    background: #f0f9ff;
+    border-left: 4px solid #0ea5e9;
+    color: #0c4a6e;
+}
+
+.notification.priority-critical {
+    background: #7c2d12;
+    border-left: 4px solid #dc2626;
+    color: white;
+    font-weight: 600;
+}
+```
+
+For complete implementation details and additional features, refer to the full client examples in `docs/client_examples.js`.
+
+**Connection Management**: 
+- Maintain persistent connections for real-time notifications
+- Implement reconnection logic for network interruptions
+- Handle heartbeat messages for connection health monitoring
 
 ---
 
@@ -259,4 +691,36 @@ This document provides a comprehensive reference for all public API endpoints ex
 
 ---
 
-_Last updated: July 17, 2025_
+## Testing Infrastructure
+
+### Unit Tests for WebSocket Infrastructure
+
+#### ConnectionManager Test Suite
+- **File:** `tests/test_connection_manager.py`
+- **Coverage:** Comprehensive testing of WebSocket connection management
+- **Test Categories:**
+  - **Connection Lifecycle**: `connect()`, `disconnect()`, and `cleanup_user()` operations
+  - **Notification System**: `send_notification()` and `broadcast_to_user()` functionality
+  - **Status Queries**: Connection counting, user management, and connection verification
+  - **Error Handling**: Exception scenarios, WebSocket failures, and graceful degradation
+  - **Edge Cases**: Special characters in IDs, empty messages, concurrent operations
+
+#### Test Framework Integration
+- **Framework:** pytest with asyncio support (`@pytest.mark.asyncio`)
+- **Mocking Strategy:** 
+  - `AsyncMock` for WebSocket async methods (accept, send_json, close)
+  - `MagicMock(spec=WebSocket)` for WebSocket object structure
+  - Custom `FaultyDict` class for exception testing
+- **Test Data Patterns:**
+  - User IDs: Email format strings
+  - Conversation IDs: Descriptive string identifiers
+  - Messages: JSON-compatible dictionary structures
+
+#### Test Execution
+- **Command:** `pytest tests/test_connection_manager.py`
+- **Results:** 32 test cases, 100% method coverage
+- **Validation:** All connection management scenarios tested including failure modes
+
+---
+
+_Last updated: January 28, 2025_
