@@ -28,12 +28,12 @@ def is_per_volume_question(question: str) -> bool:
 
     # Define regex patterns for per volume detection
     patterns = [
-        r'\bper\s{0,3}volume\b',      # per<up to 3 spaces>volume
-        r'\bper\s{0,3}vol\b',         # per<up to 3 spaces>vol
-        r'/\s{0,2}volume\b',          # /<up to 2 spaces>volume
-        r'/\s{0,2}vol\b',             # /<up to 2 spaces>vol
-        r'\bby\s{0,3}volume\b',       # by<up to 3 spaces>volume
-        r'\bby\s{0,3}vol\b'           # by<up to 3 spaces>vol
+        r'\bper\s{0,3}volumes?\b',  # per<up to 3 spaces>volume(s)
+        r'\bper\s{0,3}vol\b',  # per<up to 3 spaces>vol
+        r'/\s{0,2}volumes?\b',  # /<up to 2 spaces>volume(s)
+        r'/\s{0,2}vol\b',  # /<up to 2 spaces>vol
+        r'\bby\s{0,3}volumes?\b',  # by<up to 3 spaces>volume(s)
+        r'\bby\s{0,3}vol\b'  # by<up to 3 spaces>vol
     ]
 
     # Combine all patterns with OR operator

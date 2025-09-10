@@ -57,7 +57,7 @@ class CriticalAnalysisService:
 
     def _create_sql_adherence_prompt(self, analysis_data: AnalysisPromptData, group_label: str) -> str:
         """
-        Create a Context7-enhanced prompt for SQL query adherence analysis.
+        Create a prompt for SQL query adherence analysis.
 
         Args:
             analysis_data (AnalysisPromptData): Data structure containing query context
@@ -116,7 +116,7 @@ class CriticalAnalysisService:
 
     def _create_output_error_analysis_prompt(self, output_data: Dict[str, Any], group_label: str) -> str:
         """
-        Create a Context7-enhanced prompt for SQL output error analysis.
+        Create prompt for SQL output error analysis.
 
         Args:
             output_data (Dict[str, Any]): SQL execution output data
