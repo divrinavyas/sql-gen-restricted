@@ -57,7 +57,7 @@ This document provides a comprehensive reference for all public API endpoints ex
     - `calculations`, `chart_data`: Raw unscaled data for accuracy
     - `scaling_metadata`: Details about what scaling was applied
     - `raw_data`: Original unscaled content for follow-up processing
-    - `critical_analysis`: **NEW** Overall critical analysis summary text
+    - `critical_analysis`: **CONDITIONAL** Overall critical analysis summary text - **only included when issues are detected** in SQL generation (FAIL/PARTIAL/ERROR/UNKNOWN adherence) or SQL execution (has_errors=true)
   - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time, **and critical analysis time**
 - **Authentication:** Required
 - **Error Codes:** 400 (Bad Request), 404 (Not Found), 500 (Internal Error)
@@ -68,6 +68,8 @@ This document provides a comprehensive reference for all public API endpoints ex
   - Follow-up query detection and context bundle processing
   - Token exchange (Okta-to-Microsoft) for Databricks access
   - Fallback responses for authentication failures
+  - **Conditional Critical Analysis:** The `critical_analysis` field in `summary_response` is only included when issues are detected (SQL adherence failures, execution errors, or warnings). When all queries pass without issues, this field is omitted to keep the response payload clean.
+  - **Persistent Critical Analysis:** The `critical_analysis` field in each query within `sql_outputs` is always present regardless of issues, providing detailed per-query analysis for debugging and monitoring.
 - **Example Request:**
 
 ```json
@@ -120,7 +122,9 @@ This document provides a comprehensive reference for all public API endpoints ex
   ],
   "summary_response": {
     "answer": "Net Revenue in Europe sector for Dec YTD 2024 shows...",
-    "critical_analysis": "=== CRITICAL ANALYSIS SUMMARY ===\n\nOverall Assessment: System is performing well with high-quality queries and reliable execution\n\nKey Metrics:\n• Critical Issues: 0\n• Warnings: 0\n• Queries Analyzed: 1\n• Outputs Analyzed: 1\n\nSQL Query Analysis:\n  1. Retrieve Net Revenue for Europe sector in Dec YTD 2024...\n     Status: PASS\n     Details: Query effectively addresses the business requirements\n\nRecommendations:\n  1. System is performing well - maintain current quality standards\n\nAnalysis completed in 2.34s using llama-3.3-70b-optimized"
+    "calculations": "Raw calculation data...",
+    "assumptions": "Assumed Dec YTD 2024 period...",
+    "critical_analysis": "=== CRITICAL ANALYSIS SUMMARY ===\n\nOverall Assessment: System has minor issues that should be addressed\n\nKey Metrics:\n• Critical Issues: 1\n• Warnings: 1\n• Queries Analyzed: 2\n• Outputs Analyzed: 2\n\nSQL Query Analysis:\n  1. Retrieve Net Revenue for Europe sector in Dec YTD 2024...\n     Status: PARTIAL\n     Details: Query mostly correct but missing optimal date filtering\n     Issues: Missing index optimization\n\nRecommendations:\n  1. Optimize 1 SQL queries with partial adherence\n  2. Consider adding date range indexes for better performance\n\nAnalysis completed in 2.34s using llama-3.3-70b-optimized"
   },
   "time_taken": {
     "total_backend_time": 1.23,

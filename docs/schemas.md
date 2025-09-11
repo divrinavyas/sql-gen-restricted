@@ -75,6 +75,7 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 - `chart_type` (str, optional): Recommended chart type
 - `chart_data` (str, optional): Chart data (unscaled for accuracy)
 - `framed_query` (str, optional): Processed query
+- `critical_analysis` (str, optional): **CONDITIONAL** Critical analysis summary - only included when issues are detected in SQL generation or execution
 - `scaling_metadata` (Dict[str, Any], optional): Metadata about scaling applied
   - `primary_scale` (str): Primary scale used (Thousands/Millions/Billions/Absolute)
   - `scaled_values_count` (int): Number of values that were scaled
@@ -85,6 +86,12 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
   - `calculations` (str): Original calculation text
   - `chart_data` (str): Original chart data
   - `original_answer` (str): Answer before scaling was applied
+
+**Critical Analysis Behavior:**
+- The `critical_analysis` field is **only included** when issues are detected in SQL generation or execution
+- Issues include: SQL adherence failures (FAIL/PARTIAL/ERROR/UNKNOWN), SQL execution errors, or critical issues count > 0
+- When no issues are detected, the field is omitted from the response to keep the payload clean
+- This differs from `sql_outputs` where `critical_analysis` is always present for each query
 
 **Scaling Behavior:**
 - Only the `answer` field receives intelligent text scaling

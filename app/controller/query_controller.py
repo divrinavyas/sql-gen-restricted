@@ -530,18 +530,22 @@ class QueryExecutionPipeline:
             # Run critical analysis at the end
             critical_analysis_text = None
             critical_analysis_time = 0
+            has_critical_issues = False
             try:
                 self.logger.info("Starting critical analysis")
                 start_critical_time = time.time()
-                sql_outputs, critical_analysis_text = await self.critical_analysis_service.analyze_and_map_to_sql_outputs(
+                sql_outputs, critical_analysis_text, has_critical_issues = await self.critical_analysis_service.analyze_and_map_to_sql_outputs(
                     backend_response=backend_response, sql_outputs=sql_outputs, user_query=self.payload.query
                 )
                 critical_analysis_time = time.time() - start_critical_time
                 self.logger.info(f"Critical analysis completed successfully in {critical_analysis_time:.4f}s")
 
-                # Add critical analysis to summary response if available
-                if critical_analysis_text and summary_response:
+                # Add critical analysis to summary response ONLY if there are issues
+                if has_critical_issues and critical_analysis_text and summary_response:
                     summary_response.critical_analysis = critical_analysis_text
+                    self.logger.info("Critical analysis added to summary_response due to detected issues")
+                elif summary_response:
+                    self.logger.info("Critical analysis not added to summary_response - no issues detected")
 
             except Exception as e:
                 self.logger.error(f"Critical analysis failed: {e}")

@@ -567,6 +567,27 @@ class CriticalAnalysisService:
 
         return recommendations
 
+    def _has_critical_issues(self, analysis_result: CriticalAnalysisResult) -> bool:
+        """
+        Determine if there are critical issues in the analysis that warrant including critical_analysis in summary_response.
+
+        Args:
+            analysis_result (CriticalAnalysisResult): Structured analysis result
+
+        Returns:
+            bool: True if there are critical issues, False otherwise
+        """
+        # Check for SQL generation issues
+        sql_gen_issues = any(analysis.adherence_score in ["FAIL", "PARTIAL", "ERROR", "UNKNOWN"] for analysis in analysis_result.sql_query_analysis)
+
+        # Check for SQL execution errors
+        sql_exec_issues = any(analysis.has_errors for analysis in analysis_result.sql_output_analysis)
+
+        # Check for critical issues count
+        has_critical_issues = analysis_result.critical_issues_count > 0 or analysis_result.warnings_count > 0
+
+        return sql_gen_issues or sql_exec_issues or has_critical_issues
+
     def _format_analysis_as_text(self, analysis_result: CriticalAnalysisResult) -> str:
         """
         Format the critical analysis result as a comprehensive text summary.
@@ -727,7 +748,8 @@ class CriticalAnalysisService:
                 updated_sql_outputs.append(updated_group)
 
             self.logger.info(
-                f"Successfully mapped critical analysis: {len(sql_query_analyses)} generation analyses and {len(sql_output_analyses)} execution analyses across {len(updated_sql_outputs)} groups"
+                f"Successfully mapped critical analysis: {len(sql_query_analyses)} generation analyses and "
+                f"{len(sql_output_analyses)} execution analyses across {len(updated_sql_outputs)} groups"
             )
             return updated_sql_outputs
 
@@ -778,7 +800,7 @@ class CriticalAnalysisService:
 
         return updated_sql_outputs
 
-    async def analyze_and_map_to_sql_outputs(self, backend_response, sql_outputs: List[Dict[str, Any]], user_query: str = None) -> tuple[List[Dict[str, Any]], str]:
+    async def analyze_and_map_to_sql_outputs(self, backend_response, sql_outputs: List[Dict[str, Any]], user_query: str = None) -> tuple[List[Dict[str, Any]], str, bool]:
         """
         Perform critical analysis and map results to SQL outputs, returning both updated outputs and analysis summary.
 
@@ -791,7 +813,7 @@ class CriticalAnalysisService:
             user_query (str, optional): Original user query for additional context
 
         Returns:
-            tuple[List[Dict[str, Any]], str]: Updated sql_outputs with critical_analysis fields and analysis summary text
+            tuple[List[Dict[str, Any]], str, bool]: Updated sql_outputs with critical_analysis fields, analysis summary text, and boolean indicating if there are issues
         """
         self.logger.info(f"Starting critical analysis and mapping for user query: {user_query[:50] if user_query else 'N/A'}...")
 
@@ -805,12 +827,15 @@ class CriticalAnalysisService:
             # Convert to formatted text summary
             analysis_summary = self._format_analysis_as_text(analysis_result)
 
+            # Check if there are critical issues that warrant including critical_analysis in summary_response
+            has_issues = self._has_critical_issues(analysis_result)
+
             self.logger.info("Successfully completed critical analysis and mapping")
-            return updated_sql_outputs, analysis_summary
+            return updated_sql_outputs, analysis_summary, has_issues
 
         except Exception as e:
             self.logger.error(f"Critical analysis and mapping failed: {e}")
             # Return original sql_outputs with error analysis and error summary
             error_sql_outputs = self._add_empty_critical_analysis_to_sql_outputs(sql_outputs)
             error_summary = f"Critical Analysis Error: {str(e)}"
-            return error_sql_outputs, error_summary
+            return error_sql_outputs, error_summary, True  # Return True for has_issues since there was an error
