@@ -39,7 +39,6 @@ def get_allowed_domains_from_env() -> List[AllowedDomain]:
     # Knowledge Graph service domain
     if hasattr(settings, "kg_hostname") and settings.kg_hostname:
         try:
-            
             from urllib.parse import urlparse
 
             parsed = urlparse(settings.kg_hostname)
@@ -49,11 +48,11 @@ def get_allowed_domains_from_env() -> List[AllowedDomain]:
             pass
 
     # PepGenX LLM service (if configured)
-    if hasattr(settings, "pepgenx_hostname") and settings.pepgenx_hostname:
+    if hasattr(settings, "restricted_pepgenx_hostname") and settings.restricted_pepgenx_hostname:
         try:
             from urllib.parse import urlparse
 
-            parsed = urlparse(settings.pepgenx_hostname)
+            parsed = urlparse(settings.restricted_pepgenx_hostname)
             if parsed.hostname:
                 allowed_domains.append(AllowedDomain(domain=parsed.hostname, port=parsed.port, schemes=[parsed.scheme or "https"]))
         except Exception:
