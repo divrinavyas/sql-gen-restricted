@@ -442,6 +442,7 @@ class QueryExecutionPipeline:
                     group_calculations_results,
                 ) = await process_previous_messages(
                     auth_token=self.auth_token,
+                    schema=self.payload.schema_name,
                     query=self.payload.query,
                     rephrased_query=rephrased_query,
                     context_bundle=context_bundle,

@@ -9,6 +9,7 @@ import pandas as pd
 from app.models.query import BackendResponse, QueryPayload
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
+from app.utils.prompt_periodic_update import PromptManager
 
 
 class BackendCallEvaluator:
@@ -141,7 +142,7 @@ class BackendCallEvaluator:
 
         if dataframes_present and previous_response_type not in exclude_intent:
             # Prepare LLM prompt
-            llm_prompt = self.should_call_backend_prompt(
+            llm_prompt = await self.should_call_backend_prompt(
                 query=self.payload.query,
                 context_bundle=context_bundle,
             )
@@ -181,64 +182,44 @@ class BackendCallEvaluator:
             follow_up = True
         return follow_up, rephrased_query, context_bundle
 
-    def should_call_backend_prompt(
+    async def should_call_backend_prompt(
         self,
         query: str,
         context_bundle: Dict[str, Any],
     ) -> str:
-        return f"""
-            You are a reasoning assistant helping determine whether a backend (e.g., SQL) call is necessary to answer a user's latest question.
 
-            The user's latest question:
-            "{query}"
+        schema = self.payload.schema_name
+        prompt_template_manager = PromptManager(self.logger)
+        prompt_template = await prompt_template_manager.get_prompt(
+                schema=schema,
+                prompt_type="backend_call_check_prompt"
+            )
 
-            The previous user question:
-            "{context_bundle.get("previous_user_query", "")}"
+        # Replace single braces with double braces in the template to escape them
+        escaped_template = prompt_template.replace('{', '{{').replace('}', '}}')
+        
+        # Replace back the placeholders we want to format
+        format_ready_template = (
+            escaped_template
+            .replace('{{query}}', '{query}')
+            .replace('{{previous_user_query}}', '{previous_user_query}')
+            .replace('{{previous_rephrased_query}}', '{previous_rephrased_query}')
+            .replace('{{prompt_lines}}', '{prompt_lines}')
+        )
 
-            The previous user rephrased query:
-            "{context_bundle.get("previous_rephrased_query", "")}"
+        prompt = format_ready_template.format(
+            query=query,
+            previous_user_query=context_bundle.get("previous_user_query", ""),
+            previous_rephrased_query=context_bundle.get("previous_rephrased_query", ""),
+            prompt_lines=context_bundle.get("prompt_lines", "")
+        )
 
-            The dataframes previously extracted and processed (with descriptions):
-            "{context_bundle.get("prompt_lines", "")}"
-
-            Your task:
-            1. Decide whether the latest user question requires a new backend call or can be answered using the previous assistant response.
-            2. If the question **can be answered without** another backend call:
-            - Respond with the following JSON:
-                {{
-                "backend_call_needed": false,
-                "rephrased_query": "<a fully self-contained and contextually complete version of the user's latest question>"
-                }}
-            3. If the question **requires a new backend call**:
-            - Respond with the following JSON:
-                {{
-                "backend_call_needed": true
-                }}
-
-            Guidelines:
-            - Only use context from the **previous user query** when rephrasing. Do **not** use values or data from the assistant's previous answer.
-            - Do **not** mention SQL, databases, or the backend in your response.
-            - Do **not** include any explanation — only return the required JSON.
-            - Sometimes questions are just rephrased in a different tone or language; these queries do not require a backend call.
-            - If the question is wrt to scaling, i.e., output in thousands, millions, billions, absolute etc., we NEED a backend call.
-
-            Example:
-
-            Previous user query: "What is the net revenue of Pepsi in 2024 by country?"  
-            Assistant response: *(returns a table of revenue by country)*  
-            Current user query: "What is the sum of it?"  
-            → Rephrased query: "What is the total net revenue for Pepsi in 2024 across all countries?"
-
-            ** Critical **
-            • If a query/conversation contains terms in quotes, the rephrased query must retain those terms exactly as they appear, including the quotes and word order.
-            • If you encounter terms separated by / (e.g., food/bev/dairy), treat them as a single term or single unit rather than splitting them. Do not interpret the / as a delimiter indicating separate terms.
-
-            Respond with a valid JSON only — do not wrap your response in quotes, code blocks, or markdown.
-        """
+        return prompt
 
 
 async def process_previous_messages(
     auth_token: str,
+    schema: str,
     query: str,
     rephrased_query: str,
     context_bundle,
@@ -252,6 +233,7 @@ async def process_previous_messages(
 
         calc_result, _ = await process_calculations_for_follow_up(
             auth_token=auth_token,
+            schema=schema,
             data=final_prompt,
             dataframes=context_bundle.get("previous_dataframes", None),
             logger=logger,
@@ -267,82 +249,23 @@ async def process_previous_messages(
     )
 
 
-async def process_calculations_for_follow_up(auth_token, data, dataframes, logger):
-    prompt = f"""
-        You are an expert data analyst assistant. You help generate valid and precise Pandas expressions for follow-up analysis using previously provided tabular data and user queries.
+async def process_calculations_for_follow_up(auth_token, schema, data, dataframes, logger):
 
-        ---
+    prompt_template_manager = PromptManager(logger)
+    prompt_template = await prompt_template_manager.get_prompt(
+                schema=schema,
+                prompt_type="backend_call_follow_up_math_prompt"
+            )
 
-        **Input Structure:**
+    # Escape curly braces in the prompt template to prevent KeyError
+    escaped_template = prompt_template.replace("{", "{{").replace("}", "}}")
 
-        - The input contains **one or more groups**, each starting with a header: ### group: <group_label>
-        - Each group includes:
-            - One or more dataframes, each described as follows:
-                - A description line:
-                    ```
-                    # this dataframe represents: <description>
-                    ```
-                - A dataframe name line:
-                    ```
-                    # dataframe name: dfX
-                    ```
-                - A printed preview of the dataframe (from `df.to_string()`).
-        - A goal line:
-            ```
-            # Goal: Answer the following question from the table(s) above.
-            <natural language question>
-            ```
+    # Replace only the dynamic placeholders we want to format
+    format_ready_template = escaped_template.replace("{{data}}", "{data}")
 
-        ---
-
-        **Your Tasks:**
-
-        For each group:
-
-        1. Understand the provided dataframes and their descriptions. The dataframes (`df1`, `df2`, etc.) correspond exactly to these tables.
-        2. Analyze the follow-up question related to the group(s) carefully. The question may refer to totals, comparisons, percentages, filters, or combining data from multiple groups.
-        3. Generate valid Pandas code that uses the provided dataframe names (e.g., `df1`, `df2`, ...).
-        4. Assume `pandas as pd` and that the dataframes are already defined.
-
-        ---
-
-        **Pandas Expression Rules (follow these precisely):**
-
-        - Use `.sum()` to calculate the total of a numeric column.
-        - Use `.mean()` to calculate the average.
-        - Use `.str.contains('...')` to filter rows by text (case-sensitive unless stated).
-        - Use `== '...'` for exact value matches in string columns.
-
-        - For comparisons between groups:
-        - Use `df1['col'] - df2['col']` for absolute differences.
-        - Use `((df1['col'] - df2['col']) / df2['col']) * 100` for percentage change.
-        - Use `(df1['col'] / df2['col']) * 100` for ratio or composition.
-
-        - Always use square brackets for column names, e.g., `df1['Net_Revenue']`.
-        - If the question asks for **total net revenue** (e.g., "sum of all net revenue"), and the DataFrame is already grouped (e.g., by 'BU'), **do not filter by 'BU'** — just sum the numeric column directly:
-        - Correct: `df1['Net_Revenue'].sum()`
-        - Incorrect: `df1[df1['BU'] == 'BU']['Net_Revenue'].sum()`
-        - Do not modify data for scaling-related questions (e.g., output in thousands, millions). Simply return the original dataframe(s), such as 'df1'.
-        - Always align with the goal described in the Input Data section when generating pandas expressions.
-        - Never fabricate pandas expressions — only use logic explicitly mentioned in the query.
-        - If the answer is directly available from the dataframe(s), return them as-is (e.g., 'df1') without modification.
-
-        ---
-
-        **Output Format (required):**
-
-        Respond with **only** a valid JSON object using this structure:
-
-        {{"suggested_expression": "<VALID_PANDAS_EXPRESSION>"}}
-
-        - Do not include any comments, markdown, line breaks, or explanation.
-        - The output should be a single-line JSON object that can be parsed directly by `json.loads()`.
-
-        ---
-
-        **Input Data:**  
-        {data}
-        """
+    prompt = format_ready_template.format(
+        data=data
+    )        
 
     start_time = time.time()
     llama = PepXLlama(
