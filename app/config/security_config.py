@@ -80,6 +80,11 @@ def get_allowed_domains_from_env() -> List[AllowedDomain]:
         except Exception:
             pass
 
+    # # --- LOCAL DEVELOPMENT ONLY: DO NOT COMMIT THIS BLOCK ---
+    # allowed_domains.append(AllowedDomain(domain="localhost", schemes=["http", "https"]))
+    # allowed_domains.append(AllowedDomain(domain="127.0.0.1", schemes=["http", "https"]))
+    # # --- END LOCAL DEVELOPMENT BLOCK ---
+
     return allowed_domains
 
 
