@@ -364,12 +364,12 @@ def validate_url_for_request(url: str) -> str:
     return sanitized_url
 
 
-def validate_request_payload(payload: Dict[str, Any], allowed_fields: Optional[List[str]] = None) -> Dict[str, Any]:
+def validate_request_payload(payload: Any, allowed_fields: Optional[List[str]] = None) -> Dict[str, Any]:
     """
     Validate and sanitize request payload.
 
     Args:
-        payload: The payload to validate
+        payload: The payload to validate (can be a dictionary or Pydantic model)
         allowed_fields: List of allowed field names (optional)
 
     Returns:
@@ -378,6 +378,16 @@ def validate_request_payload(payload: Dict[str, Any], allowed_fields: Optional[L
     Raises:
         ValueError: If validation fails
     """
+    # Convert Pydantic models to dict
+    if hasattr(payload, "model_dump"):
+        payload = payload.model_dump()
+    elif hasattr(payload, "dict"):
+        payload = payload.dict()
+
+    if not isinstance(payload, dict):
+        logger.error("Payload validation FAILED: Payload must be a dictionary or Pydantic model")
+        raise ValueError("Payload validation failed: Payload must be a dictionary or Pydantic model")
+
     logger.info(f"Validating request payload with {len(payload)} fields")
     if allowed_fields:
         logger.debug(f"   Allowed fields: {allowed_fields}")
