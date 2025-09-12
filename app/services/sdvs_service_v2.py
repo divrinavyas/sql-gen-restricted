@@ -8,6 +8,7 @@ from urllib.parse import quote
 from app.utils import constants
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
+from app.utils.security_validator import validate_response_data
 from app.utils.timed_request import timed_request
 
 settings = get_settings()
@@ -68,10 +69,10 @@ class SDVSV2:
                             "action_type": constants.FETCH_SQL_DATA,
                             "received_input": sql_query,
                         },
-                        "after_data": {"response": sql_response.get("data", [])},
+                        "after_data": {"response": validate_response_data(sql_response, "data", [])},
                     }
                 )
-                return sql_response.get("data", [])
+                return validate_response_data(sql_response, "data", [])
             except Exception as e:
                 attempt += 1
                 if attempt >= max_retries:
@@ -853,7 +854,7 @@ class SDVSV2:
                 ref_dict1 = {str(item[2]).lower(): item[3] for item in ref_table}
                 for type in type_list:
                     if ref_dict1.get(type.lower()) in ["CDD"]:
-                        terms_in_glossary = terms_for_business_types_response.get(type, [])
+                        terms_in_glossary = validate_response_data(terms_for_business_types_response, type, [])
                         type = type.lower()
                         terms_in_sql = [str(term).lower() for term in sql_dict_type_value.get(type, [])]
                         for curr_term in terms_in_glossary:
@@ -1027,7 +1028,11 @@ class SDVSV2:
                         "term": row[2],
                     }
                     for row in domain_db_data
-                    if (row[0], row[1]) in valid_table_columns and not (row[0] == "hfm_pl_glbl_fct" and row[1] == "UNIT") and row[2] is not None and str(row[2]).strip() != "" and str(row[2]).lower() not in ["null", "none", ""]
+                    if (row[0], row[1]) in valid_table_columns
+                    and not (row[0] == "hfm_pl_glbl_fct" and row[1] == "UNIT")
+                    and row[2] is not None
+                    and str(row[2]).strip() != ""
+                    and str(row[2]).lower() not in ["null", "none", ""]
                 ]
 
                 domain_kg_data = await self.fetch_from_kg(
@@ -1141,7 +1146,9 @@ class SDVSV2:
                             "domain_only_in_knowledge_graph": len(domain_only_in_kg),
                             "total_schema_differences": len(schema_differences),
                             "empty_foreign_keys_in_kg": len([d for d in schema_differences if d.get("type") == "mismatch" and not d.get("kg_entry", {}).get("ref_table")]),
-                            "foreign_key_status": "missing_in_knowledge_graph" if any(d.get("type") == "mismatch" and not d.get("kg_entry", {}).get("ref_table") for d in schema_differences) else "synchronized",
+                            "foreign_key_status": "missing_in_knowledge_graph"
+                            if any(d.get("type") == "mismatch" and not d.get("kg_entry", {}).get("ref_table") for d in schema_differences)
+                            else "synchronized",
                         },
                     }
                 )
@@ -1187,11 +1194,11 @@ class SDVSV2:
                             "action_type": constants.SDVS_VALIDATE_GET,
                             "received_input": {"validation_type": validation_type},
                         },
-                        "after_data": {"response": kg_response.get(response_key, [])},
+                        "after_data": {"response": validate_response_data(kg_response, response_key, [])},
                     }
                 )
 
-                return kg_response.get(response_key, [])
+                return validate_response_data(kg_response, response_key, [])
 
             except Exception as e:
                 attempt += 1
