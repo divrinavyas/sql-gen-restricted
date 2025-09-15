@@ -540,7 +540,8 @@ CRITICAL: Respond ONLY with valid JSON. No additional text, explanations, or for
         """
         try:
             if isinstance(llm_response, dict):
-                return llm_response.get("content", "")
+                # PepXLlama returns response in "response" key, not "content"
+                return llm_response.get("response", "")
             elif isinstance(llm_response, str):
                 return llm_response
             else:
