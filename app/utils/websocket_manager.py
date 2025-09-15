@@ -5,6 +5,8 @@ This module provides the ConnectionManager class for managing WebSocket connecti
 between clients and server, organized by user_id and conversation_id.
 """
 
+import asyncio
+from datetime import datetime
 from typing import Dict
 
 from fastapi import WebSocket
@@ -52,6 +54,7 @@ class ConnectionManager:
             self.active_connections[user_id][conversation_id] = websocket
 
             logger.info(f"WebSocket connected for user {user_id}, conversation {conversation_id}")
+            logger.debug(f"Active connections: {list(self.active_connections.keys())}")
             return True
 
         except Exception as e:
@@ -92,7 +95,7 @@ class ConnectionManager:
             logger.error(f"Error during disconnect for user {user_id}, conversation {conversation_id}: {e}")
             return False
 
-    async def send_notification(self, user_id: str, conversation_id: str, message: dict) -> bool:
+    async def send_notification(self, user_id: str, conversation_id: str, message: dict, auto_close: bool = True) -> bool:
         """
         Send notification to a specific user's conversation websocket.
 
@@ -100,15 +103,51 @@ class ConnectionManager:
             user_id: The user's email or identifier
             conversation_id: The conversation identifier
             message: The message dictionary to send as JSON
+            auto_close: Whether to automatically close the connection after sending notification
 
         Returns:
             bool: True if notification was sent successfully, False otherwise
         """
+        logger.debug(f"Attempting to send notification to user_id: '{user_id}', conversation_id: '{conversation_id}'")
+        logger.debug(f"Current active connections: {list(self.active_connections.keys())}")
+
+        if user_id in self.active_connections:
+            logger.debug(f"User found. User's conversations: {list(self.active_connections[user_id].keys())}")
+        else:
+            logger.debug(f"User '{user_id}' not found in active connections")
+
         if user_id in self.active_connections and conversation_id in self.active_connections[user_id]:
             try:
                 websocket = self.active_connections[user_id][conversation_id]
+
+                # Send the notification
                 await websocket.send_json(message)
                 logger.info(f"Notification sent to user {user_id}, conversation {conversation_id}")
+
+                # For response review notifications, send a closing message and close the connection
+                if auto_close and message.get("type") == "response_quality_alert":
+                    # Wait a brief moment to ensure the client processes the notification
+                    await asyncio.sleep(1)
+
+                    # Send closing notification
+                    closing_message = {
+                        "type": "connection_closing",
+                        "reason": "notification_delivered",
+                        "timestamp": datetime.now().isoformat(),
+                        "message": "Review notification delivered. Connection will close in 3 seconds.",
+                    }
+                    await websocket.send_json(closing_message)
+
+                    # Wait a bit more for client to process
+                    await asyncio.sleep(3)
+
+                    # Close the connection gracefully
+                    await websocket.close(code=1000, reason="Notification delivered")
+                    logger.info(f"WebSocket connection closed after notification delivery for user {user_id}, conversation {conversation_id}")
+
+                    # Clean up from our tracking
+                    self.disconnect(user_id, conversation_id)
+
                 return True
 
             except Exception as e:

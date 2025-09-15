@@ -52,6 +52,9 @@ async def handle_connection_lifecycle(websocket: WebSocket, user_email: str, con
     """
     Handle the complete WebSocket connection lifecycle including heartbeat and message processing.
 
+    For response review notifications, the connection waits for a notification to be delivered,
+    then closes gracefully after a brief delay to allow client processing.
+
     Args:
         websocket: The WebSocket connection
         user_email: User identifier
@@ -59,10 +62,21 @@ async def handle_connection_lifecycle(websocket: WebSocket, user_email: str, con
     """
     last_heartbeat = datetime.now()
     consecutive_failures = 0
+    connection_start_time = datetime.now()
+
+    # Maximum time to keep connection alive waiting for notifications (5 minutes)
+    max_connection_time = 300
 
     try:
         while True:
             try:
+                # Check if maximum connection time exceeded
+                connection_duration = (datetime.now() - connection_start_time).total_seconds()
+                if connection_duration > max_connection_time:
+                    logger.info(f"Connection timeout reached for user {user_email}, conversation {conversation_id}")
+                    await websocket.send_json({"type": "connection_timeout", "message": "Connection closing due to timeout", "timestamp": datetime.now().isoformat()})
+                    break
+
                 # Check if it's time to send a heartbeat
                 now = datetime.now()
                 if (now - last_heartbeat).total_seconds() >= HEARTBEAT_INTERVAL:
@@ -83,6 +97,11 @@ async def handle_connection_lifecycle(websocket: WebSocket, user_email: str, con
                     # Handle different message types
                     await handle_client_message(websocket, data, user_email, conversation_id)
                     consecutive_failures = 0  # Reset failure count on successful message
+
+                    # Check if this was a close request
+                    if isinstance(data, str) and "close" in data.lower():
+                        logger.info(f"Client requested connection close: user {user_email}, conversation {conversation_id}")
+                        break
 
                 except asyncio.TimeoutError:
                     # Timeout is normal, continue the loop

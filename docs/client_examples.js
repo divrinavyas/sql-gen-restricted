@@ -1,9 +1,66 @@
 // WebSocket Client Integration Examples for PEP FPA Cockpit GenAI Service
-// Comprehensive JavaScript examples for frontend integration
+// Comprehensive JavaScript examples for frontend integration with Response Review System
+
+/**
+ * IMPORTANT: Response Review System Integration Guide
+ * 
+ * The Response Review System uses LLM to automatically analyze query responses
+ * and sends notifications via WebSocket when quality issues are detected.
+ * 
+ * FLOW:
+ * 1. User submits query via REST API /api/v2/execute_query
+ * 2. System processes query and returns response immediately  
+ * 3. Background LLM review analyzes response using _create_review_prompt
+ * 4. If issues found, notification sent via WebSocket to active connections
+ * 5. WebSocket connection automatically closes after delivering notification
+ * 
+ * NOTIFICATION STRUCTURE:
+ * {
+ *   "type": "response_quality_alert",
+ *   "subtype": "quality_issues_detected", 
+ *   "conversation_id": "conversation-123",
+ *   "timestamp": "2025-09-15T17:35:09.123Z",
+ *   "priority": "high|medium|low",
+ *   "summary": "Issues detected in your response analysis",
+ *   "details": {
+ *     "issues": [{
+ *       "id": "issue_1",
+ *       "type": "factual_inconsistency|logical_error|missing_information|query_misinterpretation|unclear_explanation",
+ *       "title": "Data Accuracy Issue",
+ *       "description": "Specific issue description",
+ *       "severity": "high|medium|low", 
+ *       "evidence": "Quote or reference the problematic part",
+ *       "impact": "How this could affect business users",
+ *       "user_friendly_explanation": "Clear explanation for business users",
+ *       "recommended_action": "Specific action to take"
+ *     }],
+ *     "suggestion": "Recommendation to improve query or interpretation",
+ *     "confidence": "high|medium|low"
+ *   },
+ *   "metadata": {
+ *     "issue_count": 1,
+ *     "notification_id": "conv123_1726421709"
+ *   },
+ *   "display_options": {
+ *     "show_immediately": true,
+ *     "auto_dismiss": false,
+ *     "dismiss_timeout": 0,
+ *     "icon": "🚨",
+ *     "color": "#ff4444"
+ *   }
+ * }
+ * 
+ * CONNECTION LIFECYCLE:
+ * - Connection establishes and waits for notifications (max 5 minutes)
+ * - When notification delivered, server sends "connection_closing" message
+ * - Connection automatically closes after 4-second grace period
+ * - Client should handle reconnection if needed for subsequent queries
+ */
 
 /**
  * WebSocket Connection Manager
  * Handles connection lifecycle, authentication, and automatic reconnection
+ * Updated for Response Review System with auto-close behavior
  */
 class CockpitWebSocketManager {
     constructor(baseUrl, conversationId, authToken, userEmail) {
@@ -19,10 +76,14 @@ class CockpitWebSocketManager {
         this.eventHandlers = new Map();
         this.pingInterval = null;
         this.connectionState = 'disconnected';
+        this.notificationReceived = false;
+        this.connectionTimeout = 300000; // 5 minutes max connection time
+        this.connectionTimer = null;
     }
 
     /**
      * Establish WebSocket connection with authentication
+     * Updated to handle review notification flow
      */
     async connect() {
         if (this.isConnecting || this.socket?.readyState === WebSocket.OPEN) {
@@ -31,9 +92,12 @@ class CockpitWebSocketManager {
 
         this.isConnecting = true;
         this.updateConnectionState('connecting');
+        this.notificationReceived = false;
 
         try {
             const wsUrl = `${this.baseUrl}/ws/${this.conversationId}?token=${encodeURIComponent(this.authToken)}&user_email=${encodeURIComponent(this.userEmail)}`;
+            console.log('Connecting to WebSocket for response review notifications:', wsUrl);
+
             this.socket = new WebSocket(wsUrl);
 
             this.socket.onopen = this.handleOpen.bind(this);
@@ -51,56 +115,88 @@ class CockpitWebSocketManager {
 
     /**
      * Handle successful connection
+     * Updated to start connection timeout timer
      */
     handleOpen(event) {
-        console.log('WebSocket connected successfully');
+        console.log('WebSocket connected successfully - waiting for response review notifications');
         this.isConnecting = false;
         this.reconnectAttempts = 0;
         this.updateConnectionState('connected');
         this.startPingInterval();
+        this.startConnectionTimer();
         this.emit('connected', { event });
     }
 
     /**
      * Handle incoming messages with type routing
+     * Updated to handle response review notifications and connection closing
      */
     handleMessage(event) {
         try {
             const data = JSON.parse(event.data);
-            console.log('Received message:', data.type, data);
+            console.log('WebSocket message received:', data);
 
-            // Route message to appropriate handler
             switch (data.type) {
-                case 'response_quality_alert':
-                    this.handleQualityAlert(data);
+                case 'heartbeat':
+                    console.log('Heartbeat received');
                     break;
-                case 'connection_acknowledged':
-                    this.handleConnectionAck(data);
-                    break;
+
                 case 'pong':
                     this.handlePong(data);
                     break;
+
+                case 'response_quality_alert':
+                    console.log('RESPONSE QUALITY ALERT:', data);
+                    this.notificationReceived = true;
+                    this.handleQualityAlert(data);
+                    break;
+
+                case 'connection_established':
+                    console.log('Connection established:', data);
+                    this.handleConnectionAck(data);
+                    break;
+
+                case 'connection_closing':
+                    console.log('Server closing connection:', data.reason);
+                    this.handleConnectionClosing(data);
+                    break;
+
+                case 'connection_timeout':
+                    console.log('Connection timeout reached');
+                    this.handleConnectionTimeout(data);
+                    break;
+
                 case 'error':
                     this.handleServerError(data);
                     break;
+
                 default:
+                    console.log('Unknown message type:', data.type);
                     this.emit('message', data);
             }
         } catch (error) {
-            console.error('Failed to parse WebSocket message:', error);
+            console.error('Error parsing WebSocket message:', error);
         }
     }
 
     /**
-     * Handle connection close with automatic reconnection
+     * Handle connection close with updated reconnection logic
+     * Updated to handle expected closure after notification delivery
      */
     handleClose(event) {
         console.log('WebSocket connection closed:', event.code, event.reason);
         this.updateConnectionState('disconnected');
         this.stopPingInterval();
-        this.emit('disconnected', { event });
+        this.stopConnectionTimer();
+        this.emit('disconnected', { event, notificationReceived: this.notificationReceived });
 
-        // Attempt reconnection if not intentionally closed
+        // Don't auto-reconnect if notification was delivered (expected closure)
+        if (this.notificationReceived || event.reason === "Notification delivered") {
+            console.log('Connection closed after notification delivery - this is expected behavior');
+            return;
+        }
+
+        // Attempt reconnection if not intentionally closed and no notification received
         if (event.code !== 1000 && this.reconnectAttempts < this.maxReconnectAttempts) {
             this.scheduleReconnect();
         }
@@ -155,6 +251,29 @@ class CockpitWebSocketManager {
     }
 
     /**
+     * Start connection timeout timer
+     * Automatically close connection after 5 minutes if no notification received
+     */
+    startConnectionTimer() {
+        this.connectionTimer = setTimeout(() => {
+            if (this.socket?.readyState === WebSocket.OPEN && !this.notificationReceived) {
+                console.log('Connection timeout reached - closing connection');
+                this.socket.close(1000, 'Connection timeout');
+            }
+        }, this.connectionTimeout);
+    }
+
+    /**
+     * Stop connection timeout timer
+     */
+    stopConnectionTimer() {
+        if (this.connectionTimer) {
+            clearTimeout(this.connectionTimer);
+            this.connectionTimer = null;
+        }
+    }
+
+    /**
      * Send ping message to server
      */
     sendPing() {
@@ -175,10 +294,51 @@ class CockpitWebSocketManager {
 
     /**
      * Handle quality alert notifications
+     * Updated to handle the comprehensive notification structure from _create_review_prompt
      */
     handleQualityAlert(data) {
         console.log('Quality alert received:', data);
+
+        // Extract notification details
+        const { priority, summary, details, metadata, display_options } = data;
+
+        console.log(`Quality Alert [${priority.toUpperCase()}]: ${summary}`);
+        console.log(`Issues found: ${details.issues.length}`);
+        console.log(`Suggestion: ${details.suggestion}`);
+
+        // Log individual issues for debugging
+        details.issues.forEach((issue, index) => {
+            console.log(`Issue ${index + 1} [${issue.severity}]:`, {
+                type: issue.type,
+                description: issue.description,
+                evidence: issue.evidence,
+                impact: issue.impact,
+                action: issue.recommended_action
+            });
+        });
+
         this.emit('qualityAlert', data);
+    }
+
+    /**
+     * Handle connection closing notification
+     * Server warns before closing connection after notification delivery
+     */
+    handleConnectionClosing(data) {
+        console.log('Server is closing connection:', data);
+        this.emit('connectionClosing', data);
+
+        // Connection will close in a few seconds, prepare for cleanup
+        // Don't attempt reconnection as this is expected behavior
+    }
+
+    /**
+     * Handle connection timeout notification
+     * Server notifies before closing due to timeout
+     */
+    handleConnectionTimeout(data) {
+        console.log('Connection timeout reached:', data);
+        this.emit('connectionTimeout', data);
     }
 
     /**
@@ -315,17 +475,18 @@ class NotificationManager {
 
     /**
      * Display quality alert notification
+     * Updated to handle the comprehensive notification structure from response review system
      */
     displayQualityAlert(alertData) {
-        const notificationId = `alert-${Date.now()}`;
+        const notificationId = alertData.metadata?.notification_id || `alert-${Date.now()}`;
         const notification = this.createNotificationElement(alertData, notificationId);
 
         this.container.appendChild(notification);
         this.notifications.set(notificationId, notification);
 
-        // Auto-dismiss based on priority
-        const timeout = this.defaultTimeouts[alertData.priority] || 5000;
-        if (timeout > 0) {
+        // Use server-provided display options
+        const timeout = alertData.display_options?.dismiss_timeout || this.defaultTimeouts[alertData.priority] || 5000;
+        if (timeout > 0 && alertData.display_options?.auto_dismiss !== false) {
             setTimeout(() => {
                 this.dismissNotification(notificationId);
             }, timeout);
@@ -375,8 +536,12 @@ class NotificationManager {
 
     /**
      * Get notification styles based on priority
+     * Updated to use server-provided display options
      */
-    getNotificationStyles(priority) {
+    getNotificationStyles(alertData) {
+        const priority = alertData.priority;
+        const displayOptions = alertData.display_options || {};
+
         const baseStyles = `
             margin-bottom: 10px;
             padding: 16px;
@@ -392,24 +557,31 @@ class NotificationManager {
             position: relative;
         `;
 
+        // Use server-provided color or fallback to priority-based colors
+        const customColor = displayOptions.color;
         const priorityStyles = {
-            low: 'background: #f0f9ff; border-left: 4px solid #0ea5e9; color: #0c4a6e;',
-            medium: 'background: #fefce8; border-left: 4px solid #eab308; color: #713f12;',
-            high: 'background: #fff1f2; border-left: 4px solid #ef4444; color: #7f1d1d;',
-            critical: 'background: #7c2d12; border-left: 4px solid #dc2626; color: white; font-weight: 600;'
+            low: customColor || '#f0f9ff; border-left: 4px solid #0ea5e9; color: #0c4a6e;',
+            medium: customColor || '#fefce8; border-left: 4px solid #eab308; color: #713f12;',
+            high: customColor || '#fff1f2; border-left: 4px solid #ef4444; color: #7f1d1d;',
+            critical: customColor || '#7c2d12; border-left: 4px solid #dc2626; color: white; font-weight: 600;'
         };
 
-        return baseStyles + priorityStyles[priority];
+        const colorStyle = customColor ?
+            `background: ${customColor}; border-left: 4px solid ${customColor}; color: white;` :
+            priorityStyles[priority];
+
+        return `${baseStyles} background: ${colorStyle}`;
     }
 
     /**
      * Create notification content HTML
+     * Updated to handle the detailed issue structure from response review system
      */
     createNotificationContent(alertData) {
-        const icon = this.getNotificationIcon(alertData.priority);
+        const icon = alertData.display_options?.icon || this.getNotificationIcon(alertData.priority);
         const title = this.getNotificationTitle(alertData);
         const message = this.formatNotificationMessage(alertData);
-        const actions = this.createNotificationActions(alertData);
+        const issuesHtml = this.formatIssuesHtml(alertData.details?.issues || []);
 
         return `
             <div style="display: flex; align-items: flex-start;">
@@ -423,7 +595,8 @@ class NotificationManager {
                     <div style="margin-bottom: 8px;">
                         ${message}
                     </div>
-                    ${actions}
+                    ${issuesHtml}
+                    ${this.createSuggestionHtml(alertData.details?.suggestion)}
                 </div>
                 <button class="dismiss-btn" style="
                     background: none;
@@ -436,6 +609,65 @@ class NotificationManager {
                 ">&times;</button>
             </div>
         `;
+    }
+
+    /**
+     * Format issues HTML for detailed display
+     */
+    formatIssuesHtml(issues) {
+        if (!issues || issues.length === 0) return '';
+
+        const issuesHtml = issues.map(issue => `
+            <div style="margin: 8px 0; padding: 8px; background: rgba(0,0,0,0.05); border-radius: 4px;">
+                <div style="font-weight: 500; margin-bottom: 2px;">
+                    ${issue.title || this.getIssueTitle(issue.type)} 
+                    <span style="font-size: 12px; opacity: 0.7;">[${issue.severity}]</span>
+                </div>
+                <div style="font-size: 13px; margin-bottom: 4px;">
+                    ${issue.user_friendly_explanation || issue.description}
+                </div>
+                ${issue.recommended_action ? `
+                    <div style="font-size: 12px; font-style: italic; color: #666;">
+                        💡 ${issue.recommended_action}
+                    </div>
+                ` : ''}
+            </div>
+        `).join('');
+
+        return `
+            <div style="margin-top: 8px;">
+                <div style="font-weight: 500; margin-bottom: 4px;">Issues Detected:</div>
+                ${issuesHtml}
+            </div>
+        `;
+    }
+
+    /**
+     * Create suggestion HTML
+     */
+    createSuggestionHtml(suggestion) {
+        if (!suggestion) return '';
+
+        return `
+            <div style="margin-top: 8px; padding: 8px; background: rgba(0,0,0,0.08); border-radius: 4px; border-left: 3px solid #2563eb;">
+                <div style="font-weight: 500; margin-bottom: 2px;">💡 Suggestion:</div>
+                <div style="font-size: 13px;">${suggestion}</div>
+            </div>
+        `;
+    }
+
+    /**
+     * Get issue title from issue type
+     */
+    getIssueTitle(issueType) {
+        const titles = {
+            'factual_inconsistency': 'Data Accuracy Issue',
+            'logical_error': 'Logic Problem',
+            'missing_information': 'Incomplete Information',
+            'query_misinterpretation': 'Query Understanding Issue',
+            'unclear_explanation': 'Clarity Issue'
+        };
+        return titles[issueType] || 'Quality Issue';
     }
 
     /**
@@ -720,16 +952,3 @@ if (typeof module !== 'undefined' && module.exports) {
     };
 }
 
-// Example usage:
-/*
-const client = new CockpitClient({
-    apiBaseUrl: 'https://your-api-domain.com',
-    wsBaseUrl: 'wss://your-api-domain.com',
-    authToken: 'your-auth-token',
-    userEmail: 'user@example.com'
-});
-
-// Execute a query
-const result = await client.executeQuery('Show me sales data for Q1', 'conversation-123');
-console.log('Query result:', result);
-*/
