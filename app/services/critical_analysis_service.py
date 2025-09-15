@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 
 from app.models.critical_analysis import AnalysisPromptData, CriticalAnalysisResult, SQLOutputAnalysis, SQLQueryAnalysis
 from app.services.query_llama import PepXLlama
+from app.utils.prompt_periodic_update import PromptManager
 
 
 class CriticalAnalysisService:
@@ -55,7 +56,7 @@ class CriticalAnalysisService:
             )
         return self.llm_client
 
-    def _create_sql_adherence_prompt(self, analysis_data: AnalysisPromptData, group_label: str) -> str:
+    async def _create_sql_adherence_prompt(self, analysis_data: AnalysisPromptData, group_label: str, schema_name:str) -> str:
         """
         Create a prompt for SQL query adherence analysis.
 
@@ -66,55 +67,40 @@ class CriticalAnalysisService:
         Returns:
             str: Formatted prompt for LLM analysis
         """
-        prompt = f"""
-                You are an expert SQL analyst. Analyze whether a SQL query properly adheres to business requirements.
+        try:
+            # Evaluate dynamic values and store them in variables
+            group_label_value = group_label or "Unknown"
+            sql_query_label_value = analysis_data.get("sql_query_label", "Unknown")
+            user_query_value = analysis_data.get("user_query", "Not provided")
+            business_scenario_value = analysis_data.get("assumptions", {}).get("SCENARIO", "Not specified")
+            report_type_value = analysis_data.get("assumptions", {}).get("REPORT_TYPE", "Not specified")
+            sql_query_value = analysis_data.get("sql_query", "No SQL provided")
 
-                CONTEXT:
-                - SQL Identifier: Group_{group_label or "Unknown"}-Query_{analysis_data["sql_query_label"] or "Unknown"}
-                - Subquery: {analysis_data["user_query"] or "Not provided"}
-                - Business Scenario: {analysis_data["assumptions"]["SCENARIO"] or "Not specified"}
-                - Report Type: {analysis_data["assumptions"]["REPORT_TYPE"] or "Not specified"}
+            prompt_template_manager = PromptManager(self.logger)
+            prompt_template = await prompt_template_manager.get_prompt(
+                    schema=schema_name,
+                    prompt_type="critical_analysis_sql_adherence_prompt"
+                )
 
-                SQL TO ANALYZE:
-                ```sql
-                {analysis_data["sql_query"] or "No SQL provided"}
-                ```
+            prompt = prompt_template.format(
+                group_label_value=group_label_value,
+                sql_query_label_value=sql_query_label_value,
+                user_query_value=user_query_value,
+                business_scenario_value=business_scenario_value,
+                report_type_value=report_type_value,
+                sql_query_value=sql_query_value
+                )
 
-                EVALUATION CRITERIA:
-                1. Does the SQL logically address the subquery intent?
-                2. Are selected columns relevant to the business question?
-                3. Does the query align with the specified scenario context?
-                4. Are appropriate filters/conditions applied for the report type?
-                5. Do not check for JOINS or SCHEMA related issues.
-                6. Will the query produce actionable business insights?
+            return prompt
 
-                CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after. In the output use SQL Identifier to reference the query analyzed.
+        except Exception as e:
+            self.logger.error(f"Error in SQL adherence prompt generation, {str(e)}")
+            traceback.print_exc()
+            raise Exception(e) 
 
-                RESPONSE FORMAT:
-                {{
-                    "adherence_score": "PASS",
-                    "analysis_details": "Brief explanation of assessment (2-3 sentences)",
-                    "issues_found": ["List of specific issues if any"],
-                    "recommendations": ["List of improvement suggestions if any"]
-                }}
+       
 
-                SCORING:
-                - PASS: Query fully meets requirements and follows best practices
-                - PARTIAL: Query mostly correct but has minor issues or inefficiencies
-                - FAIL: Query has significant problems or doesn't address requirements
-
-                EXAMPLE VALID RESPONSE:
-                {{
-                    "adherence_score": "PASS",
-                    "analysis_details": "Query effectively addresses the business requirements with appropriate filtering and joins.",
-                    "issues_found": [],
-                    "recommendations": ["Consider adding an index on the date column for better performance"]
-                }}
-
-                Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
-        return prompt
-
-    def _create_output_error_analysis_prompt(self, output_data: Dict[str, Any], group_label: str) -> str:
+    async def _create_output_error_analysis_prompt(self, output_data: Dict[str, Any], group_label: str, schema_name) -> str:
         """
         Create prompt for SQL output error analysis.
 
@@ -125,59 +111,38 @@ class CriticalAnalysisService:
         Returns:
             str: Formatted prompt for LLM analysis
         """
-        status = output_data.get("status", "unknown")
-        response = output_data.get("response")
-        is_empty = output_data.get("is_empty", False)
-        query_label = output_data.get("sql_query_label", "Unknown")
-        user_query = output_data.get("user_query", "Not provided")
+        try:
+            group_label = group_label            
+            query_label = output_data.get("sql_query_label", "Unknown")
+            user_query = output_data.get("user_query", "Not provided")
+            status = output_data.get("status", "unknown")
+            is_empty = output_data.get("is_empty", False) 
+            response = output_data.get("response")
+            response_content = str(response)[:200] + "..." if response and len(str(response)) > 200 else str(response)
 
-        prompt = f"""
-            You are an expert database analyst. Analyze SQL execution results to identify errors and issues.
+            prompt_template_manager = PromptManager(self.logger)
+            prompt_template = await prompt_template_manager.get_prompt(
+                schema=schema_name,
+                prompt_type="critical_analysis_sql_error_analysis_prompt"
+            )
 
-            EXECUTION CONTEXT:
-            - Result Identifier: Group_{group_label}-Query_{query_label}
-            - User Query: {user_query}
-            - Status: {status}
-            - Is Empty Result: {is_empty}
-            - Response Content: {str(response)[:200] + "..." if response and len(str(response)) > 200 else str(response)}
+            prompt = prompt_template.format(
+                group_label = group_label,
+                query_label = query_label,
+                user_query = user_query,
+                status = status,
+                is_empty = is_empty,
+                response_content = response_content
+                )
 
-            ANALYSIS TASKS:
-            1. Evaluate execution status (success/failed/unknown)
-            2. Identify error patterns and root causes
-            3. Distinguish between "no data found" vs execution failure
-            4. Assess business impact of any errors
+            return prompt        
+        except Exception as e:
+            self.logger.error(f"Error in SQL Erro Analysis prompt generation, {str(e)}")
+            traceback.print_exc()
+            raise Exception(e)   
 
-            CRITICAL INSTRUCTION: Your response MUST be valid JSON only. No explanatory text before or after.
 
-            RESPONSE FORMAT:
-            {{
-                "has_errors": true,
-                "error_types": ["List of error categories"],
-                "error_details": "Comprehensive explanation of issues identified",
-                "impact_assessment": "How errors affect business results and reliability"
-            }}
-
-            ERROR CATEGORIES:
-            - EXECUTION_FAILURE: Query failed to execute
-            - SYNTAX_ERROR: SQL syntax problems
-            - DATA_ACCESS_ERROR: Permission or connectivity issues
-            - EMPTY_RESULT: No data returned (may or may not be an error)
-            - TIMEOUT_ERROR: Query execution timeout
-            - RESOURCE_ERROR: Insufficient resources or limits exceeded
-            - DATA_QUALITY_ISSUE: Unexpected data patterns or values
-
-            EXAMPLE VALID RESPONSE:
-            {{
-                "has_errors": false,
-                "error_types": [],
-                "error_details": "Query executed successfully and returned expected results.",
-                "impact_assessment": "No negative impact on business operations or data quality."
-            }}
-
-            Important: Return ONLY the JSON object, no additional text, markdown formatting, or code blocks."""
-        return prompt
-
-    async def _analyze_sql_adherence_batch(self, output_data_list: List[Dict[str, Any]]) -> List[SQLQueryAnalysis]:
+    async def _analyze_sql_adherence_batch(self, output_data_list: List[Dict[str, Any]], schema_name: str) -> List[SQLQueryAnalysis]:
         """
         Analyze multiple SQL queries for adherence in parallel.
 
@@ -197,7 +162,7 @@ class CriticalAnalysisService:
         for sql_group in output_data_list:
             group_label = sql_group["group_label"]
             for sql_data in sql_group["queries"]:
-                task = self._analyze_single_sql_adherence(sql_data, group_label)
+                task = self._analyze_single_sql_adherence(sql_data, group_label, schema_name)
                 tasks.append(task)
 
         # Execute all analyses in parallel - fail fast on errors
@@ -206,7 +171,7 @@ class CriticalAnalysisService:
         self.logger.info(f"Completed batch SQL adherence analysis with {len(results)} results")
         return results
 
-    async def _analyze_single_sql_adherence(self, sql_data: Any, group_label: str) -> SQLQueryAnalysis:
+    async def _analyze_single_sql_adherence(self, sql_data: Any, group_label: str, schema_name: str) -> SQLQueryAnalysis:
         """
         Analyze a single SQL query for adherence.
 
@@ -219,7 +184,7 @@ class CriticalAnalysisService:
         """
         try:
             llm_client = self._initialize_llm_client()
-            prompt = self._create_sql_adherence_prompt(sql_data, group_label)
+            prompt = await self._create_sql_adherence_prompt(sql_data, group_label, schema_name)
 
             sql_identifier = f"Group_{group_label or 'Unknown'}-Query_{sql_data.get('sql_query_label', 'Unknown')}"
             self.logger.debug(f"Analyzing SQL adherence for subquery: {sql_identifier}...")
@@ -260,7 +225,7 @@ class CriticalAnalysisService:
                 recommendations=["Contact technical support"],
             )
 
-    async def _analyze_output_errors_batch(self, output_data_list: List[Dict[str, Any]]) -> List[SQLOutputAnalysis]:
+    async def _analyze_output_errors_batch(self, output_data_list: List[Dict[str, Any]], schema_name: str) -> List[SQLOutputAnalysis]:
         """
         Analyze multiple SQL outputs for errors in parallel.
 
@@ -280,7 +245,7 @@ class CriticalAnalysisService:
         for output_data in output_data_list:
             group_label = output_data["group_label"]
             for response_group in output_data["queries"]:
-                task = self._analyze_single_output_errors(response_group, group_label)
+                task = self._analyze_single_output_errors(response_group, group_label, schema_name)
                 tasks.append(task)
 
         # Execute all analyses in parallel - fail fast on errors
@@ -289,7 +254,7 @@ class CriticalAnalysisService:
         self.logger.info(f"Completed batch SQL output error analysis with {len(results)} results")
         return results
 
-    async def _analyze_single_output_errors(self, output_data: Dict[str, Any], group_label: str) -> SQLOutputAnalysis:
+    async def _analyze_single_output_errors(self, output_data: Dict[str, Any], group_label: str, schema_name: str) -> SQLOutputAnalysis:
         """
         Analyze a single SQL output for errors.
 
@@ -302,7 +267,7 @@ class CriticalAnalysisService:
         """
         try:
             llm_client = self._initialize_llm_client()
-            prompt = self._create_output_error_analysis_prompt(output_data, group_label)
+            prompt = await self._create_output_error_analysis_prompt(output_data, group_label, schema_name)
 
             query_label = output_data.get("sql_query_label", "Unknown")
             self.logger.debug(f"Analyzing SQL output errors for query: {query_label}")
@@ -388,7 +353,7 @@ class CriticalAnalysisService:
 
         return sql_data_list
 
-    async def perform_critical_analysis(self, backend_response, sql_outputs: List[Dict[str, Any]]) -> CriticalAnalysisResult:
+    async def perform_critical_analysis(self, backend_response, sql_outputs: List[Dict[str, Any]], schema_name: str) -> CriticalAnalysisResult:
         """
         Perform comprehensive critical analysis of SQL queries and outputs.
 
@@ -408,11 +373,11 @@ class CriticalAnalysisService:
 
             # Phase 1: Analyze SQL query adherence in parallel
             self.logger.info("Phase 1: Analyzing SQL query adherence")
-            sql_query_analyses = await self._analyze_sql_adherence_batch(sql_outputs)
+            sql_query_analyses = await self._analyze_sql_adherence_batch(sql_outputs,schema_name)
 
             # Phase 2: Analyze SQL output errors in parallel
             self.logger.info("Phase 2: Analyzing SQL output errors")
-            sql_output_analyses = await self._analyze_output_errors_batch(sql_outputs)
+            sql_output_analyses = await self._analyze_output_errors_batch(sql_outputs, schema_name)
 
             # Generate overall assessment
             overall_assessment = self._generate_overall_assessment(sql_query_analyses, sql_output_analyses)
@@ -778,7 +743,7 @@ class CriticalAnalysisService:
 
         return updated_sql_outputs
 
-    async def analyze_and_map_to_sql_outputs(self, backend_response, sql_outputs: List[Dict[str, Any]], user_query: str = None) -> tuple[List[Dict[str, Any]], str]:
+    async def analyze_and_map_to_sql_outputs(self, schema_name: str,backend_response, sql_outputs: List[Dict[str, Any]], user_query: str = None) -> tuple[List[Dict[str, Any]], str]:
         """
         Perform critical analysis and map results to SQL outputs, returning both updated outputs and analysis summary.
 
@@ -797,7 +762,7 @@ class CriticalAnalysisService:
 
         try:
             # Get the structured analysis result
-            analysis_result = await self.perform_critical_analysis(backend_response, sql_outputs)
+            analysis_result = await self.perform_critical_analysis(backend_response, sql_outputs, schema_name)
 
             # Map critical analysis to sql_outputs (both generation and execution analysis)
             updated_sql_outputs = self._map_critical_analysis_to_sql_outputs(sql_outputs, analysis_result.sql_query_analysis, analysis_result.sql_output_analysis)
