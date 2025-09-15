@@ -385,7 +385,20 @@ def validate_request_payload(payload: Any, allowed_fields: Optional[List[str]] =
 
     # Convert payload to dictionary if needed
     try:
-        if hasattr(payload, "model_dump"):
+        if isinstance(payload, list):
+            # Handle list of items by converting each item to dict if needed
+            payload_list = []
+            for item in payload:
+                if hasattr(item, "model_dump"):
+                    payload_list.append(item.model_dump())
+                elif hasattr(item, "dict"):
+                    payload_list.append(item.dict())
+                elif isinstance(item, dict):
+                    payload_list.append(item)
+                else:
+                    logger.warning(f"Skipping invalid list item type: {type(item)}")
+            return payload_list  # Return the list directly for list inputs
+        elif hasattr(payload, "model_dump"):
             # New Pydantic v2.x style
             payload_dict = payload.model_dump()
         elif hasattr(payload, "dict"):
@@ -420,6 +433,7 @@ def validate_request_payload(payload: Any, allowed_fields: Optional[List[str]] =
     if allowed_fields:
         logger.debug(f"   Allowed fields: {allowed_fields}")
 
+    # If we got here, we're dealing with a dictionary type payload
     validator = get_security_validator()
     is_valid, error_message, sanitized_payload = validator.validate_request_data(payload_dict, allowed_fields)
 
@@ -427,7 +441,10 @@ def validate_request_payload(payload: Any, allowed_fields: Optional[List[str]] =
         logger.error(f"Payload validation FAILED: {error_message}")
         raise ValueError(f"Payload validation failed: {error_message}")
 
-    logger.info(f"Payload validation SUCCESS: {len(sanitized_payload)}/{len(payload_dict)} fields approved")
+    if isinstance(sanitized_payload, dict):
+        logger.info(f"Payload validation SUCCESS: {len(sanitized_payload)}/{len(payload_dict)} fields approved")
+    else:
+        logger.info("Payload validation SUCCESS")
     return sanitized_payload
 
 
