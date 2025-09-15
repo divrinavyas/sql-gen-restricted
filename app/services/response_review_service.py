@@ -401,27 +401,7 @@ class ResponseReviewService:
         calculations = response_data.get("summary", {}).get("calculations", "")
         assumptions = response_data.get("summary", {}).get("assumptions", "")
         critical_analysis = response_data.get("summary", {}).get("critical_analysis", "")
-        backend_answer = response_data.get("backend", {}).get("answer", "")
-        backend_intent = response_data.get("backend", {}).get("intent", "")
-        backend_scenario = response_data.get("backend", {}).get("scenario", "")
-        sql_outputs = response_data.get("sql_outputs", [])
         has_error = response_data.get("has_error", False)
-
-        # Format SQL information with more detail
-        sql_info = ""
-        if sql_outputs:
-            sql_entries = []
-            for i, sql in enumerate(sql_outputs[:3]):  # Limit to first 3 queries
-                status = sql.get("status", "Unknown")
-                query_text = sql.get("sql_query", "N/A")[:300]  # More context
-                user_query = sql.get("user_query", "N/A")[:200]
-                error = sql.get("error", None)
-
-                entry = f"SQL {i + 1}:\n  User Intent: {user_query}\n  Query: {query_text}...\n  Status: {status}"
-                if error:
-                    entry += f"\n  Error: {str(error)[:200]}"
-                sql_entries.append(entry)
-            sql_info = "\n\n".join(sql_entries)
 
         # Determine query complexity for context
         query_complexity = "simple" if len(response_data["original_query"]) < 50 else "complex"
@@ -449,14 +429,6 @@ ASSUMPTIONS MADE:
 CRITICAL ANALYSIS:
 {critical_analysis[:800] if critical_analysis else "[NO CRITICAL ANALYSIS PROVIDED]"}
 
-BACKEND PROCESSING:
-Answer: {backend_answer[:600] if backend_answer else "[NO BACKEND ANSWER]"}
-Intent: {backend_intent[:300] if backend_intent else "[NO INTENT DETECTED]"}
-Scenario: {backend_scenario[:300] if backend_scenario else "[NO SCENARIO IDENTIFIED]"}
-
-SQL EXECUTION DETAILS:
-{sql_info if sql_info else "[NO SQL QUERIES EXECUTED]"}
-
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 COMPREHENSIVE REVIEW CRITERIA:
@@ -474,10 +446,11 @@ COMPREHENSIVE REVIEW CRITERIA:
    - Are there impossible or implausible claims?
 
 3. MISSING CRITICAL INFORMATION:
-   - Are important data points or context omitted?
-   - Should caveats or limitations be mentioned?
+   - Are important data points or context omitted that affect understanding of the result?
+   - Should caveats or limitations be mentioned for data quality or methodology concerns?
    - Are relevant business implications overlooked?
    - Is the time period or scope adequately specified?
+   - NOTE: Do NOT flag missing base values for percentage calculations - percentages are often sufficient standalone metrics
 
 4. QUERY MISINTERPRETATION:
    - Does the response actually answer what was asked?
@@ -486,10 +459,11 @@ COMPREHENSIVE REVIEW CRITERIA:
    - Are the wrong metrics or dimensions being analyzed?
 
 5. UNCLEAR/INCOMPLETE EXPLANATION:
-   - Are technical terms explained for business users?
-   - Is the response actionable and clear?
-   - Are the methodology and assumptions transparent?
+   - Are there confusing or contradictory statements that could mislead users?
+   - Is the response actionable and clear for business decision-making?
+   - Are there methodological errors or impossible calculations?
    - Could the explanation confuse or mislead users?
+   - NOTE: Standard financial terms like 'Adjusted', 'Actuals', 'Plan', 'Budget', 'LY', 'PY' are acceptable business terminology and do NOT need explanation
 
 SEVERITY GUIDELINES:
 - HIGH: Could lead to incorrect business decisions or significant misunderstanding
@@ -497,11 +471,16 @@ SEVERITY GUIDELINES:
 - LOW: Minor clarity issues or small omissions
 
 REVIEW INSTRUCTIONS:
-- Focus on issues that could impact business decision-making
-- Consider the user's likely expertise level (business analyst, not data scientist)
-- Flag any technical errors or methodological problems
-- Prioritize clarity and accuracy over minor stylistic concerns
+- Focus ONLY on issues that could impact business decision-making or cause genuine confusion
+- Consider the user's likely expertise level (business analyst familiar with standard financial terminology)
+- Flag actual technical errors, computational mistakes, or methodological problems
+- Prioritize accuracy and logical consistency over minor stylistic concerns
 - If errors are present in SQL execution, assess impact on final answer
+- IMPORTANT EXCLUSIONS - Do NOT flag these as issues:
+  * Standard financial terms: 'Adjusted', 'Actuals', 'Plan', 'Budget', 'LY' (Last Year), 'PY' (Previous Year), 'Forecast', 'Variance'
+  * Missing base values when percentage growth/change is provided (percentages are valid standalone metrics)
+  * Responses that correctly answer the user's question with appropriate level of detail
+  * Standard business analysis terminology and calculations that are mathematically correct
 
 OUTPUT FORMAT:
 If you identify ANY quality issues, respond with:
