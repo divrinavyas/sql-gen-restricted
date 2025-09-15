@@ -10,8 +10,9 @@ import asyncio
 import json
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 
+from app.routers import get_bearer_token, get_user_email
 from app.utils.logger import get_logger, transaction_context, user_context
 from app.utils.websocket_manager import connection_manager
 
@@ -287,13 +288,14 @@ async def websocket_endpoint(
 
 
 @router.get("/ws/status/{conversation_id}")
-async def get_connection_status(conversation_id: str, user_email: str = Query(..., description="User's email address")):
+async def get_connection_status(conversation_id: str, user_email: str = Depends(get_user_email), bearer_token: str = Depends(get_bearer_token)):
     """
     Get the current connection status for a specific user and conversation.
 
     Args:
         conversation_id: The conversation identifier
-        user_email: User's email address
+        user_email: User's email address (from authentication header)
+        bearer_token: Authorization token (from authentication header)
 
     Returns:
         dict: Connection status information
@@ -349,7 +351,10 @@ async def websocket_health():
 
 @router.post("/ws/reconnect/{conversation_id}")
 async def trigger_reconnection(
-    conversation_id: str, user_email: str = Query(..., description="User's email address"), force: bool = Query(False, description="Force disconnect existing connection")
+    conversation_id: str,
+    user_email: str = Depends(get_user_email),
+    bearer_token: str = Depends(get_bearer_token),
+    force: bool = Query(False, description="Force disconnect existing connection"),
 ):
     """
     Trigger reconnection for a specific user and conversation.
@@ -359,7 +364,8 @@ async def trigger_reconnection(
 
     Args:
         conversation_id: The conversation identifier
-        user_email: User's email address
+        user_email: User's email address (from authentication header)
+        bearer_token: Authorization token (from authentication header)
         force: Whether to force disconnect existing connection
 
     Returns:

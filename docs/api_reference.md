@@ -309,13 +309,16 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
 - **Description:** Get current WebSocket connection status for a user and conversation.
 - **Parameters:**
   - `conversation_id` (path, required): The conversation identifier
-  - `user_email` (query, required): User's email address
+- **Headers:**
+  - `X-Authorization-Token` or `x-authorization-token` (required): Bearer token (can be empty string in test environments)
+  - `X-User-Email` or `x-user-email` (required): User's email address (can be empty string in test environments)
 - **Response:**
   - `is_connected` (bool): Whether user is currently connected to the conversation
   - `total_user_connections` (int): Total active connections for the user
   - `all_user_conversations` (array): List of all active conversation IDs for the user
   - `timestamp` (str): Current timestamp
-- **Authentication:** Required via query parameter
+- **Authentication:** Required via headers (follows standard API authentication pattern)
+- **Error Codes:** 401 (Unauthorized), 500 (Internal Error)
 - **Example Response:**
 ```json
 {
@@ -360,12 +363,15 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
 - **Description:** Trigger reconnection for a specific user and conversation.
 - **Parameters:**
   - `conversation_id` (path, required): The conversation identifier
-  - `user_email` (query, required): User's email address
   - `force` (query, optional, default: false): Force disconnect existing connection
+- **Headers:**
+  - `X-Authorization-Token` or `x-authorization-token` (required): Bearer token (can be empty string in test environments)
+  - `X-User-Email` or `x-user-email` (required): User's email address (can be empty string in test environments)
 - **Response:**
   - Reconnection status and instructions
   - Connection information and recommended timing
-- **Authentication:** Required via query parameter
+- **Authentication:** Required via headers (follows standard API authentication pattern)
+- **Error Codes:** 401 (Unauthorized), 500 (Internal Error)
 - **Use Cases:**
   - Clean up stale connections
   - Force reconnection after network issues
@@ -382,6 +388,36 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
     "timestamp": "2025-09-10T10:30:00Z"
 }
 ```
+
+#### 6.5 WebSocket Endpoint Troubleshooting
+
+**Common Issues and Solutions:**
+
+**403 Forbidden Error:**
+- **Issue**: Trying to connect to `/ws/status/{conversation_id}` as a WebSocket
+- **Solution**: Use `/ws/{conversation_id}` for WebSocket connections; `/ws/status/{conversation_id}` is an HTTP GET endpoint
+- **Correct Usage:**
+  ```javascript
+  // WRONG - This is an HTTP endpoint, not WebSocket
+  const wrongSocket = new WebSocket('ws://host/ws/status/123?user_email=user%40example.com');
+  
+  // CORRECT - This is the WebSocket endpoint
+  const correctSocket = new WebSocket('ws://host/ws/123?token=your-token&user_email=user%40example.com');
+  ```
+
+**Authentication Errors:**
+- **WebSocket Connection** (`/ws/{conversation_id}`): Use query parameters `token` and `user_email`
+- **HTTP Endpoints** (`/ws/status/`, `/ws/reconnect/`): Use headers `X-Authorization-Token` and `X-User-Email`
+
+**URL Encoding:**
+- The `%40` symbol in URLs is normal encoding for `@` in email addresses
+- This is not the cause of connection issues
+
+**Endpoint Summary:**
+- **WebSocket Connection:** `ws://host/ws/{conversation_id}?token=TOKEN&user_email=EMAIL`
+- **Connection Status:** `GET /ws/status/{conversation_id}` (with headers)
+- **Health Check:** `GET /ws/health` (no auth required)
+- **Force Reconnection:** `POST /ws/reconnect/{conversation_id}` (with headers)
 
 ---
 
