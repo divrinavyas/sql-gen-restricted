@@ -1,6 +1,7 @@
 import json
 import re
 import time
+import traceback
 import numexpr as ne
 import numpy as np
 import pandas as pd

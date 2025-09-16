@@ -56,7 +56,8 @@ class SummaryService:
         if self.payload.query.strip().lower().rstrip(string.punctuation) != backend_response.data.framed_question.strip().lower().rstrip(string.punctuation):
             response_prefix = f'Make a new key in response "framed_query". This key is mandatory Its value is "This response is based on the framed query: {backend_response.data.framed_question}"\n'
 
-        prompt = PromptBuilder.summary_prompt(
+        prompt = await PromptBuilder.summary_prompt(
+            self.logger,
             self.payload,
             backend_response,
             group_info,
@@ -66,7 +67,7 @@ class SummaryService:
             sql_outputs_section,
             calculation_section,
             narrative_summary_group_prompt,
-            follow_up,
+            follow_up,            
         )
         self.logger.debug(f"Final Summary Prompt for LLM: \n{prompt}")
 
