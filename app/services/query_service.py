@@ -13,6 +13,7 @@ from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
 from app.utils.per_volume_checker import is_per_volume_question
 from app.utils.timed_request import timed_request
+from app.utils.prompt_periodic_update import PromptManager
 
 settings = get_settings()
 SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
@@ -21,6 +22,7 @@ SQL_EXEC_API_URL = settings.sql_exec_hostname + "/api/v2/query"
 async def process_groups(
     backend_response: BackendResponse,
     user_original_question: str,
+    schema_name:str,
     user_id,
     conversation_id,
     sql_auth_token,
@@ -94,6 +96,7 @@ async def process_groups(
                 process_group(
                     group_info,
                     user_original_question,
+                    schema_name,
                     user_id,
                     conversation_id,
                     sql_auth_token,
@@ -166,16 +169,30 @@ async def process_groups(
 
         data_prompt = "\n\n".join(prompt_lines)
 
-        data_prompt += (
-            f"\n\n{'-' * 50}\n"
-            f"**Suggested Calculation Expression:**\n{false_group['calculation_expr']}\n\n"
-            f"Here, `cal1`, `cal2`, etc., refer to the results from the groups above — "
-            f"i.e., `cal1` is the result from group 1, `cal2` from group 2, and so on.\n"
-            f'The goal is to answer the following question: "{user_question}".\n'
-            f"The groups listed above contain the intermediate values required to perform this calculation."
-        )
+        calc_expr = false_group['calculation_expr']
+        try:
+            prompt_template_manager = PromptManager(logger)
+            prompt_template = await prompt_template_manager.get_prompt(
+                    schema=schema_name,
+                    prompt_type="math_data_prompt"
+                )
 
-        false_group_result, false_group_llm_time = await process_calculations_for_group(llm_auth_token, data_prompt, logger, dataframes, sort_on, group_level=True)
+            prompt = prompt_template.format(
+                calc_expr = calc_expr,
+                user_question = user_question
+            )
+
+            data_prompt += prompt
+            
+        except Exception as e:
+            logger.error(f"Error in math data prompt generation, {str(e)}")
+            traceback.print_exc()
+            raise Exception(e)      
+
+        
+
+        false_group_result, false_group_llm_time = await process_calculations_for_group(
+                                                    llm_auth_token, data_prompt,schema_name,logger, dataframes, sort_on, group_level=True)
 
         false_group_result["group_labels_of_benefactor_groups_of_this_false_group"] = false_group["group_labels_of_benefactor_groups_of_this_false_group"]
 
@@ -188,6 +205,7 @@ async def process_groups(
 async def process_group(
     group_obj,
     user_original_question,
+    schema_name,
     user_id,
     conversation_id,
     sql_auth_token,
@@ -310,7 +328,7 @@ async def process_group(
                     (
                         calculations_results,
                         group_llm_time,
-                    ) = await process_calculations_for_group(llm_auth_token, data, logger, dataframes, sort_on)
+                    ) = await process_calculations_for_group(llm_auth_token, data, schema_name,logger, dataframes, sort_on)
                     llm_time_total += group_llm_time  # Accumulate LLM time
                 else:
                     logger.warning("All queries returned empty data - creating empty calculations result")
@@ -414,7 +432,7 @@ async def process_sql_query(query_object, user_id, conversation_id, auth_token, 
     return sql_outputs, sql_time
 
 
-async def process_calculations_for_group(auth_token, data, logger, dataframes, sort_on, group_level=False):
+async def process_calculations_for_group(auth_token, data, schema_name,logger, dataframes, sort_on, group_level=False):
     analyzer = UniversalDataAnalyzer(logger)
     calculations_results = {}
     llm_time = 0  # Initialize LLM time
@@ -424,7 +442,7 @@ async def process_calculations_for_group(auth_token, data, logger, dataframes, s
         llm_start_time = time.time()
 
         # Process calculations in parallel
-        calculations_results = await analyzer.analyze_data(auth_token, data, dataframes, group_level, sort_on)
+        calculations_results = await analyzer.analyze_data(auth_token, data, schema_name,dataframes, group_level, sort_on)
         # Calculate LLM processing time
         llm_time = time.time() - llm_start_time
     except Exception as e:

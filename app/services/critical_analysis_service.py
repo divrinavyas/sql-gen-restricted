@@ -137,7 +137,7 @@ class CriticalAnalysisService:
 
             return prompt        
         except Exception as e:
-            self.logger.error(f"Error in SQL Erro Analysis prompt generation, {str(e)}")
+            self.logger.error(f"Error in SQL Error Analysis prompt generation, {str(e)}")
             traceback.print_exc()
             raise Exception(e)   
 
@@ -205,7 +205,8 @@ class CriticalAnalysisService:
                 subquery=sql_data["user_query"],
                 scenario=sql_data["assumptions"]["SCENARIO"],
                 report_type=sql_data["assumptions"]["REPORT_TYPE"],
-                sql=sql_data["sql_query"],
+                #for narrative summary, we are not getting "sql_query"
+                sql=sql_data["sql_query"] if "sql_query" in sql_data else "", 
                 adherence_score=analysis_data.get("adherence_score", "FAIL"),
                 analysis_details=analysis_data.get("analysis_details", "Analysis completed"),
                 issues_found=analysis_data.get("issues_found", []),

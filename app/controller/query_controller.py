@@ -274,6 +274,7 @@ class QueryExecutionPipeline:
                 group_results, sql_time_total, llm_time_total = await process_groups(
                     backend_response=backend_response,
                     user_original_question=self.payload.query,
+                    schema_name=self.payload.schema_name,
                     user_id=self.user_email,
                     conversation_id=self.payload.conversation_id,
                     sql_auth_token=microsoft_token,
