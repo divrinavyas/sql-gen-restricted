@@ -58,7 +58,6 @@ class QueryExecutionPipeline:
             group_calculations_results = {}
 
             # Run the query through Guardrails check
-            self.logger.info("AI Help : Validating the query against guardrails")
             start_time = time.time()
 
             # backend call for validate query
@@ -76,11 +75,10 @@ class QueryExecutionPipeline:
             backend_time = time.time() - start_time
             backend_response = BackendResponse(**backend_response.get("response"))
 
-            self.logger.info(f"AI Help : Validate query - response_type is: {backend_response.data.response_type}")
-            self.logger.info(f"AI Help : Validate query - backend_response is: {backend_response.data}")
-            self.logger.info(f"AI Help : Validate query - execute completed in {backend_time}")
+            self.logger.info(f"Validate query - backend_response is: {backend_response.data}")
+            self.logger.info(f"Validate query - execute completed in {backend_time}")
             if not backend_response.data.answer.startswith("relevancy : True"):
-                self.logger.info("AI Help : Validate query - Non-relevant query detected.")
+                self.logger.info("Validate query - Non-relevant query detected.")
 
                 aihelp_response = AIHelper(self.auth_token, self.logger)
                 help_response = await aihelp_response.process_unprofessional_query(self.payload.query)
@@ -161,8 +159,6 @@ class QueryExecutionPipeline:
             # Process the AI Help query
             # Check if this is an AI Help response
             if context_bundle.get("response_type") == "ai_help":
-                self.logger.info("AI Help : Processing AI Help response")
-
                 # Create basic exec_time structure
                 exec_time = {
                     "total_backend_time": 0,

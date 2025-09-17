@@ -165,7 +165,7 @@ class BackendCallEvaluator:
             llm_response_time = time.time() - start_llm_timer
 
             self.logger.debug(f"LLM Response Time: {llm_response_time}")
-            self.logger.info(f"should_call_backend llm decision (raw): {llm_decision_raw}")
+            self.logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
 
             # Parse JSON safely
             llm_response_str = llm_decision_raw.get("response", "")
@@ -181,7 +181,7 @@ class BackendCallEvaluator:
             else:
                 raise ValueError("LLM response missing or not a string.")
 
-        self.logger.info(f"AI Help : Is seeking help? {seeking_help}")
+        self.logger.info(f"Is user seeking help? {seeking_help}")
 
         if seeking_help or first_message_flag:
             # Either its a first query in conversation or the user's intent is to seek help
@@ -519,10 +519,10 @@ class AIHelper:
         self.is_first_message = is_first_message
 
     async def process_unprofessional_query(self, user_query: str):
-        self.logger.info("AI Help : Processing unprofessional query")
+        self.logger.debug("AI Help : Processing unprofessional query")
         unprofessional_query_prompt = self._get_unprofessional_query_response_prompt(query=user_query)
         unprofessional_query_response = await self._call_llm_service(unprofessional_query_prompt)
-        self.logger.info(f"AI Help : process_unprofessional_query response: {unprofessional_query_response}")
+        self.logger.debug(f"AI Help : process_unprofessional_query response: {unprofessional_query_response}")
         if not unprofessional_query_response:
             return "Unable to provide help response to this query."
         return unprofessional_query_response if isinstance(unprofessional_query_response, str) else unprofessional_query_response.get("comment", None)
@@ -531,12 +531,12 @@ class AIHelper:
         if self.is_first_message:
             help_intent_prompt = self._is_user_seeking_help_prompt(query=user_query)
 
-            self.logger.info("AI Help : Sending the prompt to Llama for Intent recognition !")
+            self.logger.debug("AI Help : Sending the prompt to Llama for Intent recognition !")
             help_intent_response = await self._call_llm_service(help_intent_prompt)
             if (not help_intent_response) or ("false" in help_intent_response):
                 return None
 
-        self.logger.info("AI Help : Sending the prompt to Llama for Help related response !")
+        self.logger.debug("AI Help : Sending the prompt to Llama for Help related response !")
         help_prompt = self._get_help_response_prompt(query=user_query)
         help_response = await self._call_llm_service(help_prompt)
 
@@ -559,8 +559,8 @@ class AIHelper:
         llm_decision_raw = await restricted_llm.invoke(llm_prompt)
         llm_response_time = time.time() - start_llm_timer
 
-        self.logger.info(f"AI Help : LLM Response Time: {llm_response_time}")
-        self.logger.info(f"AI Help : Raw response from Llama 3.3 (raw) :: {type(llm_decision_raw)} :: {llm_decision_raw.get('response', None)}")
+        self.logger.debug(f"AI Help : LLM Response Time: {llm_response_time}")
+        self.logger.debug(f"AI Help : Raw response from Llama 3.3 (raw) :: {type(llm_decision_raw)} :: {llm_decision_raw.get('response', None)}")
 
         return llm_decision_raw.get("response", None)
 
