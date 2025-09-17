@@ -524,7 +524,7 @@ class AIHelper:
         unprofessional_query_response = await self._call_llm_service(unprofessional_query_prompt)
         if not unprofessional_query_response:
             return "Unable to provide help response to this query."
-        return unprofessional_query_response
+        return unprofessional_query_response.get("comment", None)
 
     async def process_query_for_help(self, user_query: str) -> str:
         if self.is_first_message:

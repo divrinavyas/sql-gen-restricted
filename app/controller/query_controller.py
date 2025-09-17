@@ -84,6 +84,8 @@ class QueryExecutionPipeline:
 
                 aihelp_response = AIHelper(self.auth_token, self.logger)
                 help_response = await aihelp_response.process_unprofessional_query(self.payload.query)
+                help_response_comment = help_response if isinstance(help_response, str) else help_response.get("comment", "Unable to provide the help response")
+                self.logger.info(f"AI Help : Comment form AI help {help_response_comment}")
 
                 # Create basic exec_time structure
                 exec_time = {
@@ -108,7 +110,7 @@ class QueryExecutionPipeline:
                         sql_query={},
                         narrative_summary=False,
                         dashboard_preamble="",
-                        answer=help_response.comment,
+                        answer=help_response_comment,
                         dashboards=[],
                         total_dashboards=0,
                     ),
@@ -121,7 +123,7 @@ class QueryExecutionPipeline:
                     content={
                         "backend_response": help_backend_response.data,
                         "response_type": "relevancy_check",
-                        "help_response": help_response.comment,
+                        "help_response": help_response_comment,
                     },
                     schema_name=self.payload.schema_name,
                 )
@@ -129,7 +131,7 @@ class QueryExecutionPipeline:
                 # Create SummaryResponse with AI help content
                 from app.models.query import SummaryResponse
 
-                help_summary = SummaryResponse(answer=help_response.comment)
+                help_summary = SummaryResponse(answer=help_response_comment)
 
                 return QueryExecutionPipelineResponse(
                     sql_outputs=[],
