@@ -4,8 +4,8 @@ import time
 
 import pandas as pd
 
-from app.models.query import BackendResponse, QueryExecutionPipelineResponse, QueryPayload
-from app.services.backend_call_evaluator import BackendCallEvaluator, process_previous_messages
+from app.models.query import BackendData, BackendResponse, QueryExecutionPipelineResponse, QueryPayload
+from app.services.backend_call_evaluator import AIHelper, BackendCallEvaluator, process_previous_messages
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
@@ -80,8 +80,10 @@ class QueryExecutionPipeline:
             self.logger.info(f"AI Help : Validate query - backend_response is: {backend_response.data}")
             self.logger.info(f"AI Help : Validate query - execute completed in {backend_time}")
             if not backend_response.data.answer.startswith("relevancy : True"):
-                # TODO - Compile the response from the LLama 3.3 (leveraging the AI Help prompt with fewshots used for GPT4.1)
                 self.logger.info("AI Help : Validate query - Non-relevant query detected.")
+
+                aihelp_response = AIHelper(self.auth_token, self.logger)
+                help_response = await aihelp_response.process_unprofessional_query(self.payload.query)
 
                 # Create basic exec_time structure
                 exec_time = {
@@ -92,12 +94,7 @@ class QueryExecutionPipeline:
                     "token_exchange_time": 0,
                 }
 
-                # Create a mock backend response for AI Help
-                from app.models.query import BackendData
-
-                # TODO - Populate the response from the LLM
-                help_response = ""
-
+                # Create a mock backend response for Irrelevant queries
                 help_backend_response = BackendResponse(
                     status="success",
                     data=BackendData(
@@ -106,12 +103,12 @@ class QueryExecutionPipeline:
                         framed_question=self.payload.query,
                         intent="seeking_help",
                         exec_time=exec_time,
-                        response_type="ai_help",
+                        response_type="relevancy_check",
                         glossary=[],
                         sql_query={},
                         narrative_summary=False,
                         dashboard_preamble="",
-                        answer=help_response,
+                        answer=help_response.comment,
                         dashboards=[],
                         total_dashboards=0,
                     ),
@@ -123,8 +120,8 @@ class QueryExecutionPipeline:
                     message_id=help_backend_response.data.message_id,
                     content={
                         "backend_response": help_backend_response.data,
-                        "response_type": "ai_help",
-                        "help_response": help_response,
+                        "response_type": "relevancy_check",
+                        "help_response": help_response.comment,
                     },
                     schema_name=self.payload.schema_name,
                 )
@@ -132,7 +129,7 @@ class QueryExecutionPipeline:
                 # Create SummaryResponse with AI help content
                 from app.models.query import SummaryResponse
 
-                help_summary = SummaryResponse(answer=help_response)
+                help_summary = SummaryResponse(answer=help_response.comment)
 
                 return QueryExecutionPipelineResponse(
                     sql_outputs=[],
@@ -174,8 +171,6 @@ class QueryExecutionPipeline:
                 }
 
                 # Create a mock backend response for AI Help
-                from app.models.query import BackendData
-
                 help_backend_response = BackendResponse(
                     status="success",
                     data=BackendData(
