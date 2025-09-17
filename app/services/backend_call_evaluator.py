@@ -522,9 +522,10 @@ class AIHelper:
         self.logger.info("AI Help : Processing unprofessional query")
         unprofessional_query_prompt = self._get_unprofessional_query_response_prompt(query=user_query)
         unprofessional_query_response = await self._call_llm_service(unprofessional_query_prompt)
+        self.logger.info(f"AI Help : process_unprofessional_query response: {unprofessional_query_response}")
         if not unprofessional_query_response:
             return "Unable to provide help response to this query."
-        return unprofessional_query_response.get("comment", None)
+        return unprofessional_query_response if isinstance(unprofessional_query_response, str) else unprofessional_query_response.get("comment", None)
 
     async def process_query_for_help(self, user_query: str) -> str:
         if self.is_first_message:
@@ -559,7 +560,7 @@ class AIHelper:
         llm_response_time = time.time() - start_llm_timer
 
         self.logger.info(f"AI Help : LLM Response Time: {llm_response_time}")
-        self.logger.info(f"AI Help : Raw response from Llama 3.3 (raw):: {llm_decision_raw}")
+        self.logger.info(f"AI Help : Raw response from Llama 3.3 (raw) :: {type(llm_decision_raw)} :: {llm_decision_raw.get('response', None)}")
 
         return llm_decision_raw.get("response", None)
 
