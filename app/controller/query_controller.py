@@ -20,6 +20,7 @@ from app.utils.timed_request import timed_request
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
+BACKEND_VALIDATE_API_URL = settings.qa_backend_hostname + "/api/v2/validate_query"
 
 
 class QueryExecutionPipeline:
@@ -56,12 +57,107 @@ class QueryExecutionPipeline:
             all_non_empty_group_calculation_results = []
             group_calculations_results = {}
 
+            # Run the query through Guardrails check
+            self.logger.info("AI Help : Validating the query against guardrails")
+            start_time = time.time()
+
+            # backend call for validate query
+            backend_response = await timed_request(
+                "POST",
+                BACKEND_VALIDATE_API_URL,
+                headers={
+                    "x-authorization-token": self.auth_token,
+                    "x-user-email": self.user_email,
+                },
+                payload=self.payload.model_dump(),
+                logger=self.logger,
+            )
+
+            backend_time = time.time() - start_time
+            backend_response = BackendResponse(**backend_response.get("response"))
+
+            self.logger.info(f"AI Help : Validate query - response_type is: {backend_response.data.response_type}")
+            self.logger.info(f"AI Help : Validate query - backend_response is: {backend_response.data}")
+            self.logger.info(f"AI Help : Validate query - execute completed in {backend_time}")
+            if not backend_response.data.answer.startswith("relevancy : True"):
+                # TODO - Compile the response from the LLama 3.3 (leveraging the AI Help prompt with fewshots used for GPT4.1)
+                self.logger.info("AI Help : Validate query - Non-relevant query detected.")
+
+                # Create basic exec_time structure
+                exec_time = {
+                    "total_backend_time": 0,
+                    "sql_exec_time": 0,
+                    "summary_api_time": 0,
+                    "summary_sort_api_time": 0,
+                    "token_exchange_time": 0,
+                }
+
+                # Create a mock backend response for AI Help
+                from app.models.query import BackendData
+
+                # TODO - Populate the response from the LLM
+                help_response = ""
+
+                help_backend_response = BackendResponse(
+                    status="success",
+                    data=BackendData(
+                        message_id=self.payload.message_id,
+                        question=self.payload.query,
+                        framed_question=self.payload.query,
+                        intent="seeking_help",
+                        exec_time=exec_time,
+                        response_type="ai_help",
+                        glossary=[],
+                        sql_query={},
+                        narrative_summary=False,
+                        dashboard_preamble="",
+                        answer=help_response,
+                        dashboards=[],
+                        total_dashboards=0,
+                    ),
+                )
+
+                # Persist assistant message with help response
+                await self.chat_history.persist(
+                    role="assistant",
+                    message_id=help_backend_response.data.message_id,
+                    content={
+                        "backend_response": help_backend_response.data,
+                        "response_type": "ai_help",
+                        "help_response": help_response,
+                    },
+                    schema_name=self.payload.schema_name,
+                )
+
+                # Create SummaryResponse with AI help content
+                from app.models.query import SummaryResponse
+
+                help_summary = SummaryResponse(answer=help_response)
+
+                return QueryExecutionPipelineResponse(
+                    sql_outputs=[],
+                    summary_response=help_summary,
+                    backend_response=help_backend_response,
+                    time_taken=exec_time,
+                )
+
             # Evaluate if we need a backend call or no (in case of follow up queries)
             (
                 follow_up,
                 rephrased_query,
                 context_bundle,
             ) = await self.backend_call_eval.evaluate()
+
+            # Persist user message
+            persist_response = await self.chat_history.persist(
+                role="user",
+                message_id=self.payload.message_id,
+                content={
+                    "user_query": self.payload.query,
+                    "rephrased_query": rephrased_query,
+                },
+                schema_name=self.payload.schema_name,
+            )
 
             # Process the AI Help query
             # Check if this is an AI Help response
@@ -99,17 +195,6 @@ class QueryExecutionPipeline:
                     ),
                 )
 
-                # Persist user message
-                await self.chat_history.persist(
-                    role="user",
-                    message_id=self.payload.message_id,
-                    content={
-                        "user_query": self.payload.query,
-                        "rephrased_query": rephrased_query,
-                    },
-                    schema_name=self.payload.schema_name,
-                )
-
                 # Persist assistant message with help response
                 await self.chat_history.persist(
                     role="assistant",
@@ -133,17 +218,6 @@ class QueryExecutionPipeline:
                     backend_response=help_backend_response,
                     time_taken=exec_time,
                 )
-
-            # Persist user message
-            persist_response = await self.chat_history.persist(
-                role="user",
-                message_id=self.payload.message_id,
-                content={
-                    "user_query": self.payload.query,
-                    "rephrased_query": rephrased_query,
-                },
-                schema_name=self.payload.schema_name,
-            )
 
             if not follow_up:
                 start_time = time.time()

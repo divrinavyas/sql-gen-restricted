@@ -142,9 +142,14 @@ class BackendCallEvaluator:
         dataframes_present = any(isinstance(df, pd.DataFrame) and not df.empty for group_dfs in context_bundle.get("previous_dataframes", {}).values() for df in group_dfs.values())
         previous_response_type = context_bundle.get("previous_backend_response", {}).get("response_type")
 
+        # TODO - Test question "How can I ask about NetRevenue in Europe?" isn't working as expected
+        # TODO - Revise the list of exclude_intent
         exclude_intent = ["ambiguity_clarification", "dashboard"]
 
-        if dataframes_present and previous_response_type not in exclude_intent:
+        self.logger.info(f"AI Help : Checking if backend call is needed where {dataframes_present} and {previous_response_type} not in {exclude_intent}")
+
+        # if dataframes_present and previous_response_type not in exclude_intent:
+        if dataframes_present and previous_response_type in ["sql", "complex_metrics_sql"]:
             # Prepare LLM prompt
             llm_prompt = self.should_call_backend_prompt(
                 query=self.payload.query,
@@ -165,7 +170,7 @@ class BackendCallEvaluator:
             llm_response_time = time.time() - start_llm_timer
 
             self.logger.debug(f"LLM Response Time: {llm_response_time}")
-            self.logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
+            self.logger.info(f"should_call_backend llm decision (raw): {llm_decision_raw}")
 
             # Parse JSON safely
             llm_response_str = llm_decision_raw.get("response", "")
@@ -182,17 +187,16 @@ class BackendCallEvaluator:
                 raise ValueError("LLM response missing or not a string.")
 
         self.logger.info(f"AI Help : Is seeking help? {seeking_help}")
+
         if seeking_help or first_message_flag:
             # Either its a first query in conversation or the user's intent is to seek help
             ai_help = AIHelper(self.auth_token, self.logger, first_message_flag)
             ai_help_response = await ai_help.process_query_for_help(user_query=self.payload.query)
-            self.logger.info(f"AI Help response: {ai_help_response}")
+            self.logger.info(f"AI Help : process_query_for_help response: {ai_help_response}")
 
             if ai_help_response:
                 context_bundle["ai_help_response"] = ai_help_response
                 context_bundle["response_type"] = "ai_help"
-            else:
-                self.logger.debug("AI Help response was empty.")
 
         if is_backend_call_needed:
             follow_up = False
@@ -878,6 +882,7 @@ class AIHelper:
             4. Make sure the answer helps the user to learn about the product's capability and capacity mentioned in the help file.
             5. Emphasize on the entities required in construction of a meaningful question.
             6. If the answer cannot be found in the help file, state honestly that the information is not available, **do not make anything up**.
+            7. Make sure to confine your answers to the information provided in the help file and not make things up.
 
             Help File:
             {ai_help_content}
