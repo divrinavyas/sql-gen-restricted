@@ -8,6 +8,7 @@ from urllib.parse import quote
 from app.utils import constants
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
+from app.utils.security_validator import validate_response_data
 from app.utils.timed_request import timed_request
 
 settings = get_settings()
@@ -68,10 +69,10 @@ class SDVSV2:
                             "action_type": constants.FETCH_SQL_DATA,
                             "received_input": sql_query,
                         },
-                        "after_data": {"response": sql_response.get("data", []) if isinstance(sql_response, dict) else []},
+                        "after_data": {"response": validate_response_data(sql_response, "data", [])},
                     }
                 )
-                return sql_response.get("data", []) if isinstance(sql_response, dict) else []
+                return validate_response_data(sql_response, "data", [])
             except Exception as e:
                 attempt += 1
                 if attempt >= max_retries:
@@ -853,7 +854,7 @@ class SDVSV2:
                 ref_dict1 = {str(item[2]).lower(): item[3] for item in ref_table}
                 for type in type_list:
                     if ref_dict1.get(type.lower()) in ["CDD"]:
-                        terms_in_glossary = terms_for_business_types_response.get(type, []) if isinstance(terms_for_business_types_response, dict) else []
+                        terms_in_glossary = validate_response_data(terms_for_business_types_response, type, [])
                         type = type.lower()
                         terms_in_sql = [str(term).lower() for term in sql_dict_type_value.get(type, [])]
                         for curr_term in terms_in_glossary:
@@ -1193,10 +1194,10 @@ class SDVSV2:
                             "action_type": constants.SDVS_VALIDATE_GET,
                             "received_input": {"validation_type": validation_type},
                         },
-                        "after_data": {"response": kg_response.get(response_key, []) if isinstance(kg_response, dict) else []},
+                        "after_data": {"response": validate_response_data(kg_response, response_key, [])},
                     }
                 )
-                return kg_response.get(response_key, []) if isinstance(kg_response, dict) else []
+                return validate_response_data(kg_response, response_key, [])
 
             except Exception as e:
                 attempt += 1
