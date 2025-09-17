@@ -50,6 +50,11 @@ class SDVSV2:
                         "after_data": {},
                     }
                 )
+                # Prepare headers with safe handling of None values
+                headers = {}
+                if auth_token is not None:
+                    headers["x-authorization-token"] = auth_token
+
                 sql_response = await timed_request(
                     "POST",
                     SQL_EXEC_API_URL,
@@ -59,7 +64,7 @@ class SDVSV2:
                         "conversation_id": "svds_job",
                         "is_sdvs": True,
                     },
-                    headers={"x-authorization-token": auth_token},
+                    headers=headers,
                     logger=logger,
                 )
                 logger.debug(
