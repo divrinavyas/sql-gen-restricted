@@ -172,11 +172,12 @@ async def process_groups(
         calc_expr = false_group['calculation_expr']
         try:
             prompt_template_manager = PromptManager(logger)
-            prompt_template = await prompt_template_manager.get_prompt(
+            prompts = await prompt_template_manager.get_prompt(
                     schema=schema_name,
-                    prompt_type="math_data_prompt"
+                    prompt_types=["math_data_prompt"]
                 )
 
+            prompt_template = prompts[0].get("prompt_template")
             prompt = prompt_template.format(
                 calc_expr = calc_expr,
                 user_question = user_question

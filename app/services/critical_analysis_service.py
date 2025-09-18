@@ -77,11 +77,13 @@ class CriticalAnalysisService:
             sql_query_value = analysis_data.get("sql_query", "No SQL provided")
 
             prompt_template_manager = PromptManager(self.logger)
-            prompt_template = await prompt_template_manager.get_prompt(
+            prompts = await prompt_template_manager.get_prompt(
                     schema=schema_name,
-                    prompt_type="critical_analysis_sql_adherence_prompt"
+                    prompt_types=["critical_analysis_sql_adherence_prompt"]
                 )
 
+            prompt_template = prompts[0].get("prompt_template")
+            
             prompt = prompt_template.format(
                 group_label_value=group_label_value,
                 sql_query_label_value=sql_query_label_value,
@@ -121,11 +123,12 @@ class CriticalAnalysisService:
             response_content = str(response)[:200] + "..." if response and len(str(response)) > 200 else str(response)
 
             prompt_template_manager = PromptManager(self.logger)
-            prompt_template = await prompt_template_manager.get_prompt(
+            prompts = await prompt_template_manager.get_prompt(
                 schema=schema_name,
-                prompt_type="critical_analysis_sql_error_analysis_prompt"
+                prompt_types =["critical_analysis_sql_error_analysis_prompt"]
             )
 
+            prompt_template = prompts[0].get("prompt_template")
             prompt = prompt_template.format(
                 group_label = group_label,
                 query_label = query_label,

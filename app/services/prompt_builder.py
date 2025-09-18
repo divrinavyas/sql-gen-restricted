@@ -28,14 +28,17 @@ class PromptBuilder:
 
         try:
             prompt_template_manager = PromptManager(logger)
-            additional_instructions = await prompt_template_manager.get_prompt(
+            prompts =   await prompt_template_manager.get_prompt(
                     schema=payload.schema_name,
-                    prompt_type="summary_additional_instructions_prompt"
-                )
-            json_format_instructions = await prompt_template_manager.get_prompt(
-                    schema=payload.schema_name,
-                    prompt_type="summary_json_format_instructions_prompt"
-                )    
+                    prompt_types=["summary_additional_instructions_prompt","summary_json_format_instructions_prompt"]
+            )
+
+            for prompt in prompts:
+                if prompt.get("prompt_type") == "summary_additional_instructions_prompt":
+                    additional_instructions = prompt.get("prompt_template")
+                elif prompt.get("prompt_type") == "summary_json_format_instructions_prompt":
+                    json_format_instructions = prompt.get("prompt_template")
+
         except Exception as e:
             logger.error(f"Error in summary prompt generation, {str(e)}")
             traceback.print_exc()
@@ -78,10 +81,13 @@ class PromptBuilder:
         else:
             try:
                 prompt_template_manager = PromptManager(logger)
-                prompt_template = await prompt_template_manager.get_prompt(
+                prompt = await prompt_template_manager.get_prompt(
                     schema=payload.schema_name,
-                    prompt_type="summary_prompt"
+                    prompt_types=["summary_prompt"]
                 )
+
+                prompt_template = prompt[0].get("prompt_template")    
+
                 prompt = prompt_template.format(
                     query=payload.query,
                     intent=intent,
@@ -102,10 +108,12 @@ class PromptBuilder:
         if follow_up:
             try:
                 prompt_template_manager = PromptManager(logger)
-                prompt_template = await prompt_template_manager.get_prompt(
+                prompts = await prompt_template_manager.get_prompt(
                     schema=payload.schema_name,
-                    prompt_type="summary_follow_up_prompt"
+                    prompt_types=["summary_follow_up_prompt"]
                 )
+                prompt_template = prompts[0].get("prompt_template")
+
                 follow_up_prompt = prompt_template.format(
                     groups_info=groups_info,
                     calculation_section=calculation_section
