@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import time
 import traceback
 from typing import Dict, List
 from urllib.parse import quote
@@ -582,6 +583,7 @@ class SDVSV2:
     async def sdvs_logic(self, bearer_token, schemas, email: str, logger) -> Dict:
         """Main service logic to handle the SDVS workflow."""
         try:
+            start = time.time()
             logger.debug(
                 {
                     "before_data": {
@@ -1018,6 +1020,7 @@ class SDVSV2:
                     "update_terms_response_for_delete": "success",
                     "delete_terms_response": "success",
                 }
+            logger.info("Successfully completed svds job :", time.time()-start)
             return output
 
         except Exception as e:
@@ -1028,7 +1031,7 @@ class SDVSV2:
         """Validates if domain values from Databricks are synced with KG."""
 
         output = []
-
+        start = time.time()
         def none_to_empty_str(d):
             return {k: ("" if v is None else v) for k, v in d.items()}
 
@@ -1204,10 +1207,11 @@ class SDVSV2:
                         },
                     }
                 )
-
+            logger.info("SDVS Job validation completed successfully, time lapsed:",  time.time() - start)
             return output
 
         except Exception as e:
+            logger.info("SDVS Job completed suvvessfully, time lapsed: ", time.time() - start)
             logger.error(f"Validation job failed: {e}")
             raise
 

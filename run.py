@@ -38,4 +38,4 @@ app = create_app()
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.DEBUG)
-    uvicorn.run("run:app", host="localhost", timeout_keep_alive=21600, port=6165)
+    uvicorn.run("run:app", host="localhost", timeout_keep_alive=600, port=6165)
