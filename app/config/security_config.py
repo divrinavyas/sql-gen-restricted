@@ -119,6 +119,7 @@ ALLOWED_PAYLOAD_FIELDS = {
         # Additional fields discovered in codebase analysis
         "action_type",
         "before_data",
+        "business_types",  # Required for /api/v1/tlm/terms_for_business_types endpoint
         "conversation_id",
         "is_sdvs",
         "okta_token",

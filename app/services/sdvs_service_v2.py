@@ -807,7 +807,7 @@ class SDVSV2:
 
                                 new_type = []
                                 new_type.extend(curr_term["businessType"])
-                                if curr_type.lower() not in [str(tp).lower() for tp in curr_type]:
+                                if curr_type.lower() not in [str(tp).lower() for tp in curr_term["businessType"]]:
                                     new_type.append(curr_type)
                                 new_type = list(set(new_type))
 
@@ -866,18 +866,19 @@ class SDVSV2:
                             add_payload.append(obj)
 
                             add_payload_dict[str(row[4])] = businessType
+
                 unique_update_payload = self.remove_duplicates_by_term(update_payload, logger, "U")
                 unique_add_payload = self.remove_duplicates_by_term(add_payload, logger)
 
                 batch_size = 5
 
                 # Process post terms
-                add_batches = [unique_add_payload[i : i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
+                add_batches = [unique_add_payload[i: i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
                 for batch in add_batches:
                     await self.post_terms(batch, logger, email)
 
                 # Process update terms
-                update_batches = [unique_update_payload[i : i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
+                update_batches = [unique_update_payload[i: i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
                 for batch in update_batches:
                     await self.update_terms(batch, logger, email)
 
@@ -902,106 +903,91 @@ class SDVSV2:
                     # create list of all the domain types in reftable
                     type_list.append(str(row[2]))
 
-                # Fetch terms by business type
-                terms_for_business_types_response = await timed_request(
-                    "POST",
-                    GET_TERMS_BY_TYPES_API_URL,
-                    headers={"x-user-email": "DVS"},
-                    payload={"business_types": list(type_list)},
-                    logger=logger,
-                )
-                terms_for_business_types_response = terms_for_business_types_response[0]
+                # ADD THIS CHECK: Only proceed with terms_for_business_types request if type_list has items
+                if type_list:
+                    # Fetch terms by business type
+                    terms_for_business_types_response = await timed_request(
+                        "POST",
+                        GET_TERMS_BY_TYPES_API_URL,
+                        headers={"x-user-email": "DVS"},
+                        payload={"business_types": list(type_list)},
+                        logger=logger,
+                    )
+                    terms_for_business_types_response = terms_for_business_types_response[0]
 
-                # Checking for deletion candidates
-                update_payload_for_delete = []
-                update_payload_dict_for_delete = {}
-                delete_payload = []
+                    # Checking for deletion candidates
+                    update_payload_for_delete = []
+                    update_payload_dict_for_delete = {}
+                    delete_payload = []
 
-                ref_dict1 = {str(item[2]).lower(): item[3] for item in ref_table}
-                for type in type_list:
-                    if ref_dict1.get(type.lower()) in ["CDD"]:
-                        terms_in_glossary = validate_response_data(terms_for_business_types_response, type, [])
-                        type = type.lower()
-                        terms_in_sql = [str(term).lower() for term in sql_dict_type_value.get(type, [])]
-                        for curr_term in terms_in_glossary:
-                            if curr_term.get("term").lower() not in terms_in_sql:
-                                # print('curr_term',curr_term)
-                                curr_id = curr_term.get("term")
-                                curr_name = curr_term.get("term")
-                                if update_payload_dict_for_delete.get(curr_term.get("term")):
-                                    curr_term = update_payload_dict_for_delete.get(curr_term.get("term"))
+                    ref_dict1 = {str(item[2]).lower(): item[3] for item in ref_table}
+                    for type in type_list:
+                        if ref_dict1.get(type.lower()) in ["CDD"]:
+                            terms_in_glossary = validate_response_data(terms_for_business_types_response, type, [])
+                            type = type.lower()
+                            terms_in_sql = [str(term).lower() for term in sql_dict_type_value.get(type, [])]
+                            for curr_term in terms_in_glossary:
+                                if curr_term.get("term").lower() not in terms_in_sql:
+                                    # print('curr_term',curr_term)
+                                    curr_id = curr_term.get("term")
+                                    curr_name = curr_term.get("term")
+                                    if update_payload_dict_for_delete.get(curr_term.get("term")):
+                                        curr_term = update_payload_dict_for_delete.get(curr_term.get("term"))
 
-                                businessType = curr_term.get("businessType")
-                                if type in [str(tp).lower() for tp in businessType]:
-                                    businessType = [item for item in businessType if item.lower() != type.lower()]
+                                    businessType = curr_term.get("businessType")
+                                    if type in [str(tp).lower() for tp in businessType]:
+                                        businessType = [item for item in businessType if item.lower() != type.lower()]
 
-                                if len(businessType):
-                                    # cretae update payload
-                                    curr_term_obj = {
-                                        "term": curr_term.get("term"),
-                                        "documentType": curr_term.get("documentType"),
-                                        "isPepProvided": True,
-                                        "isReviewed": False,
-                                        "description": curr_term.get("description"),
-                                        "businessType": businessType,
-                                        "synonyms": curr_term.get("synonyms"),
-                                        "hidden": False,
-                                        "status": curr_term.get("status"),
-                                    }
-                                    obj = {
-                                        "glossary_id": curr_id,
-                                        "glossary_document": curr_term_obj,
-                                        "update_description_only": False,
-                                    }
+                                    if len(businessType):
+                                        # create update payload
+                                        curr_term_obj = {
+                                            "term": curr_term.get("term"),
+                                            "documentType": curr_term.get("documentType"),
+                                            "isPepProvided": True,
+                                            "isReviewed": False,
+                                            "description": curr_term.get("description"),
+                                            "businessType": businessType,
+                                            "synonyms": curr_term.get("synonyms"),
+                                            "hidden": False,
+                                            "status": curr_term.get("status"),
+                                        }
+                                        obj = {
+                                            "glossary_id": curr_id,
+                                            "glossary_document": curr_term_obj,
+                                            "update_description_only": False,
+                                        }
 
-                                    update_payload_for_delete.append(obj)
-                                    update_payload_dict_for_delete[curr_id] = curr_term_obj
+                                        update_payload_for_delete.append(obj)
+                                        update_payload_dict_for_delete[curr_id] = curr_term_obj
 
-                                else:
-                                    if curr_term in update_payload_for_delete:
-                                        update_payload_for_delete.remove(curr_term)
-                                    delete_payload.append(curr_name)
+                                    else:
+                                        if curr_term in update_payload_for_delete:
+                                            update_payload_for_delete.remove(curr_term)
+                                        delete_payload.append(curr_name)
 
-                # Removing duplicates for deletion updates
-                unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, "D")
+                    # Removing duplicates for deletion updates
+                    unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, "D")
 
-                # Perform update operations for deletions
-                update_batches_for_delete = [unique_update_payload_for_delete[i : i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
-                for batch in update_batches_for_delete:
-                    await self.update_terms(batch, logger, email)
+                    # Perform update operations for deletions
+                    update_batches_for_delete = [unique_update_payload_for_delete[i: i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
+                    for batch in update_batches_for_delete:
+                        await self.update_terms(batch, logger, email)
 
-                # Perform delete operations
-                for glossary_id in delete_payload:
-                    await self.delete_terms(glossary_id, logger, email, schema)
+                    # Perform delete operations
+                    for glossary_id in delete_payload:
+                        await self.delete_terms(glossary_id, logger, email, schema)
 
-                logger.info(
-                    {
-                        "before_data": {
-                            "service_name": constants.SDVS_GET,
-                            "action_type": "sdvs_Insert_delete_domain_values finished",
-                            "received_input": email,
-                        },
-                        "after_data": {
-                            "response": """
-                            'post_terms_response': 'success',
-                            'update_terms_response': 'success',
-                            'update_terms_response_for_delete': 'success',
-                            'delete_terms_response': 'success'
-                        """
-                        },
-                    }
-                )
-
-                logger.info(
-                    {
-                        "before_data": {
-                            "service_name": constants.SDVS_GET,
-                            "action_type": f"sdvs_domain_values Edge creation initiated for Schema {schema} ",
-                            "received_input": email,
-                        },
-                        "after_data": {},
-                    }
-                )
+                else:
+                    logger.info(
+                        {
+                            "before_data": {
+                                "service_name": constants.SDVS_GET,
+                                "action_type": "No business types found for deletion processing",
+                                "received_input": email,
+                            },
+                            "after_data": {"schema": schema},
+                        }
+                    )
 
                 res = await self.update_domain_values_schema(tables, action_ref, list(types), schema, logger, email)
                 logger.info(
