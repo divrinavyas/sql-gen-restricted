@@ -6,6 +6,7 @@ Server-Side Request Forgery (SSRF) attacks and other security vulnerabilities.
 """
 
 import ipaddress
+import json
 import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
@@ -369,7 +370,7 @@ def validate_request_payload(payload: Any, allowed_fields: Optional[List[str]] =
     Validate and sanitize request payload.
 
     Args:
-        payload: The payload to validate (can be a dictionary or Pydantic model)
+        payload: The payload to validate (can be a dictionary, Pydantic model, or JSON-serializable object)
         allowed_fields: List of allowed field names (optional)
 
     Returns:
@@ -378,28 +379,72 @@ def validate_request_payload(payload: Any, allowed_fields: Optional[List[str]] =
     Raises:
         ValueError: If validation fails
     """
-    # Convert Pydantic models to dict
-    if hasattr(payload, "model_dump"):
-        payload = payload.model_dump()
-    elif hasattr(payload, "dict"):
-        payload = payload.dict()
+    if payload is None:
+        logger.debug("Empty payload received, returning empty dict")
+        return {}
 
-    if not isinstance(payload, dict):
-        logger.error("Payload validation FAILED: Payload must be a dictionary or Pydantic model")
-        raise ValueError("Payload validation failed: Payload must be a dictionary or Pydantic model")
+    # Convert payload to dictionary if needed
+    try:
+        if isinstance(payload, list):
+            # Handle list of items by converting each item to dict if needed
+            payload_list = []
+            for item in payload:
+                if hasattr(item, "model_dump"):
+                    payload_list.append(item.model_dump())
+                elif hasattr(item, "dict"):
+                    payload_list.append(item.dict())
+                elif isinstance(item, dict):
+                    payload_list.append(item)
+                else:
+                    logger.warning(f"Skipping invalid list item type: {type(item)}")
+            return payload_list  # Return the list directly for list inputs
+        elif hasattr(payload, "model_dump"):
+            # New Pydantic v2.x style
+            payload_dict = payload.model_dump()
+        elif hasattr(payload, "dict"):
+            # Old Pydantic v1.x style
+            payload_dict = payload.dict()
+        elif isinstance(payload, dict):
+            payload_dict = payload
+        elif isinstance(payload, (str, bytes)):
+            # Handle JSON string
+            try:
+                payload_dict = json.loads(payload)
+                if not isinstance(payload_dict, dict):
+                    raise ValueError("JSON payload must decode to a dictionary")
+            except json.JSONDecodeError as e:
+                logger.error(f"Invalid JSON payload: {e}")
+                raise ValueError(f"Invalid JSON payload: {e}")
+        else:
+            # Try converting to dict if object has __dict__ attribute
+            payload_dict = getattr(payload, "__dict__", None)
+            if payload_dict is None:
+                logger.error(f"Unsupported payload type: {type(payload)}")
+                raise ValueError(f"Unsupported payload type: {type(payload)}")
+    except Exception as e:
+        logger.error(f"Error converting payload to dictionary: {e}")
+        raise ValueError(f"Error converting payload to dictionary: {str(e)}")
 
-    logger.info(f"Validating request payload with {len(payload)} fields")
+    if not isinstance(payload_dict, dict):
+        logger.error(f"Invalid payload type after conversion: {type(payload_dict)}")
+        raise ValueError("Payload must be convertible to a dictionary")
+
+    logger.info(f"Validating request payload with {len(payload_dict)} fields")
     if allowed_fields:
         logger.debug(f"   Allowed fields: {allowed_fields}")
 
+    # If we got here, we're dealing with a dictionary type payload
     validator = get_security_validator()
-    is_valid, error_message, sanitized_payload = validator.validate_request_data(payload, allowed_fields)
+    is_valid, error_message, sanitized_payload = validator.validate_request_data(payload_dict, allowed_fields)
 
     if not is_valid:
         logger.error(f"Payload validation FAILED: {error_message}")
         raise ValueError(f"Payload validation failed: {error_message}")
 
-    logger.info(f"Payload validation SUCCESS: {len(sanitized_payload)}/{len(payload)} fields approved")
+    if isinstance(sanitized_payload, dict):
+        logger.info(f"Payload validation SUCCESS: {len(sanitized_payload)}/{len(payload_dict)} fields approved")
+    else:
+        logger.info("Payload validation SUCCESS")
     return sanitized_payload
 
 
