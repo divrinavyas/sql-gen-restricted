@@ -37,7 +37,6 @@ class BackendCallEvaluator:
 
         # Fetch recent messages
         recent_messages = await self.chat_history.get_conversation_messages(n_messages=30)
-        first_message_flag = True if recent_messages is None else False
 
         if recent_messages and recent_messages.get("messages"):
             messages = sorted(
@@ -139,9 +138,7 @@ class BackendCallEvaluator:
         # Check if there are any dataframes with rows
         dataframes_present = any(isinstance(df, pd.DataFrame) and not df.empty for group_dfs in context_bundle.get("previous_dataframes", {}).values() for df in group_dfs.values())
         previous_response_type = context_bundle.get("previous_backend_response", {}).get("response_type")
-
-        # TODO - Test question "How can I ask about NetRevenue in Europe?" isn't working as expected
-        self.logger.info(f"AI Help : Checking if backend call is needed where {dataframes_present} and {previous_response_type}")
+        self.logger.debug(f"AI Help : Checking if backend call is needed where {dataframes_present} and {previous_response_type}")
 
         # if dataframes_present and previous_response_type not in exclude_intent:
         if dataframes_present and previous_response_type in ["sql", "complex_metrics_sql"]:
@@ -181,21 +178,16 @@ class BackendCallEvaluator:
             else:
                 raise ValueError("LLM response missing or not a string.")
 
-        self.logger.info(f"Is user seeking help? {seeking_help}")
+        # Check if user's intent is to seek help; if yes, then process for response
+        ai_help = AIHelper(self.auth_token, self.logger, not seeking_help)
+        ai_help_response = await ai_help.process_query_for_help(user_query=self.payload.query)
+        self.logger.debug(f"AI Help : process_query_for_help response: {ai_help_response}")
 
-        if seeking_help or first_message_flag:
-            # Either its a first query in conversation or the user's intent is to seek help
-            ai_help = AIHelper(self.auth_token, self.logger, first_message_flag)
-            ai_help_response = await ai_help.process_query_for_help(user_query=self.payload.query)
-            self.logger.info(f"AI Help : process_query_for_help response: {ai_help_response}")
+        if ai_help_response:
+            context_bundle["ai_help_response"] = ai_help_response
+            context_bundle["response_type"] = "ai_help"
 
-            if ai_help_response:
-                context_bundle["ai_help_response"] = ai_help_response
-                context_bundle["response_type"] = "ai_help"
-
-        if is_backend_call_needed:
-            follow_up = False
-        elif seeking_help:
+        if is_backend_call_needed or seeking_help:
             follow_up = False
         else:
             follow_up = True
@@ -513,26 +505,26 @@ def safe_float(val):
 
 
 class AIHelper:
-    def __init__(self, auth_token, logger, is_first_message=False):
+    def __init__(self, auth_token, logger, check_for_help_intent=False):
         self.auth_token = auth_token
         self.logger = logger
-        self.is_first_message = is_first_message
+        self.check_for_help_intent = check_for_help_intent
 
     async def process_unprofessional_query(self, user_query: str):
-        self.logger.debug("AI Help : Processing unprofessional query")
+        self.logger.info("AI Help : Processing unprofessional query")
         unprofessional_query_prompt = self._get_unprofessional_query_response_prompt(query=user_query)
         unprofessional_query_response = await self._call_llm_service(unprofessional_query_prompt)
-        self.logger.debug(f"AI Help : process_unprofessional_query response: {unprofessional_query_response}")
+        self.logger.info(f"AI Help : process_unprofessional_query type {type(unprofessional_query_response)}; response: {unprofessional_query_response}")
         if not unprofessional_query_response:
             return "Unable to provide help response to this query."
-        return unprofessional_query_response if isinstance(unprofessional_query_response, str) else unprofessional_query_response.get("comment", None)
+
+        return unprofessional_query_response
 
     async def process_query_for_help(self, user_query: str) -> str:
-        if self.is_first_message:
+        if self.check_for_help_intent:
             help_intent_prompt = self._is_user_seeking_help_prompt(query=user_query)
-
-            self.logger.debug("AI Help : Sending the prompt to Llama for Intent recognition !")
             help_intent_response = await self._call_llm_service(help_intent_prompt)
+            self.logger.debug(f"AI Help : Response from Intent recognition {help_intent_response}")
             if (not help_intent_response) or ("false" in help_intent_response):
                 return None
 
@@ -1250,22 +1242,15 @@ class AIHelper:
             ---
 
             Output Format:
-            Provide response in JSON format with three fields:
-            {{
-            "comment": "<brief explanation of relevancy assessment>"
-            }}
+            Provide response in String format containing the response only as follows:
+            "<brief explanation of relevancy assessment>"
 
             Sample Responses:
-
             **Professional Query:**
-            {{
-            "comment": "The query is professional and relevant to business financial metrics."
-            }}
+            "The query is professional and relevant to business financial metrics."
 
             **Non-Professional Query:**
-            {{
-            "comment": "<Response that respectfully denies to serve the query and instead provides the help related response>"
-            }}
+            "<Response that respectfully denies to serve the query and instead provides the help related response>"
 
             ---
 
