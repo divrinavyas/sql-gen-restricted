@@ -1,6 +1,7 @@
 import json
 import numbers
 import time
+import traceback
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -145,6 +146,7 @@ class BackendCallEvaluator:
             llm_prompt = await self.should_call_backend_prompt(
                 query=self.payload.query,
                 context_bundle=context_bundle,
+                logger=self.logger
             )
             self.logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
 
@@ -186,33 +188,30 @@ class BackendCallEvaluator:
         self,
         query: str,
         context_bundle: Dict[str, Any],
+        logger,
     ) -> str:
 
         schema = self.payload.schema_name
-        prompt_template_manager = PromptManager(self.logger)
-        prompt_template = await prompt_template_manager.get_prompt(
-                schema=schema,
-                prompt_type="backend_call_check_prompt"
-            )
+        try:
+            prompt_template_manager = PromptManager(logger)
+            prompts = await prompt_template_manager.get_prompt(
+                    schema=schema,
+                    prompt_types=["backend_call_check_prompt"]
+                )
+            prompt_template =  prompts[0].get("prompt_template")
 
-        # Replace single braces with double braces in the template to escape them
-        escaped_template = prompt_template.replace('{', '{{').replace('}', '}}')
-        
-        # Replace back the placeholders we want to format
-        format_ready_template = (
-            escaped_template
-            .replace('{{query}}', '{query}')
-            .replace('{{previous_user_query}}', '{previous_user_query}')
-            .replace('{{previous_rephrased_query}}', '{previous_rephrased_query}')
-            .replace('{{prompt_lines}}', '{prompt_lines}')
-        )
+            prompt = prompt_template.format(
+                        query=query,
+                        previous_user_query=context_bundle.get("previous_user_query", ""),
+                        previous_rephrased_query=context_bundle.get("previous_rephrased_query", ""),
+                        prompt_lines=context_bundle.get("prompt_lines", "")
+                    )
+        except Exception as e:
+            logger.error(f"Error in Backend Call check prompt generation, {str(e)}")
+            traceback.print_exc()
+            raise Exception(e)         
 
-        prompt = format_ready_template.format(
-            query=query,
-            previous_user_query=context_bundle.get("previous_user_query", ""),
-            previous_rephrased_query=context_bundle.get("previous_rephrased_query", ""),
-            prompt_lines=context_bundle.get("prompt_lines", "")
-        )
+
 
         return prompt
 
@@ -250,22 +249,23 @@ async def process_previous_messages(
 
 
 async def process_calculations_for_follow_up(auth_token, schema, data, dataframes, logger):
+    
+    try:
+        prompt_template_manager = PromptManager(logger)
+        prompts = await prompt_template_manager.get_prompt(
+                    schema=schema,
+                    prompt_types=["backend_call_follow_up_math_prompt"]
+                )
+        prompt_template = prompts[0].get("prompt_template")
+        prompt = prompt_template.format(
+                 data=data
+                )        
 
-    prompt_template_manager = PromptManager(logger)
-    prompt_template = await prompt_template_manager.get_prompt(
-                schema=schema,
-                prompt_type="backend_call_follow_up_math_prompt"
-            )
-
-    # Escape curly braces in the prompt template to prevent KeyError
-    escaped_template = prompt_template.replace("{", "{{").replace("}", "}}")
-
-    # Replace only the dynamic placeholders we want to format
-    format_ready_template = escaped_template.replace("{{data}}", "{data}")
-
-    prompt = format_ready_template.format(
-        data=data
-    )        
+    except Exception as e:
+        logger.error(f"Error in backend call follow up math prompt generation, {str(e)}")
+        traceback.print_exc()
+        raise Exception(e) 
+ 
 
     start_time = time.time()
     llama = PepXLlama(

@@ -1,6 +1,7 @@
 import json
 import re
 import time
+import traceback
 import numexpr as ne
 import numpy as np
 import pandas as pd
@@ -138,16 +139,16 @@ class UniversalDataAnalyzer:
                 sub_prompt_type = "math_non_group_prompt"
 
             prompt_template_manager = PromptManager(self.logger)
-            input_format = await prompt_template_manager.get_prompt(
+            prompts = await prompt_template_manager.get_prompt(
                 schema=schema_name,
-                prompt_type=sub_prompt_type
+                prompt_types=[sub_prompt_type,"math_prompt"]
             )
 
-            prompt_template_manager = PromptManager(self.logger)
-            prompt_template = await prompt_template_manager.get_prompt(
-                schema=schema_name,
-                prompt_type="math_prompt"
-            )
+            for prompt in prompts:
+                if prompt.get("prompt_type") in ["math_group_prompt","math_non_group_prompt"]:
+                    input_format = prompt.get("prompt_template")
+                elif prompt.get("prompt_type") == "math_prompt":
+                    prompt_template = prompt.get("prompt_template")    
 
             prompt = prompt_template.format(
                 input_format = input_format,
