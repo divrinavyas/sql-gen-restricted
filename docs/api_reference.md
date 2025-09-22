@@ -34,31 +34,15 @@ This document provides a comprehensive reference for all public API endpoints ex
   - `backend_response`: Backend processing details (BackendResponse object)
     - `status` (str): Response status
     - `data` (BackendData): Contains message_id, question, framed_question, intent, glossary, answer, dashboards, sql_query, exec_time, etc.
-  - `sql_outputs`: List of SQL query results grouped by sub-master **with comprehensive critical analysis**
+  - `sql_outputs`: List of SQL query results grouped by sub-master
     - Each group contains `group_label` (str) and `queries` array with SQLQueryResult objects
     - SQLQueryResult includes: user_query, sql_query, response, assumptions, status, error (if any), is_empty flag
-    - **ENHANCED:** `critical_analysis` field in each query now contains:
-      - `sql_generation_analysis`: Analysis of SQL query adherence to requirements
-        - `adherence_score`: "PASS", "PARTIAL", "FAIL", "UNKNOWN", or "ERROR"
-        - `analysis_details`: Detailed explanation of SQL quality assessment
-        - `issues_found`: Array of specific issues identified
-        - `recommendations`: Array of improvement suggestions
-        - `scenario`: Business scenario context
-        - `report_type`: Report type context
-      - `sql_execution_analysis`: Analysis of SQL execution output errors
-        - `has_errors`: Boolean indicating presence of errors
-        - `error_types`: Array of error categories (EXECUTION_FAILURE, SYNTAX_ERROR, etc.)
-        - `error_details`: Comprehensive explanation of issues identified
-        - `impact_assessment`: How errors affect business results and reliability
-        - `status`: Execution status
-        - `is_empty`: Whether the result set is empty
   - `summary_response`: LLM-generated summary with intelligent scaling (SummaryResponse object)
     - `answer`: User-facing text with intelligently scaled numeric values (preserves years/quarters/months)
     - `calculations`, `chart_data`: Raw unscaled data for accuracy
     - `scaling_metadata`: Details about what scaling was applied
     - `raw_data`: Original unscaled content for follow-up processing
-    - `critical_analysis`: **CONDITIONAL** Overall critical analysis summary text - **only included when issues are detected** in SQL generation (FAIL/PARTIAL/ERROR/UNKNOWN adherence) or SQL execution (has_errors=true)
-  - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time, **and critical analysis time**
+  - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time
 - **Authentication:** Required
 - **Error Codes:** 400 (Bad Request), 404 (Not Found), 500 (Internal Error)
 - **Special Features:**
@@ -107,30 +91,18 @@ This document provides a comprehensive reference for all public API endpoints ex
           "sql_query": "SELECT SUM(AMT) as net_revenue FROM fact_table WHERE geography='Europe' AND period='Dec YTD 2024'",
           "status": "success",
           "response": {...},
-          "is_empty": false,
-          "critical_analysis": {
-            "adherence_score": "PASS",
-            "analysis_details": "Query effectively addresses the business requirements with appropriate filtering and aggregation for Net Revenue in Europe sector for Dec YTD 2024.",
-            "issues_found": [],
-            "recommendations": ["Consider adding an index on geography and period columns for better performance"],
-            "scenario": "Financial Analysis",
-            "report_type": "Analytics"
-          }
+          "is_empty": false
         }
       ]
     }
   ],
   "summary_response": {
-    "answer": "Net Revenue in Europe sector for Dec YTD 2024 shows...",
-    "calculations": "Raw calculation data...",
-    "assumptions": "Assumed Dec YTD 2024 period...",
-    "critical_analysis": "=== CRITICAL ANALYSIS SUMMARY ===\n\nOverall Assessment: System has minor issues that should be addressed\n\nKey Metrics:\n• Critical Issues: 1\n• Warnings: 1\n• Queries Analyzed: 2\n• Outputs Analyzed: 2\n\nSQL Query Analysis:\n  1. Retrieve Net Revenue for Europe sector in Dec YTD 2024...\n     Status: PARTIAL\n     Details: Query mostly correct but missing optimal date filtering\n     Issues: Missing index optimization\n\nRecommendations:\n  1. Optimize 1 SQL queries with partial adherence\n  2. Consider adding date range indexes for better performance\n\nAnalysis completed in 2.34s using llama-3.3-70b-optimized"
+    "answer": "Net Revenue in Europe sector for Dec YTD 2024 shows..."
   },
   "time_taken": {
     "total_backend_time": 1.23,
     "sql_exec_time": 0.45,
     "summary_api_time": 0.67,
-    "Critical Analysis": 2.34,
     "token_exchange_time": 0.12
   }
 }

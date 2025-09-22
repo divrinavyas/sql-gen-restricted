@@ -1,6 +1,7 @@
 import json
 import re
 import time
+import traceback
 import numexpr as ne
 import numpy as np
 import pandas as pd
@@ -8,6 +9,7 @@ import pandas as pd
 from app.services.query_llama import PepXLlama
 from app.utils.dataframe_operations import align_dataframes, get_common_non_float_columns
 from typing import Any, Dict, List, Tuple
+from app.utils.prompt_periodic_update import PromptManager
 
 
 class UniversalDataAnalyzer:
@@ -114,7 +116,7 @@ class UniversalDataAnalyzer:
         response_dict = self.clean_json_response(response_text)
         return response_dict
 
-    async def analyze_data(self, auth_token: str, input_data: str, dataframes: dict, group_level: bool = False, sort_on: bool = True) -> Dict[str, Any]:
+    async def analyze_data(self, auth_token: str, input_data: str, schema_name:str, dataframes: dict, group_level: bool = False, sort_on: bool = True) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
 
@@ -128,150 +130,35 @@ class UniversalDataAnalyzer:
         Returns:
             Dict[str, Any]: Analysis results
         """
-        # Prepare the prompt for extracting numeric values and generating the suggested expression
-        if group_level:
-            input_format = """
-            **Input Format:**
-            - The input consists of sections, each beginning with `### group: X`, where X is a group identifier (e.g., 1, 2, etc.).
-            - Each group contains a `calculation_result`, which is a pandas DataFrame in markdown format with columns representing:
-                - Business units or categories (row identifiers)
-                - Numeric values (which can be positive, negative, or zero)
+        
+        try:
+            # Prepare the prompt for extracting numeric values and generating the suggested expression
+            if group_level:
+                sub_prompt_type = "math_group_prompt"
+            else:
+                sub_prompt_type = "math_non_group_prompt"
 
-            **Task Overview:**
-            1. Parse the DataFrame from markdown format for each group.
-            2. Interpret the numeric results for each group.
-            3. A suggested group-level calculation expression is provided after the groups.
-            4. Use the suggested expression as a reference to generate a valid pandas-compatible expression for downstream calculations.
-            """
+            prompt_template_manager = PromptManager(self.logger)
+            prompts = await prompt_template_manager.get_prompt(
+                schema=schema_name,
+                prompt_types=[sub_prompt_type,"math_prompt"]
+            )
 
-        else:
-            input_format = """
-            **Input Format:**
-            - `sql_outputs` consists of sections labeled with "### query_label: X" where X is a letter (e.g., A, B, etc.).
-            - Each section contains:
-                - `sub_query`: a natural language query.
-                - `answer`: a pandas DataFrame in markdown format containing the numerical results.
+            for prompt in prompts:
+                if prompt.get("prompt_type") in ["math_group_prompt","math_non_group_prompt"]:
+                    input_format = prompt.get("prompt_template")
+                elif prompt.get("prompt_type") == "math_prompt":
+                    prompt_template = prompt.get("prompt_template")    
 
-            - `reference_calculation_expression` is a list of mathematical expressions using these labels (e.g., A, B) as variables.
+            prompt = prompt_template.format(
+                input_format = input_format,
+                input_data = input_data
+            )
 
-            **Task Overview:**
-            1. Parse the DataFrame from markdown format in each `answer`.
-            2. Extract the relevant numeric values from each DataFrame.
-            3. Map each `query_label` to its extracted numeric values.
-            4. Convert each expression in `reference_calculation_expression` into a pandas-compatible format using these DataFrames.
-            """
-
-        prompt = f"""
-        You are an advanced data analyst.
-
-        IMPORTANT: First read all instructions completely before generating a response. Your output must be a single valid JSON object without any backticks, commentary, newlines, or tab characters.
-
-        {input_format}
-        ---
-
-        **Part 1: Parse DataFrames**
-        - Parse pandas DataFrames from markdown format in the input data
-        - The DataFrames are available conceptually as `df1`, `df2`, etc. based on the section order
-        - Identify the relevant columns containing numeric values for calculations
-        - Focus on columns that can be used for mathematical operations
-
-        ---
-
-        **Part 2: Generate Pandas Expression**
-        - Based on the `query` or calculation intent, generate a **pandas mathematical expression** using:
-            - `df1['column_name']` for the first DataFrame
-            - `df2['column_name']` for the second DataFrame
-            - Appropriate DataFrame references based on the input structure
-        - Use these specific rules for interpreting comparison queries:
-            - For queries with "difference" or "vs." or "compared to" without any mention of percentages: Use ABSOLUTE difference `df1['column'] - df2['column']`
-            - For queries with "growth", "variance", or "change rate": Use PERCENTAGE CHANGE formula `((df1['column'] - df2['column']) / df2['column']) * 100`
-            - For queries with "percentage difference", "difference in percentage", "difference change": understand the context.
-                - It could mean difference in percentage. Means the input data are 2 set of percentage and you have to calculate subtraction. `df1['column'] - df2['column']`
-                - Or it could mean percentage difference. Means you have to calculate percentage growth. `((df1['column'] - df2['column']) / df2['column']) * 100`
-                - Use **Suggested Calculation Expression:** from Input data as reference.
-            - For queries asking for "ratio" or "proportion": Use simple division `df1['column'] / df2['column']`
-            - For queries with "as a percentage of" or "percent of" or "percentage of": Use PERCENTAGE COMPOSITION formula `(df1['column'] / df2['column']) * 100`
-            - For queries with "percentage" but none of the above specific patterns: Determine if the query is asking about:
-                * How one value compares to another as a portion (use `(df1['column'] / df2['column']) * 100`)
-                * How much one value has changed from another (use `((df1['column'] - df2['column']) / df2['column']) * 100`)
-            - If subtraction or division is needed, the first DataFrame is always the **minuend/dividend**.
-
-        **Valid Expression Examples:**
-        - `df1['Revenue'] - df2['Revenue']`                     ← for direct/absolute difference
-        - `((df1['Revenue'] - df2['Revenue']) / df2['Revenue']) * 100`  ← for growth/variance
-        - `df1['Sales'] / df2['Sales']`                         ← for ratio
-        - `(df1['Profit'] / df2['Total']) * 100`               ← for percentage composition
-
-        - Always use proper pandas syntax with square brackets for column names
-        - Always multiply by 100 explicitly for percentage values
-        - Handle column names with spaces by using quotes: `df1['Column Name']`
-        - For group-level calculations, use appropriate aggregation if needed (e.g., `.sum()`, `.mean()`)
-
-        ---
-
-        **Part 3: Generate Natural Language Description**
-        - Create a concise, natural language description of what the expression calculates
-        - Format as a question starting with "What is the..."
-        - Include the type of calculation being performed:
-            - "absolute difference" for subtraction operations
-            - "percentage growth" or "percentage change" for percentage change formulas
-            - "ratio" for division operations
-            - "percentage of" for percentage composition formulas
-        - Include the column name(s) being analyzed
-        - If time periods or contexts are apparent from the data, include them naturally
-        - Use all the sub_query information to create the description
-
-        **Description Examples:**
-        Example 1:
-          sub_query_A: "Retrieve NOPBT from Actuals for 2024 for EMEA by BU"
-          sub_query_B: "Retrieve NOPBT from Adjusted ledger for 2024 for EMEA by BU"
-          reference calculation expression: ['(A - B) / B * 100']
-          description should be: What is the percentage growth in NOPBT from Actuals to Adjusted ledger for 2024 for EMEA by BU?
-
-        Example 2:
-          sub_query_A: "Retrieve Net Revenue from Actuals for 2024 in EMEA by BU"
-          sub_query_B: "Retrieve Net Revenue from Adjusted ledger for 2024 in EMEA by BU"
-          reference calculation expression: ['(A - B) / B * 100']
-          description should be: What is the percentage growth in Net Revenue from Actuals to Adjusted ledger for 2024 for EMEA by BU?
-
-        Example 3:
-          sub_query_A: "Retrieve Net Revenue from Actuals for EMEA in 2024, split by BU"
-          sub_query_B: "Retrieve Net Revenue from Plan for EMEA in 2024, split by BU"
-          reference calculation expression: ['A - B']
-          description should be: What is the difference between Net Revenue vs Plan for 2024 for EMEA by BU?
-
-        Example 4:
-          sub_query_A: "Retrieve NOPBT from Actuals for EMEA in 2024, split by BU"
-          sub_query_B: "Retrieve NOPBT from Plan for EMEA in 2024, split by BU"
-          reference calculation expression: ['A - B']
-          description should be: What is the difference between NOPBT vs Plan for 2024 for EMEA by BU?
-
-        Example 5:
-          sub_query_A: "Retrieve All OpEx from Actuals ledger for 2024 for EMEA, split by BU"
-          sub_query_B: "Retrieve All OpEx from Adjusted ledger for 2024 for EMEA, split by BU"
-          reference calculation expression: ['(A - B) / B * 100']
-          description should be: What is the Opex growth for 2024 for EMEA by BU?
-
-
-        Following operations could be available in the input data:
-        - `df1['Revenue'] - df2['Revenue']` → "What is the absolute difference in Revenue?"
-        - `((df1['NOPBT'] - df2['NOPBT']) / df2['NOPBT']) * 100` → "What is the percentage growth in NOPBT?"
-        - `df1['Sales'] / df2['Sales']` → "What is the ratio of Sales?"
-        - `(df1['Profit'] / df2['Total Revenue']) * 100` → "What is Profit as a percentage of Total Revenue?"
-
-        ---
-
-        **Required Output Format:**
-        You must respond with a valid JSON object containing exactly two keys:
-        1. "suggested_expression": string containing the pandas-compatible expression
-        2. "description": string containing the natural language description of what the expression calculates
-
-        Do NOT add any backticks, JSON formatting characters, or any commentary. The output should be a plain JSON object that can be loaded directly with json.loads() in Python.
-
-        ---
-
-        **Input Data:**
-        {input_data}"""
+        except Exception as e:
+            self.logger.error(f"Error in math prompt generation, {str(e)}")
+            traceback.print_exc()
+            raise Exception(e)      
 
         start_time = time.time()
 
