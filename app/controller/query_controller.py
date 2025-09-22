@@ -7,7 +7,6 @@ import pandas as pd
 from app.models.query import BackendData, BackendResponse, QueryExecutionPipelineResponse, QueryPayload
 from app.services.backend_call_evaluator import AIHelper, BackendCallEvaluator, process_previous_messages
 from app.services.chat_history import ChatHistoryManager
-from app.services.critical_analysis_service import CriticalAnalysisService
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
 from app.services.text_scaling_service import TextScalingService
@@ -41,7 +40,6 @@ class QueryExecutionPipeline:
 
         self.backend_call_eval = BackendCallEvaluator(payload, self.chat_history, auth_token, logger)
         self.summary_service = SummaryService(user_email, payload, auth_token, logger)
-        self.critical_analysis_service = CriticalAnalysisService(auth_token, logger)
 
     async def execute(self) -> QueryExecutionPipelineResponse:
         try:
@@ -488,13 +486,35 @@ class QueryExecutionPipeline:
                                             "Data processing completed but produced no output. This may indicate access issues or an issue with data formatting."
                                         )
 
+                            # Extract sub_metric and sub_metric_description from backend response
+                            group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
+                            sub_metric = group_data.get("sub_metric", "")
+                            sub_metric_description = group_data.get("sub_metric_description", "")
+                            
+                            # Build the sub-metric information string if sub-metric fields are available
+                            sub_metric_info = ""
+                            if sub_metric.strip() or sub_metric_description.strip():
+                                sub_metric_info = f"\n\nSub-Metric Information for Group {group_label}:"
+                                if sub_metric.strip():
+                                    sub_metric_info += f"\n- Sub-metric: {sub_metric}"
+                                if sub_metric_description.strip():
+                                    sub_metric_info += f"\n- Sub-metric Description: {sub_metric_description}"
+
                             narrative_summary_group_prompt.append(
-                                f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                                f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}{sub_metric_info}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                             )
                             narrative_summary_group_prompt_idx += 1
                         else:  # Calculations results are present
                             if isinstance(group_calculations_results, dict):
-                                sub_query_temp = group_calculations_results.get("interpretation", "")
+                                # Extract description from backend response first, fallback to LLM interpretation
+                                group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
+                                backend_description = group_data.get("description", "")
+                                
+                                if backend_description.strip():
+                                    sub_query_temp = backend_description
+                                else:
+                                    sub_query_temp = group_calculations_results.get("interpretation", "")
+                                
                                 sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
 
                                 # Handle different types of calculation results
@@ -522,15 +542,36 @@ class QueryExecutionPipeline:
                                     sub_query_result_temp = "No data found for this calculation."
                                 else:
                                     sub_query_result_temp = "No calculation result available"
+                                
+                                # Extract sub_metric and sub_metric_description from backend response
+                                sub_metric = group_data.get("sub_metric", "")
+                                sub_metric_description = group_data.get("sub_metric_description", "")
+                                
+                                # Build the sub-metric information string if sub-metric fields are available
+                                sub_metric_info = ""
+                                if sub_metric.strip() or sub_metric_description.strip():
+                                    sub_metric_info = f"\n\nSub-Metric Information for Group {group_label}:"
+                                    if sub_metric.strip():
+                                        sub_metric_info += f"\n- Sub-metric: {sub_metric}"
+                                    if sub_metric_description.strip():
+                                        sub_metric_info += f"\n- Sub-metric Description: {sub_metric_description}"
+
                                 narrative_summary_group_prompt.append(
-                                    f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                                    f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}{sub_metric_info}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                                 )
                                 narrative_summary_group_prompt_idx += 1
 
                     else:  # Group that had no SQL queries, only calculations (False groups)
                         # As there are no group_sql_outputs, we need to get all data from group_calculations_results
 
-                        sub_query_temp = group_calculations_results.get("interpretation", "Could not find the interpretation for this group")
+                        # Extract description from backend response first, fallback to LLM interpretation
+                        group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
+                        backend_description = group_data.get("description", "")
+                        
+                        if backend_description.strip():
+                            sub_query_temp = backend_description
+                        else:
+                            sub_query_temp = group_calculations_results.get("interpretation", "Could not find the interpretation for this group")
 
                         groups_info.append(
                             {
@@ -563,9 +604,23 @@ class QueryExecutionPipeline:
                         except:
                             benefactor_group_str = "two other groups."
 
+                        # Extract sub_metric and sub_metric_description from backend response
+                        group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
+                        sub_metric = group_data.get("sub_metric", "")
+                        sub_metric_description = group_data.get("sub_metric_description", "")
+                        
+                        # Build the sub-metric information string if sub-metric fields are available
+                        sub_metric_info = ""
+                        if sub_metric.strip() or sub_metric_description.strip():
+                            sub_metric_info = f"\n\nSub-Metric Information for Group {group_label}:"
+                            if sub_metric.strip():
+                                sub_metric_info += f"\n- Sub-metric: {sub_metric}"
+                            if sub_metric_description.strip():
+                                sub_metric_info += f"\n- Sub-metric Description: {sub_metric_description}"
+
                         narrative_summary_group_prompt.append(
                             f"\n\nGroup {group_label}:"
-                            f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}"
+                            f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}{sub_metric_info}"
                             f"\n\nNote: Sub query {narrative_summary_group_prompt_idx} is a calculation between the results of Sub queries of {benefactor_group_str}."
                             f"\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}\n"
                         )
@@ -666,33 +721,6 @@ class QueryExecutionPipeline:
             )
 
             self.logger.debug(f"persist_response: {persist_response}")
-
-            # Run critical analysis at the end
-            critical_analysis_text = None
-            critical_analysis_time = 0
-            has_critical_issues = False
-            try:
-                self.logger.info("Starting critical analysis")
-                start_critical_time = time.time()
-                sql_outputs, critical_analysis_text, has_critical_issues = await self.critical_analysis_service.analyze_and_map_to_sql_outputs(
-                    schema_name=self.payload.schema_name,
-                    backend_response=backend_response, sql_outputs=sql_outputs, user_query=self.payload.query
-                )
-                critical_analysis_time = time.time() - start_critical_time
-                self.logger.info(f"Critical analysis completed successfully in {critical_analysis_time:.4f}s")
-
-                # Add critical analysis to summary response ONLY if there are issues
-                if has_critical_issues and critical_analysis_text and summary_response:
-                    summary_response.critical_analysis = critical_analysis_text
-                    self.logger.info("Critical analysis added to summary_response due to detected issues")
-                elif summary_response:
-                    self.logger.info("Critical analysis not added to summary_response - no issues detected")
-
-            except Exception as e:
-                self.logger.error(f"Critical analysis failed: {e}")
-
-            # Add critical analysis time to exec_time
-            exec_time["Critical Analysis"] = critical_analysis_time
 
             return QueryExecutionPipelineResponse(
                 backend_response=backend_response,
