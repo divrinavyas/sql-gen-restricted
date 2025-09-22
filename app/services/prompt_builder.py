@@ -20,7 +20,7 @@ class PromptBuilder:
         sql_outputs_section=None,
         calculation_section=None,
         narrative_summary_group_prompt=None,
-        follow_up=False,        
+        follow_up=False,
     ):
         terms_and_types = backend_response.data.terms_and_types
         glossary = backend_response.data.glossary
@@ -42,7 +42,7 @@ class PromptBuilder:
         except Exception as e:
             logger.error(f"Error in summary prompt generation, {str(e)}")
             traceback.print_exc()
-            raise Exception(e)     
+            raise Exception(e)
 
         if narrative_summary:
             kg_service = KnowledgeGraphService()
@@ -51,8 +51,8 @@ class PromptBuilder:
             )
             prompt_template = None
             for term in all_terms:
-                if "ComplexMetric" in term["business_type"]:
-                    term = kg_service.get_term(term["_id"])
+                if "ComplexMetric" in term["types"]:
+                    term = kg_service.get_term(term["id"])
                     prompt_template = term["summary"]
                     break
             # If a prompt_template was found from KG, format it using the variables from lines 740-746
@@ -86,7 +86,7 @@ class PromptBuilder:
                     prompt_types=["summary_prompt"]
                 )
 
-                prompt_template = prompt[0].get("prompt_template")    
+                prompt_template = prompt[0].get("prompt_template")
 
                 prompt = prompt_template.format(
                     query=payload.query,
@@ -97,13 +97,13 @@ class PromptBuilder:
                     response_prefix=response_prefix if response_prefix else "",
                     user_query=payload.query,
                     additional_instructions=additional_instructions,
-                    json_format_instructions=json_format_instructions                   
+                    json_format_instructions=json_format_instructions
                 )
 
             except Exception as e:
                 logger.error(f"Error in summary prompt generation, {str(e)}")
                 traceback.print_exc()
-                raise Exception(e)  
+                raise Exception(e)
 
         if follow_up:
             try:
@@ -122,8 +122,8 @@ class PromptBuilder:
             except Exception as e:
                 logger.error(f"Error in summary follow up prompt generation, {str(e)}")
                 traceback.print_exc()
-                raise Exception(e)  
+                raise Exception(e)
 
-            prompt = prompt + "\n" +follow_up_prompt    
+            prompt = prompt + "\n" +follow_up_prompt
 
         return prompt
