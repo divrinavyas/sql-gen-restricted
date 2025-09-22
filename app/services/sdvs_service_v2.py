@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import time
 import traceback
 from typing import Dict, List
 from urllib.parse import quote
@@ -8,7 +9,8 @@ from urllib.parse import quote
 from app.utils import constants
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
-from app.utils.timed_request import timed_request
+from app.utils.security_validator import validate_response_data
+from app.utils.timed_request_sdvs import timed_request
 
 settings = get_settings()
 
@@ -49,6 +51,11 @@ class SDVSV2:
                         "after_data": {},
                     }
                 )
+                # Prepare headers with safe handling of None values
+                headers = {}
+                if auth_token is not None:
+                    headers["x-authorization-token"] = auth_token
+
                 sql_response = await timed_request(
                     "POST",
                     SQL_EXEC_API_URL,
@@ -58,7 +65,7 @@ class SDVSV2:
                         "conversation_id": "svds_job",
                         "is_sdvs": True,
                     },
-                    headers={"x-authorization-token": auth_token},
+                    headers=headers,
                     logger=logger,
                 )
                 logger.debug(
@@ -68,10 +75,10 @@ class SDVSV2:
                             "action_type": constants.FETCH_SQL_DATA,
                             "received_input": sql_query,
                         },
-                        "after_data": {"response": sql_response.get("data", [])},
+                        "after_data": {"response": validate_response_data(sql_response, "data", [])},
                     }
                 )
-                return sql_response.get("data", [])
+                return validate_response_data(sql_response, "data", [])
             except Exception as e:
                 attempt += 1
                 if attempt >= max_retries:
@@ -103,219 +110,252 @@ class SDVSV2:
 
     async def fetch_existing_terms(self, domain_values_list: List[str], logger, user_email):
         """Fetch existing terms from the glossary in chunks."""
-        try:
-            logger.info(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "fetch_existing_terms initiated",
-                        "received_input_size": len(domain_values_list),
-                        "endpoint": GET_TERMS_API_URL,
-                    },
-                    "after_data": {},
-                }
-            )
-
-            chunk_size = 100
-            combined_response = {}
-            combined_original_case = []
-
-            # Divide the domain_values_list into chunks of size 100
-            for i in range(0, len(domain_values_list), chunk_size):
-                chunk = domain_values_list[i : i + chunk_size]
-                logger.debug(
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
+                logger.info(
                     {
                         "before_data": {
                             "service_name": constants.SDVS_GET,
-                            "action_type": "fetch_existing_terms chunk request initiated",
-                            "chunk_size": len(chunk),
+                            "action_type": "fetch_existing_terms initiated",
+                            "received_input_size": len(domain_values_list),
                             "endpoint": GET_TERMS_API_URL,
+                            "attempt": attempt + 1,
                         },
                         "after_data": {},
                     }
                 )
 
-                terms_response = await timed_request(
-                    "POST",
-                    GET_TERMS_API_URL,
-                    headers={"x-user-email": "DVS"},
-                    payload={"search": chunk, "source_glossary_panel": False},
-                    logger=logger,
+                chunk_size = 100
+                combined_response = {}
+                combined_original_case = []
+
+                # Divide the domain_values_list into chunks of size 100
+                for i in range(0, len(domain_values_list), chunk_size):
+                    chunk = domain_values_list[i : i + chunk_size]
+                    logger.debug(
+                        {
+                            "before_data": {
+                                "service_name": constants.SDVS_GET,
+                                "action_type": "fetch_existing_terms chunk request initiated",
+                                "chunk_size": len(chunk),
+                                "endpoint": GET_TERMS_API_URL,
+                            },
+                            "after_data": {},
+                        }
+                    )
+
+                    terms_response = await timed_request(
+                        "POST",
+                        GET_TERMS_API_URL,
+                        headers={"x-user-email": "DVS"},
+                        payload={"search": chunk, "source_glossary_panel": False},
+                        logger=logger,
+                    )
+
+                    logger.debug(
+                        {
+                            "before_data": {
+                                "service_name": constants.SDVS_GET,
+                                "action_type": "fetch_existing_terms chunk response",
+                                "chunk_size": len(chunk),
+                            },
+                            "after_data": {"response_size": len(terms_response)},
+                        }
+                    )
+
+                    # Combine the results from each chunk
+                    combined_response.update({str(item.get("term")).lower(): item for item in terms_response})
+                    combined_original_case.extend([str(item.get("term")) for item in terms_response])
+
+                logger.info(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "fetch_existing_terms completed",
+                            "total_chunks": (len(domain_values_list) + chunk_size - 1) // chunk_size,
+                        },
+                        "after_data": {"total_response_size": len(combined_response)},
+                    }
                 )
 
+                return combined_response, combined_original_case
+
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error in fetch_existing_terms after {MAX_RETRIES} attempts: {e}")
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
+
+    async def post_terms(self, batch: List[Dict], logger, user_email) -> Dict:
+        """Post new terms to the glossary."""
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
                 logger.debug(
                     {
                         "before_data": {
                             "service_name": constants.SDVS_GET,
-                            "action_type": "fetch_existing_terms chunk response",
-                            "chunk_size": len(chunk),
+                            "action_type": "post_terms initiated",
+                            "received_input": batch,
+                            "attempt": attempt + 1,
                         },
-                        "after_data": {"response_size": len(terms_response)},
+                        "after_data": {},
                     }
                 )
-
-                # Combine the results from each chunk
-                combined_response.update({str(item.get("term")).lower(): item for item in terms_response})
-                combined_original_case.extend([str(item.get("term")) for item in terms_response])
-
-            logger.info(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "fetch_existing_terms completed",
-                        "total_chunks": (len(domain_values_list) + chunk_size - 1) // chunk_size,
-                    },
-                    "after_data": {"total_response_size": len(combined_response)},
-                }
-            )
-
-            return combined_response, combined_original_case
-
-        except Exception as e:
-            logger.error(f"Error in fetch_existing_terms: {e}")
-            raise e
-
-    async def post_terms(self, batch: List[Dict], logger, user_email) -> Dict:
-        """Post new terms to the glossary."""
-        try:
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "post_terms initiated",
-                        "received_input": batch,
-                    },
-                    "after_data": {},
-                }
-            )
-            response = await timed_request(
-                "POST",
-                POST_TERMS_API_URL,
-                headers={"x-user-email": "DVS"},
-                payload={"terms": batch},
-                logger=logger,
-            )
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "post_terms response",
-                        "received_input": batch,
-                    },
-                    "after_data": {"response": response},
-                }
-            )
-            return response
-        except Exception as e:
-            traceback.print_exc()
-            logger.error(f"Error posting terms: {e}")
-            raise e
-
-    async def update_terms(self, batch: List[Dict], logger, user_email) -> Dict:
+                response = await timed_request(
+                    "POST",
+                    POST_TERMS_API_URL,
+                    headers={"x-user-email": "DVS"},
+                    payload={"terms": batch},
+                    logger=logger,
+                )
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "post_terms response",
+                            "received_input": batch,
+                        },
+                        "after_data": {"response": response},
+                    }
+                )
+                return response
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error posting terms after {MAX_RETRIES} attempts: {e}")
+                    traceback.print_exc()
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff    async def update_terms(self, batch: List[Dict], logger, user_email) -> Dict:
         """Update existing terms in the glossary."""
-        try:
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "update_terms initiated",
-                        "received_input": batch,
-                    },
-                    "after_data": {},
-                }
-            )
-            response = await timed_request(
-                "POST",
-                UPDATE_TERMS_API_URL,
-                headers={"x-user-email": "DVS"},
-                payload=batch,
-                logger=logger,
-            )
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "update_terms response",
-                        "received_input": batch,
-                    },
-                    "after_data": {"response": response},
-                }
-            )
-            return response
-        except Exception as e:
-            logger.error(f"Error updating terms: {e}")
-            raise e
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "update_terms initiated",
+                            "received_input": batch,
+                            "attempt": attempt + 1,
+                        },
+                        "after_data": {},
+                    }
+                )
+                response = await timed_request(
+                    "POST",
+                    UPDATE_TERMS_API_URL,
+                    headers={"x-user-email": "DVS"},
+                    payload=batch,
+                    logger=logger,
+                )
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "update_terms response",
+                            "received_input": batch,
+                        },
+                        "after_data": {"response": response},
+                    }
+                )
+                return response
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error updating terms after {MAX_RETRIES} attempts: {e}")
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
 
     async def update_terms_name(self, payload, logger, user_email) -> Dict:
         """Update existing terms in the glossary."""
-        try:
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "update_terms_name initiated",
-                        "received_input": payload,
-                    },
-                    "after_data": {},
-                }
-            )
-            response = await timed_request(
-                "POST",
-                UPDATE_TERMS_NAME_API_URL,
-                headers={"x-user-email": "DVS"},
-                payload=payload,
-                logger=logger,
-            )
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "update_terms_name response",
-                        "received_input": payload,
-                    },
-                    "after_data": {"response": response},
-                }
-            )
-            return response
-        except Exception as e:
-            logger.error(f"Error updating terms: {e}")
-            raise e
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "update_terms_name initiated",
+                            "received_input": payload,
+                            "attempt": attempt + 1,
+                        },
+                        "after_data": {},
+                    }
+                )
+                response = await timed_request(
+                    "POST",
+                    UPDATE_TERMS_NAME_API_URL,
+                    headers={"x-user-email": "DVS"},
+                    payload=payload,
+                    logger=logger,
+                )
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "update_terms_name response",
+                            "received_input": payload,
+                        },
+                        "after_data": {"response": response},
+                    }
+                )
+                return response
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error updating term names after {MAX_RETRIES} attempts: {e}")
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
 
     async def delete_terms(self, glossary_id: str, logger, user_email, schema) -> Dict:
         """Delete terms from the glossary."""
-        try:
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "delete_terms initiated",
-                        "received_input": glossary_id,
-                    },
-                    "after_data": {},
-                }
-            )
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "delete_terms initiated",
+                            "received_input": glossary_id,
+                            "attempt": attempt + 1,
+                        },
+                        "after_data": {},
+                    }
+                )
 
-            encoded_glossary_id = quote(glossary_id, safe="")
-            response = await timed_request(
-                "DELETE",
-                f"{DELETE_TERMS_API_URL}?name={encoded_glossary_id}&schema_name={schema}",
-                headers={"x-user-email": "DVS"},
-                logger=logger,
-            )
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "delete_terms response",
-                        "received_input": glossary_id,
-                    },
-                    "after_data": {"response": response},
-                }
-            )
-            return response
-        except Exception as e:
-            logger.error(f"Error deleting term {glossary_id}: {e}")
-            raise
+                encoded_glossary_id = quote(glossary_id, safe="")
+                response = await timed_request(
+                    "DELETE",
+                    f"{DELETE_TERMS_API_URL}?name={encoded_glossary_id}&schema_name={schema}",
+                    headers={"x-user-email": "DVS"},
+                    logger=logger,
+                )
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "delete_terms response",
+                            "received_input": glossary_id,
+                        },
+                        "after_data": {"response": response},
+                    }
+                )
+                return response
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error deleting term {glossary_id} after {MAX_RETRIES} attempts: {e}")
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
 
     def remove_duplicates_by_term(self, input_list: List[Dict], logger, action_type: str = "A") -> List[Dict]:
         try:
@@ -366,155 +406,184 @@ class SDVSV2:
 
     async def update_table_column_schema(self, tables, action_ref, types, schema, logger, user_email) -> Dict:
         """Post new terms to the glossary."""
-        try:
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "post_update_table_column_schema initiated",
-                        "received_input": {"tables": tables, "action_ref": action_ref},
-                    },
-                    "after_data": {},
-                }
-            )
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "post_update_table_column_schema initiated",
+                            "received_input": {"tables": tables, "action_ref": action_ref},
+                            "attempt": attempt + 1,
+                        },
+                        "after_data": {},
+                    }
+                )
 
-            response = await timed_request(
-                "POST",
-                KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/{schema}/update-tables-columns",
-                payload={
-                    "tables": json.loads(tables),
-                    "action_ref": json.loads(action_ref),
-                    "types_ref": types,
-                },
-                headers={"x-user-email": "DVS"},
-                logger=logger,
-            )
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "post_update_table_column_schema initiated",
-                        "received_input": {"tables": tables, "action_ref": action_ref},
+                response = await timed_request(
+                    "POST",
+                    KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/{schema}/update-tables-columns",
+                    payload={
+                        "tables": json.loads(tables),
+                        "action_ref": json.loads(action_ref),
+                        "types_ref": types,
                     },
-                    "after_data": {"response": response},
-                }
-            )
-            return response
-        except Exception as e:
-            traceback.print_exc()
-            logger.error(f"Error posting terms: {e}")
-            raise e
+                    headers={"x-user-email": "DVS"},
+                    logger=logger,
+                )
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "post_update_table_column_schema initiated",
+                            "received_input": {"tables": tables, "action_ref": action_ref},
+                        },
+                        "after_data": {"response": response},
+                    }
+                )
+                return response
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error updating table column schema after {MAX_RETRIES} attempts: {e}")
+                    traceback.print_exc()
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
 
     async def update_domain_values_schema(self, tables, action_ref, types, schema, logger, user_email) -> Dict:
         """Post new terms to the glossary."""
-        try:
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "post_update_domain_values_schema initiated",
-                        "received_input": {"tables": tables, "action_ref": action_ref},
-                    },
-                    "after_data": {},
-                }
-            )
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "post_update_domain_values_schema initiated",
+                            "received_input": {"tables": tables, "action_ref": action_ref},
+                            "attempt": attempt + 1,
+                        },
+                        "after_data": {},
+                    }
+                )
 
-            response = await timed_request(
-                "POST",
-                KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/{schema}/update-domain-values",
-                payload={
-                    "tables": json.loads(tables),
-                    "action_ref": json.loads(action_ref),
-                    "types_ref": types,
-                },
-                headers={"x-user-email": "DVS"},
-                logger=logger,
-            )
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "post_update_domain_values_schema initiated",
-                        "received_input": {"tables": tables, "action_ref": action_ref},
+                response = await timed_request(
+                    "POST",
+                    KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/{schema}/update-domain-values",
+                    payload={
+                        "tables": json.loads(tables),
+                        "action_ref": json.loads(action_ref),
+                        "types_ref": types,
                     },
-                    "after_data": {"response": response},
-                }
-            )
-            return response
-        except Exception as e:
-            traceback.print_exc()
-            logger.error(f"Error posting terms: {e}")
-            raise e
+                    headers={"x-user-email": "DVS"},
+                    logger=logger,
+                )
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "post_update_domain_values_schema initiated",
+                            "received_input": {"tables": tables, "action_ref": action_ref},
+                        },
+                        "after_data": {"response": response},
+                    }
+                )
+                return response
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error updating domain values schema after {MAX_RETRIES} attempts: {e}")
+                    traceback.print_exc()
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
 
     async def get_schema(self, logger) -> Dict:
-        try:
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "get_schema initiated",
-                        "received_input": "",
-                    },
-                    "after_data": {},
-                }
-            )
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "get_schema initiated",
+                            "received_input": "",
+                            "attempt": attempt + 1,
+                        },
+                        "after_data": {},
+                    }
+                )
 
-            response = await timed_request("GET", KNOWLEDGE_GRAPH_HOST + "/api/v1/db/schema", headers={"x-user-email": "DVS"}, logger=logger)
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "get_schema initiated",
-                        "received_input": "",
-                    },
-                    "after_data": {"response": response},
-                }
-            )
-            return response
-        except Exception as e:
-            traceback.print_exc()
-            logger.error(f"Error getting schemas {e}")
-            raise e
+                response = await timed_request("GET", KNOWLEDGE_GRAPH_HOST + "/api/v1/db/schema", headers={"x-user-email": "DVS"}, logger=logger)
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "get_schema initiated",
+                            "received_input": "",
+                        },
+                        "after_data": {"response": response},
+                    }
+                )
+                return response
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error getting schemas after {MAX_RETRIES} attempts: {e}")
+                    traceback.print_exc()
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
 
     async def delete_has_domain_value_edge(self, cols, user_email, logger):
         """Remove the has_domain_value edge for CDD."""
-        try:
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "add_drop_has_domain_value_edge initiated",
-                        "received_input": cols,
-                    },
-                    "after_data": {},
-                }
-            )
-            response = await timed_request(
-                "DELETE",
-                DROP_HAS_DOMAIN_VALUE_EDGE_URL,
-                headers={"x-user-email": "DVS"},
-                payload={"columns": cols},
-                logger=logger,
-            )
-            logger.debug(
-                {
-                    "before_data": {
-                        "service_name": constants.SDVS_GET,
-                        "action_type": "post_terms response",
-                        "received_input": response,
-                    },
-                    "after_data": {"response": response},
-                }
-            )
-            return response
-        except Exception as e:
-            traceback.print_exc()
-            logger.error(f"Error posting terms: {e}")
-            raise e
+        attempt = 0
+        while attempt < MAX_RETRIES:
+            try:
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "add_drop_has_domain_value_edge initiated",
+                            "received_input": cols,
+                            "attempt": attempt + 1,
+                        },
+                        "after_data": {},
+                    }
+                )
+                response = await timed_request(
+                    "DELETE",
+                    DROP_HAS_DOMAIN_VALUE_EDGE_URL,
+                    headers={"x-user-email": "DVS"},
+                    payload={"columns": cols},
+                    logger=logger,
+                )
+                logger.debug(
+                    {
+                        "before_data": {
+                            "service_name": constants.SDVS_GET,
+                            "action_type": "post_terms response",
+                            "received_input": response,
+                        },
+                        "after_data": {"response": response},
+                    }
+                )
+                return response
+            except Exception as e:
+                attempt += 1
+                if attempt >= MAX_RETRIES:
+                    logger.error(f"Error deleting domain value edge after {MAX_RETRIES} attempts: {e}")
+                    traceback.print_exc()
+                    raise e
+                logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
 
     async def sdvs_logic(self, bearer_token, schemas, email: str, logger) -> Dict:
         """Main service logic to handle the SDVS workflow."""
         try:
+            start = time.time()
             logger.debug(
                 {
                     "before_data": {
@@ -740,7 +809,7 @@ class SDVSV2:
 
                                 new_type = []
                                 new_type.extend(curr_term["businessType"])
-                                if curr_type.lower() not in [str(tp).lower() for tp in curr_type]:
+                                if curr_type.lower() not in [str(tp).lower() for tp in curr_term["businessType"]]:
                                     new_type.append(curr_type)
                                 new_type = list(set(new_type))
 
@@ -799,18 +868,19 @@ class SDVSV2:
                             add_payload.append(obj)
 
                             add_payload_dict[str(row[4])] = businessType
+
                 unique_update_payload = self.remove_duplicates_by_term(update_payload, logger, "U")
                 unique_add_payload = self.remove_duplicates_by_term(add_payload, logger)
 
                 batch_size = 5
 
                 # Process post terms
-                add_batches = [unique_add_payload[i : i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
+                add_batches = [unique_add_payload[i: i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
                 for batch in add_batches:
                     await self.post_terms(batch, logger, email)
 
                 # Process update terms
-                update_batches = [unique_update_payload[i : i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
+                update_batches = [unique_update_payload[i: i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
                 for batch in update_batches:
                     await self.update_terms(batch, logger, email)
 
@@ -835,106 +905,91 @@ class SDVSV2:
                     # create list of all the domain types in reftable
                     type_list.append(str(row[2]))
 
-                # Fetch terms by business type
-                terms_for_business_types_response = await timed_request(
-                    "POST",
-                    GET_TERMS_BY_TYPES_API_URL,
-                    headers={"x-user-email": "DVS"},
-                    payload={"business_types": list(type_list)},
-                    logger=logger,
-                )
-                terms_for_business_types_response = terms_for_business_types_response[0]
+                # ADD THIS CHECK: Only proceed with terms_for_business_types request if type_list has items
+                if type_list:
+                    # Fetch terms by business type
+                    terms_for_business_types_response = await timed_request(
+                        "POST",
+                        GET_TERMS_BY_TYPES_API_URL,
+                        headers={"x-user-email": "DVS"},
+                        payload={"business_types": list(type_list)},
+                        logger=logger,
+                    )
+                    terms_for_business_types_response = terms_for_business_types_response[0]
 
-                # Checking for deletion candidates
-                update_payload_for_delete = []
-                update_payload_dict_for_delete = {}
-                delete_payload = []
+                    # Checking for deletion candidates
+                    update_payload_for_delete = []
+                    update_payload_dict_for_delete = {}
+                    delete_payload = []
 
-                ref_dict1 = {str(item[2]).lower(): item[3] for item in ref_table}
-                for type in type_list:
-                    if ref_dict1.get(type.lower()) in ["CDD"]:
-                        terms_in_glossary = terms_for_business_types_response.get(type, [])
-                        type = type.lower()
-                        terms_in_sql = [str(term).lower() for term in sql_dict_type_value.get(type, [])]
-                        for curr_term in terms_in_glossary:
-                            if curr_term.get("term").lower() not in terms_in_sql:
-                                # print('curr_term',curr_term)
-                                curr_id = curr_term.get("term")
-                                curr_name = curr_term.get("term")
-                                if update_payload_dict_for_delete.get(curr_term.get("term")):
-                                    curr_term = update_payload_dict_for_delete.get(curr_term.get("term"))
+                    ref_dict1 = {str(item[2]).lower(): item[3] for item in ref_table}
+                    for type in type_list:
+                        if ref_dict1.get(type.lower()) in ["CDD"]:
+                            terms_in_glossary = validate_response_data(terms_for_business_types_response, type, [])
+                            type = type.lower()
+                            terms_in_sql = [str(term).lower() for term in sql_dict_type_value.get(type, [])]
+                            for curr_term in terms_in_glossary:
+                                if curr_term.get("term").lower() not in terms_in_sql:
+                                    # print('curr_term',curr_term)
+                                    curr_id = curr_term.get("term")
+                                    curr_name = curr_term.get("term")
+                                    if update_payload_dict_for_delete.get(curr_term.get("term")):
+                                        curr_term = update_payload_dict_for_delete.get(curr_term.get("term"))
 
-                                businessType = curr_term.get("businessType")
-                                if type in [str(tp).lower() for tp in businessType]:
-                                    businessType = [item for item in businessType if item.lower() != type.lower()]
+                                    businessType = curr_term.get("businessType")
+                                    if type in [str(tp).lower() for tp in businessType]:
+                                        businessType = [item for item in businessType if item.lower() != type.lower()]
 
-                                if len(businessType):
-                                    # cretae update payload
-                                    curr_term_obj = {
-                                        "term": curr_term.get("term"),
-                                        "documentType": curr_term.get("documentType"),
-                                        "isPepProvided": True,
-                                        "isReviewed": False,
-                                        "description": curr_term.get("description"),
-                                        "businessType": businessType,
-                                        "synonyms": curr_term.get("synonyms"),
-                                        "hidden": False,
-                                        "status": curr_term.get("status"),
-                                    }
-                                    obj = {
-                                        "glossary_id": curr_id,
-                                        "glossary_document": curr_term_obj,
-                                        "update_description_only": False,
-                                    }
+                                    if len(businessType):
+                                        # create update payload
+                                        curr_term_obj = {
+                                            "term": curr_term.get("term"),
+                                            "documentType": curr_term.get("documentType"),
+                                            "isPepProvided": True,
+                                            "isReviewed": False,
+                                            "description": curr_term.get("description"),
+                                            "businessType": businessType,
+                                            "synonyms": curr_term.get("synonyms"),
+                                            "hidden": False,
+                                            "status": curr_term.get("status"),
+                                        }
+                                        obj = {
+                                            "glossary_id": curr_id,
+                                            "glossary_document": curr_term_obj,
+                                            "update_description_only": False,
+                                        }
 
-                                    update_payload_for_delete.append(obj)
-                                    update_payload_dict_for_delete[curr_id] = curr_term_obj
+                                        update_payload_for_delete.append(obj)
+                                        update_payload_dict_for_delete[curr_id] = curr_term_obj
 
-                                else:
-                                    if curr_term in update_payload_for_delete:
-                                        update_payload_for_delete.remove(curr_term)
-                                    delete_payload.append(curr_name)
+                                    else:
+                                        if curr_term in update_payload_for_delete:
+                                            update_payload_for_delete.remove(curr_term)
+                                        delete_payload.append(curr_name)
 
-                # Removing duplicates for deletion updates
-                unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, "D")
+                    # Removing duplicates for deletion updates
+                    unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, "D")
 
-                # Perform update operations for deletions
-                update_batches_for_delete = [unique_update_payload_for_delete[i : i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
-                for batch in update_batches_for_delete:
-                    await self.update_terms(batch, logger, email)
+                    # Perform update operations for deletions
+                    update_batches_for_delete = [unique_update_payload_for_delete[i: i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
+                    for batch in update_batches_for_delete:
+                        await self.update_terms(batch, logger, email)
 
-                # Perform delete operations
-                for glossary_id in delete_payload:
-                    await self.delete_terms(glossary_id, logger, email, schema)
+                    # Perform delete operations
+                    for glossary_id in delete_payload:
+                        await self.delete_terms(glossary_id, logger, email, schema)
 
-                logger.info(
-                    {
-                        "before_data": {
-                            "service_name": constants.SDVS_GET,
-                            "action_type": "sdvs_Insert_delete_domain_values finished",
-                            "received_input": email,
-                        },
-                        "after_data": {
-                            "response": """
-                            'post_terms_response': 'success',
-                            'update_terms_response': 'success',
-                            'update_terms_response_for_delete': 'success',
-                            'delete_terms_response': 'success'
-                        """
-                        },
-                    }
-                )
-
-                logger.info(
-                    {
-                        "before_data": {
-                            "service_name": constants.SDVS_GET,
-                            "action_type": f"sdvs_domain_values Edge creation initiated for Schema {schema} ",
-                            "received_input": email,
-                        },
-                        "after_data": {},
-                    }
-                )
+                else:
+                    logger.info(
+                        {
+                            "before_data": {
+                                "service_name": constants.SDVS_GET,
+                                "action_type": "No business types found for deletion processing",
+                                "received_input": email,
+                            },
+                            "after_data": {"schema": schema},
+                        }
+                    )
 
                 res = await self.update_domain_values_schema(tables, action_ref, list(types), schema, logger, email)
                 logger.info(
@@ -965,6 +1020,7 @@ class SDVSV2:
                     "update_terms_response_for_delete": "success",
                     "delete_terms_response": "success",
                 }
+            logger.info("Successfully completed svds job :", time.time()-start)
             return output
 
         except Exception as e:
@@ -975,7 +1031,7 @@ class SDVSV2:
         """Validates if domain values from Databricks are synced with KG."""
 
         output = []
-
+        start = time.time()
         def none_to_empty_str(d):
             return {k: ("" if v is None else v) for k, v in d.items()}
 
@@ -1027,7 +1083,11 @@ class SDVSV2:
                         "term": row[2],
                     }
                     for row in domain_db_data
-                    if (row[0], row[1]) in valid_table_columns and not (row[0] == "hfm_pl_glbl_fct" and row[1] == "UNIT") and row[2] is not None and str(row[2]).strip() != "" and str(row[2]).lower() not in ["null", "none", ""]
+                    if (row[0], row[1]) in valid_table_columns
+                    and not (row[0] == "hfm_pl_glbl_fct" and row[1] == "UNIT")
+                    and row[2] is not None
+                    and str(row[2]).strip() != ""
+                    and str(row[2]).lower() not in ["null", "none", ""]
                 ]
 
                 domain_kg_data = await self.fetch_from_kg(
@@ -1141,14 +1201,17 @@ class SDVSV2:
                             "domain_only_in_knowledge_graph": len(domain_only_in_kg),
                             "total_schema_differences": len(schema_differences),
                             "empty_foreign_keys_in_kg": len([d for d in schema_differences if d.get("type") == "mismatch" and not d.get("kg_entry", {}).get("ref_table")]),
-                            "foreign_key_status": "missing_in_knowledge_graph" if any(d.get("type") == "mismatch" and not d.get("kg_entry", {}).get("ref_table") for d in schema_differences) else "synchronized",
+                            "foreign_key_status": "missing_in_knowledge_graph"
+                            if any(d.get("type") == "mismatch" and not d.get("kg_entry", {}).get("ref_table") for d in schema_differences)
+                            else "synchronized",
                         },
                     }
                 )
-
+            logger.info("SDVS Job validation completed successfully, time lapsed:",  time.time() - start)
             return output
 
         except Exception as e:
+            logger.info("SDVS Job completed suvvessfully, time lapsed: ", time.time() - start)
             logger.error(f"Validation job failed: {e}")
             raise
 
@@ -1187,11 +1250,10 @@ class SDVSV2:
                             "action_type": constants.SDVS_VALIDATE_GET,
                             "received_input": {"validation_type": validation_type},
                         },
-                        "after_data": {"response": kg_response.get(response_key, [])},
+                        "after_data": {"response": validate_response_data(kg_response, response_key, [])},
                     }
                 )
-
-                return kg_response.get(response_key, [])
+                return validate_response_data(kg_response, response_key, [])
 
             except Exception as e:
                 attempt += 1
