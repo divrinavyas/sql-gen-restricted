@@ -183,7 +183,7 @@ class BackendCallEvaluator:
 
         # Check if user's intent is to seek help; if yes, then process for response
         ai_help = AIHelper(self.auth_token, self.logger, not seeking_help)
-        ai_help_response = await ai_help.process_query_for_help(schema=self.user.schema_name,user_query=self.payload.query)
+        ai_help_response = await ai_help.process_query_for_help(schema=self.payload.schema_name,user_query=self.payload.query)
         self.logger.debug(f"AI Help : process_query_for_help response: {ai_help_response}")
 
         if ai_help_response:
@@ -471,7 +471,7 @@ class AIHelper:
                     )
             prompt_template = prompts[0].get("prompt_template")
             intent_prompt = prompt_template.format(
-                    data=data
+                    query=query
                     )        
             
             return intent_prompt
@@ -497,7 +497,8 @@ class AIHelper:
                         )
             prompt_template = prompts[0].get("prompt_template")
             prompt = prompt_template.format(
-                        data=data
+                        ai_help_content=ai_help_content,
+                        query=query
                      )
             return prompt         
 
@@ -523,7 +524,8 @@ class AIHelper:
                     )   
             prompt_template = prompts[0].get("prompt_template")
             prompt = prompt_template.format(
-                    data=data
+                    ai_help_content=ai_help_content,
+                    query=query
                     )
             return prompt
         except FileNotFoundError:
