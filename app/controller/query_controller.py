@@ -4,8 +4,8 @@ import time
 
 import pandas as pd
 
-from app.models.query import BackendResponse, QueryExecutionPipelineResponse, QueryPayload
-from app.services.backend_call_evaluator import BackendCallEvaluator, process_previous_messages
+from app.models.query import BackendData, BackendResponse, QueryExecutionPipelineResponse, QueryPayload
+from app.services.backend_call_evaluator import AIHelper, BackendCallEvaluator, process_previous_messages
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
@@ -20,6 +20,7 @@ from app.utils.timed_request import timed_request
 
 settings = get_settings()
 BACKEND_API_URL = settings.qa_backend_hostname + "/api/v2/process_query"
+BACKEND_VALIDATE_API_URL = settings.qa_backend_hostname + "/api/v2/validate_query"
 
 
 class QueryExecutionPipeline:
@@ -56,6 +57,87 @@ class QueryExecutionPipeline:
             all_non_empty_group_calculation_results = []
             group_calculations_results = {}
 
+            # Run the query through Guardrails check
+            start_time = time.time()
+
+            # backend call for validate query
+            backend_response = await timed_request(
+                "POST",
+                BACKEND_VALIDATE_API_URL,
+                headers={
+                    "x-authorization-token": self.auth_token,
+                    "x-user-email": self.user_email,
+                },
+                payload=self.payload.model_dump(),
+                logger=self.logger,
+            )
+
+            backend_time = time.time() - start_time
+            backend_response = BackendResponse(**backend_response.get("response"))
+
+            self.logger.info(f"Validate query - backend_response is: {backend_response.data}")
+            self.logger.info(f"Validate query - execute completed in {backend_time}")
+            if not backend_response.data.answer.startswith("relevancy : True"):
+                self.logger.info("Validate query - Non-relevant query detected.")
+
+                aihelp_response = AIHelper(self.auth_token, self.logger)
+                help_response = await aihelp_response.process_unprofessional_query(self.payload.schema_name,self.payload.query)
+                help_response_comment = help_response if isinstance(help_response, str) else help_response.get("comment", "Unable to provide the help response")
+                self.logger.info(f"AI Help : Comment form AI help {help_response_comment}")
+
+                # Create basic exec_time structure
+                exec_time = {
+                    "total_backend_time": 0,
+                    "sql_exec_time": 0,
+                    "summary_api_time": 0,
+                    "summary_sort_api_time": 0,
+                    "token_exchange_time": 0,
+                }
+
+                # Create a mock backend response for Irrelevant queries
+                help_backend_response = BackendResponse(
+                    status="success",
+                    data=BackendData(
+                        message_id=self.payload.message_id,
+                        question=self.payload.query,
+                        framed_question=self.payload.query,
+                        intent="seeking_help",
+                        exec_time=exec_time,
+                        response_type="relevancy_check",
+                        glossary=[],
+                        sql_query={},
+                        narrative_summary=False,
+                        dashboard_preamble="",
+                        answer=help_response_comment,
+                        dashboards=[],
+                        total_dashboards=0,
+                    ),
+                )
+
+                # Persist assistant message with help response
+                await self.chat_history.persist(
+                    role="assistant",
+                    message_id=help_backend_response.data.message_id,
+                    content={
+                        "backend_response": help_backend_response.data,
+                        "response_type": "relevancy_check",
+                        "help_response": help_response_comment,
+                    },
+                    schema_name=self.payload.schema_name,
+                )
+
+                # Create SummaryResponse with AI help content
+                from app.models.query import SummaryResponse
+
+                help_summary = SummaryResponse(answer=help_response_comment)
+
+                return QueryExecutionPipelineResponse(
+                    sql_outputs=[],
+                    summary_response=help_summary,
+                    backend_response=help_backend_response,
+                    time_taken=exec_time,
+                )
+
             # Evaluate if we need a backend call or no (in case of follow up queries)
             (
                 follow_up,
@@ -73,6 +155,62 @@ class QueryExecutionPipeline:
                 },
                 schema_name=self.payload.schema_name,
             )
+
+            # Process the AI Help query
+            # Check if this is an AI Help response
+            if context_bundle.get("response_type") == "ai_help":
+                # Create basic exec_time structure
+                exec_time = {
+                    "total_backend_time": 0,
+                    "sql_exec_time": 0,
+                    "summary_api_time": 0,
+                    "summary_sort_api_time": 0,
+                    "token_exchange_time": 0,
+                }
+
+                # Create a mock backend response for AI Help
+                help_backend_response = BackendResponse(
+                    status="success",
+                    data=BackendData(
+                        message_id=self.payload.message_id,
+                        question=self.payload.query,
+                        framed_question=self.payload.query,
+                        intent="seeking_help",
+                        exec_time=exec_time,
+                        response_type="ai_help",
+                        glossary=[],
+                        sql_query={},
+                        narrative_summary=False,
+                        dashboard_preamble="",
+                        answer=context_bundle.get("ai_help_response"),
+                        dashboards=[],
+                        total_dashboards=0,
+                    ),
+                )
+
+                # Persist assistant message with help response
+                await self.chat_history.persist(
+                    role="assistant",
+                    message_id=help_backend_response.data.message_id,
+                    content={
+                        "backend_response": help_backend_response.data,
+                        "response_type": "ai_help",
+                        "help_response": context_bundle.get("ai_help_response"),
+                    },
+                    schema_name=self.payload.schema_name,
+                )
+
+                # Create SummaryResponse with AI help content
+                from app.models.query import SummaryResponse
+
+                help_summary = SummaryResponse(answer=context_bundle.get("ai_help_response", "Unable to provide help at this time."))
+
+                return QueryExecutionPipelineResponse(
+                    sql_outputs=[],
+                    summary_response=help_summary,
+                    backend_response=help_backend_response,
+                    time_taken=exec_time,
+                )
 
             if not follow_up:
                 start_time = time.time()
@@ -272,6 +410,7 @@ class QueryExecutionPipeline:
                 group_results, sql_time_total, llm_time_total = await process_groups(
                     backend_response=backend_response,
                     user_original_question=self.payload.query,
+                    schema_name=self.payload.schema_name,
                     user_id=self.user_email,
                     conversation_id=self.payload.conversation_id,
                     sql_auth_token=microsoft_token,
@@ -347,13 +486,35 @@ class QueryExecutionPipeline:
                                             "Data processing completed but produced no output. This may indicate access issues or an issue with data formatting."
                                         )
 
+                            # Extract sub_metric and sub_metric_description from backend response
+                            group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
+                            sub_metric = group_data.get("sub_metric", "")
+                            sub_metric_description = group_data.get("sub_metric_description", "")
+                            
+                            # Build the sub-metric information string if sub-metric fields are available
+                            sub_metric_info = ""
+                            if sub_metric.strip() or sub_metric_description.strip():
+                                sub_metric_info = f"\n\nSub-Metric Information for Group {group_label}:"
+                                if sub_metric.strip():
+                                    sub_metric_info += f"\n- Sub-metric: {sub_metric}"
+                                if sub_metric_description.strip():
+                                    sub_metric_info += f"\n- Sub-metric Description: {sub_metric_description}"
+
                             narrative_summary_group_prompt.append(
-                                f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                                f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}{sub_metric_info}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                             )
                             narrative_summary_group_prompt_idx += 1
                         else:  # Calculations results are present
                             if isinstance(group_calculations_results, dict):
-                                sub_query_temp = group_calculations_results.get("interpretation", "")
+                                # Extract description from backend response first, fallback to LLM interpretation
+                                group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
+                                backend_description = group_data.get("description", "")
+                                
+                                if backend_description.strip():
+                                    sub_query_temp = backend_description
+                                else:
+                                    sub_query_temp = group_calculations_results.get("interpretation", "")
+                                
                                 sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
 
                                 # Handle different types of calculation results
@@ -381,15 +542,36 @@ class QueryExecutionPipeline:
                                     sub_query_result_temp = "No data found for this calculation."
                                 else:
                                     sub_query_result_temp = "No calculation result available"
+                                
+                                # Extract sub_metric and sub_metric_description from backend response
+                                sub_metric = group_data.get("sub_metric", "")
+                                sub_metric_description = group_data.get("sub_metric_description", "")
+                                
+                                # Build the sub-metric information string if sub-metric fields are available
+                                sub_metric_info = ""
+                                if sub_metric.strip() or sub_metric_description.strip():
+                                    sub_metric_info = f"\n\nSub-Metric Information for Group {group_label}:"
+                                    if sub_metric.strip():
+                                        sub_metric_info += f"\n- Sub-metric: {sub_metric}"
+                                    if sub_metric_description.strip():
+                                        sub_metric_info += f"\n- Sub-metric Description: {sub_metric_description}"
+
                                 narrative_summary_group_prompt.append(
-                                    f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
+                                    f"\n\nGroup {group_label}:\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}{sub_metric_info}\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}"
                                 )
                                 narrative_summary_group_prompt_idx += 1
 
                     else:  # Group that had no SQL queries, only calculations (False groups)
                         # As there are no group_sql_outputs, we need to get all data from group_calculations_results
 
-                        sub_query_temp = group_calculations_results.get("interpretation", "Could not find the interpretation for this group")
+                        # Extract description from backend response first, fallback to LLM interpretation
+                        group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
+                        backend_description = group_data.get("description", "")
+                        
+                        if backend_description.strip():
+                            sub_query_temp = backend_description
+                        else:
+                            sub_query_temp = group_calculations_results.get("interpretation", "Could not find the interpretation for this group")
 
                         groups_info.append(
                             {
@@ -422,9 +604,23 @@ class QueryExecutionPipeline:
                         except:
                             benefactor_group_str = "two other groups."
 
+                        # Extract sub_metric and sub_metric_description from backend response
+                        group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
+                        sub_metric = group_data.get("sub_metric", "")
+                        sub_metric_description = group_data.get("sub_metric_description", "")
+                        
+                        # Build the sub-metric information string if sub-metric fields are available
+                        sub_metric_info = ""
+                        if sub_metric.strip() or sub_metric_description.strip():
+                            sub_metric_info = f"\n\nSub-Metric Information for Group {group_label}:"
+                            if sub_metric.strip():
+                                sub_metric_info += f"\n- Sub-metric: {sub_metric}"
+                            if sub_metric_description.strip():
+                                sub_metric_info += f"\n- Sub-metric Description: {sub_metric_description}"
+
                         narrative_summary_group_prompt.append(
                             f"\n\nGroup {group_label}:"
-                            f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}"
+                            f"\n\nSub query {narrative_summary_group_prompt_idx}: {sub_query_temp}{sub_metric_info}"
                             f"\n\nNote: Sub query {narrative_summary_group_prompt_idx} is a calculation between the results of Sub queries of {benefactor_group_str}."
                             f"\n\nResult of Sub query {narrative_summary_group_prompt_idx}:\n{sub_query_result_temp}\n"
                         )
@@ -440,6 +636,7 @@ class QueryExecutionPipeline:
                     group_calculations_results,
                 ) = await process_previous_messages(
                     auth_token=self.auth_token,
+                    schema=self.payload.schema_name,
                     query=self.payload.query,
                     rephrased_query=rephrased_query,
                     context_bundle=context_bundle,

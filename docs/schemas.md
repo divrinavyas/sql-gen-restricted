@@ -75,6 +75,7 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 - `chart_type` (str, optional): Recommended chart type
 - `chart_data` (str, optional): Chart data (unscaled for accuracy)
 - `framed_query` (str, optional): Processed query
+- `critical_analysis` (str, optional): **CONDITIONAL** Critical analysis summary - only included when issues are detected in SQL generation or execution
 - `scaling_metadata` (Dict[str, Any], optional): Metadata about scaling applied
   - `primary_scale` (str): Primary scale used (Thousands/Millions/Billions/Absolute)
   - `scaled_values_count` (int): Number of values that were scaled
@@ -85,6 +86,12 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
   - `calculations` (str): Original calculation text
   - `chart_data` (str): Original chart data
   - `original_answer` (str): Answer before scaling was applied
+
+**Critical Analysis Behavior:**
+- The `critical_analysis` field is **only included** when issues are detected in SQL generation or execution
+- Issues include: SQL adherence failures (FAIL/PARTIAL/ERROR/UNKNOWN), SQL execution errors, or critical issues count > 0
+- When no issues are detected, the field is omitted from the response to keep the payload clean
+- This differs from `sql_outputs` where `critical_analysis` is always present for each query
 
 **Scaling Behavior:**
 - Only the `answer` field receives intelligent text scaling
@@ -119,13 +126,23 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 **Internal pipeline response structure**
 - `backend_response` (BackendResponse): Backend processing results
 - `sql_outputs` (list[Any], default: []): SQL execution outputs
+  - Each group contains:
+    - `group_label` (str): Group identifier
+    - `queries` (list): List of SQL queries with results
+      - Each query contains:
+        - `sql_query_label` (str): Query identifier
+        - `user_query` (str): Original user question
+        - `sql_query` (str): Generated SQL query
+        - `status` (str): Execution status
+        - `response` (DataFrame|None): Query results
+        - `is_empty` (bool): Whether results are empty
 - `summary_response` (SummaryResponse, default: {}): Summary data
 - `time_taken` (dict[str, Any]): Execution timing metrics
 
 ### FinalResponse
 **Final API response structure for `/api/v2/execute_query`**
 - `backend_response` (BackendResponse): Backend processing results
-- `sql_outputs` (list, optional, default: []): SQL query results
+- `sql_outputs` (list, optional, default: []): SQL query results (same structure as QueryExecutionPipelineResponse)
 - `summary_response` (SummaryResponse): LLM-generated summary
 - `time_taken` (dict, optional, default: {}): Execution timing metrics
 
@@ -162,12 +179,9 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 - `message_id` (str): Unique message identifier
 - `role` (str): Message role (user/assistant)
 - `content` (dict): Message content data
-- `schema_name` (str, optional): Associated schema
-- `sentAt` (datetime): Message timestamp
 
-### MongoDBChatHistory
+### ChatHistory
 **Complete chat history structure for MongoDB**
-- `conversationId` (str): Unique conversation identifier
 - `userId` (str): User identifier
 - `chatTitle` (str, optional): Chat session title
 - `messages` (list[MongoDBMessage]): List of messages
@@ -252,10 +266,6 @@ _Last updated: July 17, 2025_
 ## Runnable Script Output Schema
 
 ### llama_run.py
-- **Input Files Required:**
-  - `runnables/prompt.txt`: Contains the prompt to send to the Llama model (must be created manually).
-  - `runnables/token.txt`: Contains the bearer token for authentication (must be created manually).
-  - Both files are ignored by git and must not be tracked in version control.
 - The output of the `runnables/llama_run.py` script matches the `SummaryResponse` schema.
 - See the `SummaryResponse` section above for field definitions and expected structure.
 - Typical fields include:
