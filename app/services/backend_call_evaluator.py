@@ -435,6 +435,7 @@ class AIHelper:
 
         self.logger.debug("AI Help : Sending the prompt to Llama for Help related response !")
         help_prompt = await self._get_help_response_prompt(schema=schema,query=user_query)
+        self.logger.debug("Help Prompt",help_prompt)
         help_response = await self._call_llm_service(help_prompt)
 
         if not help_response:
@@ -483,11 +484,11 @@ class AIHelper:
        
 
     async def _get_help_response_prompt(self, schema:str,query: str) -> str:
-        ai_help_file_path = "../../docs/aihelp.md"
+        ai_help_file_path = "docs/aihelp.md"
         ai_help_content = ""
 
         try:
-            with open(ai_help_file_path, "r") as f:
+            with open(ai_help_file_path, "r", encoding='utf-8') as f:
                 ai_help_content = f.read()
 
             prompt_template_manager = PromptManager(self.logger)
@@ -500,21 +501,23 @@ class AIHelper:
                         ai_help_content=ai_help_content,
                         query=query
                      )
+            self.logger.debug(f"AI Help : Help Response Prompt generated \n {prompt}")         
             return prompt         
 
         except FileNotFoundError:
             self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
+            raise
         except Exception as e:
             self.logger.info(f"AI Help : An error occurred: {e}")
             self.logger.error(f"Error in 'aihelp_help_response_prompt' prompt generation, {str(e)}")
             traceback.print_exc()
 
     async def _get_unprofessional_query_response_prompt(self,schema:str, query: str) -> str:
-        ai_help_file_path = "../../docs/aihelp.md"
+        ai_help_file_path = "docs/aihelp.md"
         ai_help_content = ""
 
         try:
-            with open(ai_help_file_path, "r") as f:
+            with open(ai_help_file_path, "r", encoding='utf-8') as f:
                 ai_help_content = f.read()
             
             prompt_template_manager = PromptManager(self.logger)
