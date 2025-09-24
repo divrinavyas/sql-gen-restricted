@@ -27,7 +27,7 @@ def df_to_markdown(df: pd.DataFrame, index: bool = False) -> str:
         if index:
             values = [i] + values
         # Convert all values to string, handle NaN
-        values = ["" if pd.isna(v) else str(int(v)) if isinstance(v, float) and v.is_integer() else str(v) for v in values]
+        values = ["N/A" if pd.isna(v) else str(int(v)) if isinstance(v, float) and v.is_integer() else str(v) for v in values]
         rows.append(values)
 
     # Build markdown
