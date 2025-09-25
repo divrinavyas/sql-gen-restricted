@@ -41,7 +41,6 @@ async def send_simple_query(
         sql (str): The SQL query to execute. Defaults to "SELECT 1".
         conversation_id (str): The conversation ID for tracking.
         user_id (str): The user ID for tracking.
-        auth_token (str): The authorization token for the request.
         logger: Logger instance for logging.
 
     Returns:

@@ -80,8 +80,19 @@ class QueryExecutionPipeline:
             if not backend_response.data.answer.startswith("relevancy : True"):
                 self.logger.info("Validate query - Non-relevant query detected.")
 
+                # Persist user message
+                persist_response = await self.chat_history.persist(
+                    role="user",
+                    message_id=self.payload.message_id,
+                    content={
+                        "user_query": self.payload.query,
+                        "rephrased_query": self.payload.query,
+                    },
+                    schema_name=self.payload.schema_name,
+                )
+
                 aihelp_response = AIHelper(self.auth_token, self.logger)
-                help_response = await aihelp_response.process_unprofessional_query(self.payload.schema_name,self.payload.query)
+                help_response = await aihelp_response.process_unprofessional_query(self.payload.schema_name, self.payload.query)
                 help_response_comment = help_response if isinstance(help_response, str) else help_response.get("comment", "Unable to provide the help response")
                 self.logger.info(f"AI Help : Comment form AI help {help_response_comment}")
 
@@ -490,7 +501,7 @@ class QueryExecutionPipeline:
                             group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
                             sub_metric = group_data.get("sub_metric", "")
                             sub_metric_description = group_data.get("sub_metric_description", "")
-                            
+
                             # Build the sub-metric information string if sub-metric fields are available
                             sub_metric_info = ""
                             if sub_metric.strip() or sub_metric_description.strip():
@@ -509,12 +520,12 @@ class QueryExecutionPipeline:
                                 # Extract description from backend response first, fallback to LLM interpretation
                                 group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
                                 backend_description = group_data.get("description", "")
-                                
+
                                 if backend_description.strip():
                                     sub_query_temp = backend_description
                                 else:
                                     sub_query_temp = group_calculations_results.get("interpretation", "")
-                                
+
                                 sub_query_result_temp = group_calculations_results.get("mathematical_analysis", {}).get("calculations", {}).get("custom_expression", "")
 
                                 # Handle different types of calculation results
@@ -542,11 +553,11 @@ class QueryExecutionPipeline:
                                     sub_query_result_temp = "No data found for this calculation."
                                 else:
                                     sub_query_result_temp = "No calculation result available"
-                                
+
                                 # Extract sub_metric and sub_metric_description from backend response
                                 sub_metric = group_data.get("sub_metric", "")
                                 sub_metric_description = group_data.get("sub_metric_description", "")
-                                
+
                                 # Build the sub-metric information string if sub-metric fields are available
                                 sub_metric_info = ""
                                 if sub_metric.strip() or sub_metric_description.strip():
@@ -567,7 +578,7 @@ class QueryExecutionPipeline:
                         # Extract description from backend response first, fallback to LLM interpretation
                         group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
                         backend_description = group_data.get("description", "")
-                        
+
                         if backend_description.strip():
                             sub_query_temp = backend_description
                         else:
@@ -608,7 +619,7 @@ class QueryExecutionPipeline:
                         group_data = backend_response.data.sql_query.get("response", {}).get(group_label, {})
                         sub_metric = group_data.get("sub_metric", "")
                         sub_metric_description = group_data.get("sub_metric_description", "")
-                        
+
                         # Build the sub-metric information string if sub-metric fields are available
                         sub_metric_info = ""
                         if sub_metric.strip() or sub_metric_description.strip():
