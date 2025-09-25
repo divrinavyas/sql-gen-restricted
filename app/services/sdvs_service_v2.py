@@ -230,7 +230,9 @@ class SDVSV2:
                     traceback.print_exc()
                     raise e
                 logger.warning(f"Attempt {attempt} failed: {e}. Retrying...")
-                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff    async def update_terms(self, batch: List[Dict], logger, user_email) -> Dict:
+                await asyncio.sleep(RETRY_DELAY * 2**attempt)  # Exponential backoff
+
+    async def update_terms(self, batch: List[Dict], logger, user_email) -> Dict:
         """Update existing terms in the glossary."""
         attempt = 0
         while attempt < MAX_RETRIES:
@@ -875,12 +877,12 @@ class SDVSV2:
                 batch_size = 5
 
                 # Process post terms
-                add_batches = [unique_add_payload[i: i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
+                add_batches = [unique_add_payload[i : i + batch_size] for i in range(0, len(unique_add_payload), batch_size)]
                 for batch in add_batches:
                     await self.post_terms(batch, logger, email)
 
                 # Process update terms
-                update_batches = [unique_update_payload[i: i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
+                update_batches = [unique_update_payload[i : i + batch_size] for i in range(0, len(unique_update_payload), batch_size)]
                 for batch in update_batches:
                     await self.update_terms(batch, logger, email)
 
@@ -971,7 +973,7 @@ class SDVSV2:
                     unique_update_payload_for_delete = self.remove_duplicates_by_term(update_payload_for_delete, logger, "D")
 
                     # Perform update operations for deletions
-                    update_batches_for_delete = [unique_update_payload_for_delete[i: i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
+                    update_batches_for_delete = [unique_update_payload_for_delete[i : i + batch_size] for i in range(0, len(unique_update_payload_for_delete), batch_size)]
                     for batch in update_batches_for_delete:
                         await self.update_terms(batch, logger, email)
 
@@ -1020,7 +1022,7 @@ class SDVSV2:
                     "update_terms_response_for_delete": "success",
                     "delete_terms_response": "success",
                 }
-            logger.info("Successfully completed svds job :", time.time()-start)
+            logger.info("Successfully completed svds job :", time.time() - start)
             return output
 
         except Exception as e:
@@ -1032,6 +1034,7 @@ class SDVSV2:
 
         output = []
         start = time.time()
+
         def none_to_empty_str(d):
             return {k: ("" if v is None else v) for k, v in d.items()}
 
@@ -1207,7 +1210,7 @@ class SDVSV2:
                         },
                     }
                 )
-            logger.info("SDVS Job validation completed successfully, time lapsed:",  time.time() - start)
+            logger.info("SDVS Job validation completed successfully, time lapsed:", time.time() - start)
             return output
 
         except Exception as e:

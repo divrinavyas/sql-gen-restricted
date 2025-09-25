@@ -81,7 +81,7 @@ class QueryExecutionPipeline:
                 self.logger.info("Validate query - Non-relevant query detected.")
 
                 aihelp_response = AIHelper(self.auth_token, self.logger)
-                help_response = await aihelp_response.process_unprofessional_query(self.payload.query)
+                help_response = await aihelp_response.process_unprofessional_query(self.payload.schema_name,self.payload.query)
                 help_response_comment = help_response if isinstance(help_response, str) else help_response.get("comment", "Unable to provide the help response")
                 self.logger.info(f"AI Help : Comment form AI help {help_response_comment}")
 
