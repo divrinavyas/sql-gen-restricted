@@ -35,7 +35,7 @@ This document provides a comprehensive reference for all public API endpoints ex
     - `status` (str): Response status
     - `data` (BackendData): Contains message_id, question, framed_question, intent, glossary, answer, dashboards, sql_query, exec_time, etc.
   - `sql_outputs`: List of SQL query results grouped by sub-master
-    - Each group contains `sub_master` (str) and `queries` array with SQLQueryResult objects
+    - Each group contains `group_label` (str) and `queries` array with SQLQueryResult objects
     - SQLQueryResult includes: user_query, sql_query, response, assumptions, status, error (if any), is_empty flag
   - `summary_response`: LLM-generated summary with intelligent scaling (SummaryResponse object)
     - `answer`: User-facing text with intelligently scaled numeric values (preserves years/quarters/months)
@@ -52,6 +52,8 @@ This document provides a comprehensive reference for all public API endpoints ex
   - Follow-up query detection and context bundle processing
   - Token exchange (Okta-to-Microsoft) for Databricks access
   - Fallback responses for authentication failures
+  - **Conditional Critical Analysis:** The `critical_analysis` field in `summary_response` is only included when issues are detected (SQL adherence failures, execution errors, or warnings). When all queries pass without issues, this field is omitted to keep the response payload clean.
+  - **Persistent Critical Analysis:** The `critical_analysis` field in each query within `sql_outputs` is always present regardless of issues, providing detailed per-query analysis for debugging and monitoring.
 - **Example Request:**
 
 ```json
@@ -62,6 +64,47 @@ This document provides a comprehensive reference for all public API endpoints ex
   "message_id": "msg001",
   "show_summary": true,
   "schema_name": "sem_glbl_fincl_cpgpt_dev"
+}
+```
+
+- **Example Response (Partial):**
+```json
+{
+  "backend_response": {
+    "status": "success",
+    "data": {
+      "message_id": "msg001",
+      "question": "What is the growth of NR in Europe sector in Dec YTD 2024?",
+      "framed_question": "Retrieve Net Revenue growth for Europe sector in December YTD 2024",
+      "intent": "analytics",
+      "scenario": "Financial Analysis",
+      "answer": "Query processed successfully"
+    }
+  },
+  "sql_outputs": [
+    {
+      "group_label": "1",
+      "queries": [
+        {
+          "sql_query_label": "1.1",
+          "user_query": "Retrieve Net Revenue for Europe sector in Dec YTD 2024",
+          "sql_query": "SELECT SUM(AMT) as net_revenue FROM fact_table WHERE geography='Europe' AND period='Dec YTD 2024'",
+          "status": "success",
+          "response": {...},
+          "is_empty": false
+        }
+      ]
+    }
+  ],
+  "summary_response": {
+    "answer": "Net Revenue in Europe sector for Dec YTD 2024 shows..."
+  },
+  "time_taken": {
+    "total_backend_time": 1.23,
+    "sql_exec_time": 0.45,
+    "summary_api_time": 0.67,
+    "token_exchange_time": 0.12
+  }
 }
 ```
 
@@ -177,17 +220,14 @@ This document provides a comprehensive reference for all public API endpoints ex
 ### llama_run.py
 
 - **Location:** `runnables/llama_run.py`
-- **Description:** Command-line script to execute a prompt against the Llama model (PepXLlama) using project context7 configuration.
-- **Input Files Required:**
-  - `runnables/prompt.txt`: Contains the prompt to send to the Llama model (must be created manually).
-  - `runnables/token.txt`: Contains the bearer token for authentication (must be created manually).
-  - Both files are ignored by git and must not be tracked in version control.
+- **Description:** Command-line script to execute a prompt against the Llama model (PepXLlama) using project configuration.
 - **Usage:**
-  - Run from terminal: `python runnables/llama_run.py`
-  - The script will read the prompt and token from the above files.
-  - If either file is missing or empty, a clear error message is printed and the script exits.
+  - Run from terminal: `python runnables/llama_run.py "Your prompt here"`
+  - Or run and enter a prompt interactively if no argument is provided.
+- **Authentication:**
+  - Uses bearer token from environment variable `LLAMA_BEARER_TOKEN` (defaults to `test-token` for local testing).
 - **Logging:**
-  - Uses Loguru logger for structured logging (token is never logged).
+  - Uses Loguru logger for structured logging.
 - **Output:**
   - Prints the LLM response to the console. The response structure matches the `SummaryResponse` schema documented in `docs/schemas.md`.
 - **Error Handling:**

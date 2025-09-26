@@ -1,6 +1,7 @@
 import json
 import numbers
 import time
+import traceback
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -9,6 +10,7 @@ import pandas as pd
 from app.models.query import BackendResponse, QueryPayload
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
+from app.utils.prompt_periodic_update import PromptManager
 
 
 class BackendCallEvaluator:
@@ -23,6 +25,8 @@ class BackendCallEvaluator:
     ) -> Tuple[bool, Optional[str], Dict[str, Any]]:
         # Initialize defaults
         is_backend_call_needed = True
+        seeking_help = False
+        follow_up = False
         rephrased_query = self.payload.query
         context_bundle = {}
 
@@ -136,14 +140,15 @@ class BackendCallEvaluator:
         # Check if there are any dataframes with rows
         dataframes_present = any(isinstance(df, pd.DataFrame) and not df.empty for group_dfs in context_bundle.get("previous_dataframes", {}).values() for df in group_dfs.values())
         previous_response_type = context_bundle.get("previous_backend_response", {}).get("response_type")
+        self.logger.debug(f"AI Help : Checking if backend call is needed where {dataframes_present} and {previous_response_type}")
 
-        exclude_intent = ["ambiguity_clarification", "dashboard"]
-
-        if dataframes_present and previous_response_type not in exclude_intent:
+        # if dataframes_present and previous_response_type not in exclude_intent:
+        if dataframes_present and previous_response_type in ["sql", "complex_metrics_sql"]:
             # Prepare LLM prompt
-            llm_prompt = self.should_call_backend_prompt(
+            llm_prompt = await self.should_call_backend_prompt(
                 query=self.payload.query,
                 context_bundle=context_bundle,
+                logger=self.logger
             )
             self.logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
 
@@ -168,6 +173,7 @@ class BackendCallEvaluator:
                 try:
                     llm_decision = json.loads(llm_response_str.strip().strip("`"))
                     is_backend_call_needed = llm_decision.get("backend_call_needed", True)
+                    seeking_help = llm_decision.get("seeking_help", False)
                     rephrased_query = llm_decision.get("rephrased_query") or self.payload.query
                 except json.JSONDecodeError as e:
                     self.logger.error(f"Failed to parse LLM response as JSON: {e}")
@@ -175,70 +181,57 @@ class BackendCallEvaluator:
             else:
                 raise ValueError("LLM response missing or not a string.")
 
-        if is_backend_call_needed:
+        # Check if user's intent is to seek help; if yes, then process for response
+        ai_help = AIHelper(self.auth_token, self.logger, not seeking_help)
+        ai_help_response = await ai_help.process_query_for_help(schema=self.payload.schema_name,user_query=self.payload.query)
+        self.logger.debug(f"AI Help : process_query_for_help response: {ai_help_response}")
+
+        if ai_help_response:
+            context_bundle["ai_help_response"] = ai_help_response
+            context_bundle["response_type"] = "ai_help"
+
+        if is_backend_call_needed or seeking_help:
             follow_up = False
         else:
             follow_up = True
+
         return follow_up, rephrased_query, context_bundle
 
-    def should_call_backend_prompt(
+    async def should_call_backend_prompt(
         self,
         query: str,
         context_bundle: Dict[str, Any],
+        logger,
     ) -> str:
-        return f"""
-            You are a reasoning assistant helping determine whether a backend (e.g., SQL) call is necessary to answer a user's latest question.
 
-            The user's latest question:
-            "{query}"
+        schema = self.payload.schema_name
+        try:
+            prompt_template_manager = PromptManager(logger)
+            prompts = await prompt_template_manager.get_prompt(
+                    schema=schema,
+                    prompt_types=["backend_call_check_prompt"]
+                )
+            prompt_template =  prompts[0].get("prompt_template")
 
-            The previous user question:
-            "{context_bundle.get("previous_user_query", "")}"
+            prompt = prompt_template.format(
+                        query=query,
+                        previous_user_query=context_bundle.get("previous_user_query", ""),
+                        previous_rephrased_query=context_bundle.get("previous_rephrased_query", ""),
+                        prompt_lines=context_bundle.get("prompt_lines", "")
+                    )
+        except Exception as e:
+            logger.error(f"Error in Backend Call check prompt generation, {str(e)}")
+            traceback.print_exc()
+            raise Exception(e)         
 
-            The previous user rephrased query:
-            "{context_bundle.get("previous_rephrased_query", "")}"
 
-            The dataframes previously extracted and processed (with descriptions):
-            "{context_bundle.get("prompt_lines", "")}"
 
-            Your task:
-            1. Decide whether the latest user question requires a new backend call or can be answered using the previous assistant response.
-            2. If the question **can be answered without** another backend call:
-            - Respond with the following JSON:
-                {{
-                "backend_call_needed": false,
-                "rephrased_query": "<a fully self-contained and contextually complete version of the user's latest question>"
-                }}
-            3. If the question **requires a new backend call**:
-            - Respond with the following JSON:
-                {{
-                "backend_call_needed": true
-                }}
-
-            Guidelines:
-            - Only use context from the **previous user query** when rephrasing. Do **not** use values or data from the assistant's previous answer.
-            - Do **not** mention SQL, databases, or the backend in your response.
-            - Do **not** include any explanation — only return the required JSON.
-            - Sometimes questions are just rephrased in a different tone or language; these queries do not require a backend call.
-            - If the question is wrt to scaling, i.e., output in thousands, millions, billions, absolute etc., we NEED a backend call.
-
-            Example:
-
-            Previous user query: "What is the net revenue of Pepsi in 2024 by country?"  
-            Assistant response: *(returns a table of revenue by country)*  
-            Current user query: "What is the sum of it?"  
-            → Rephrased query: "What is the total net revenue for Pepsi in 2024 across all countries?"
-
-            ** Critical **
-            • If a query/conversation contains terms in quotes, the rephrased query must retain those terms exactly as they appear, including the quotes and word order.
-            • If you encounter terms separated by / (e.g., food/bev/dairy), treat them as a single term or single unit rather than splitting them. Do not interpret the / as a delimiter indicating separate terms.
-
-            Respond with a valid JSON only — do not wrap your response in quotes, code blocks, or markdown.
-        """
+        return prompt
 
 
 async def process_previous_messages(
     auth_token: str,
+    schema: str,
     query: str,
     rephrased_query: str,
     context_bundle,
@@ -252,6 +245,7 @@ async def process_previous_messages(
 
         calc_result, _ = await process_calculations_for_follow_up(
             auth_token=auth_token,
+            schema=schema,
             data=final_prompt,
             dataframes=context_bundle.get("previous_dataframes", None),
             logger=logger,
@@ -267,82 +261,24 @@ async def process_previous_messages(
     )
 
 
-async def process_calculations_for_follow_up(auth_token, data, dataframes, logger):
-    prompt = f"""
-        You are an expert data analyst assistant. You help generate valid and precise Pandas expressions for follow-up analysis using previously provided tabular data and user queries.
+async def process_calculations_for_follow_up(auth_token, schema, data, dataframes, logger):
+    
+    try:
+        prompt_template_manager = PromptManager(logger)
+        prompts = await prompt_template_manager.get_prompt(
+                    schema=schema,
+                    prompt_types=["backend_call_follow_up_math_prompt"]
+                )
+        prompt_template = prompts[0].get("prompt_template")
+        prompt = prompt_template.format(
+                 data=data
+                )        
 
-        ---
-
-        **Input Structure:**
-
-        - The input contains **one or more groups**, each starting with a header: ### group: <group_label>
-        - Each group includes:
-            - One or more dataframes, each described as follows:
-                - A description line:
-                    ```
-                    # this dataframe represents: <description>
-                    ```
-                - A dataframe name line:
-                    ```
-                    # dataframe name: dfX
-                    ```
-                - A printed preview of the dataframe (from `df.to_string()`).
-        - A goal line:
-            ```
-            # Goal: Answer the following question from the table(s) above.
-            <natural language question>
-            ```
-
-        ---
-
-        **Your Tasks:**
-
-        For each group:
-
-        1. Understand the provided dataframes and their descriptions. The dataframes (`df1`, `df2`, etc.) correspond exactly to these tables.
-        2. Analyze the follow-up question related to the group(s) carefully. The question may refer to totals, comparisons, percentages, filters, or combining data from multiple groups.
-        3. Generate valid Pandas code that uses the provided dataframe names (e.g., `df1`, `df2`, ...).
-        4. Assume `pandas as pd` and that the dataframes are already defined.
-
-        ---
-
-        **Pandas Expression Rules (follow these precisely):**
-
-        - Use `.sum()` to calculate the total of a numeric column.
-        - Use `.mean()` to calculate the average.
-        - Use `.str.contains('...')` to filter rows by text (case-sensitive unless stated).
-        - Use `== '...'` for exact value matches in string columns.
-
-        - For comparisons between groups:
-        - Use `df1['col'] - df2['col']` for absolute differences.
-        - Use `((df1['col'] - df2['col']) / df2['col']) * 100` for percentage change.
-        - Use `(df1['col'] / df2['col']) * 100` for ratio or composition.
-
-        - Always use square brackets for column names, e.g., `df1['Net_Revenue']`.
-        - If the question asks for **total net revenue** (e.g., "sum of all net revenue"), and the DataFrame is already grouped (e.g., by 'BU'), **do not filter by 'BU'** — just sum the numeric column directly:
-        - Correct: `df1['Net_Revenue'].sum()`
-        - Incorrect: `df1[df1['BU'] == 'BU']['Net_Revenue'].sum()`
-        - Do not modify data for scaling-related questions (e.g., output in thousands, millions). Simply return the original dataframe(s), such as 'df1'.
-        - Always align with the goal described in the Input Data section when generating pandas expressions.
-        - Never fabricate pandas expressions — only use logic explicitly mentioned in the query.
-        - If the answer is directly available from the dataframe(s), return them as-is (e.g., 'df1') without modification.
-
-        ---
-
-        **Output Format (required):**
-
-        Respond with **only** a valid JSON object using this structure:
-
-        {{"suggested_expression": "<VALID_PANDAS_EXPRESSION>"}}
-
-        - Do not include any comments, markdown, line breaks, or explanation.
-        - The output should be a single-line JSON object that can be parsed directly by `json.loads()`.
-
-        ---
-
-        **Input Data:**  
-        {data}
-        """
+    except Exception as e:
+        logger.error(f"Error in backend call follow up math prompt generation, {str(e)}")
+        traceback.print_exc()
+        raise Exception(e) 
+ 
 
     start_time = time.time()
     llama = PepXLlama(
@@ -471,3 +407,134 @@ def safe_float(val):
     if isinstance(val, numbers.Number):
         return float(val) if np.isfinite(val) else None
     return None
+
+
+class AIHelper:
+    def __init__(self, auth_token, logger, check_for_help_intent=False):
+        self.auth_token = auth_token
+        self.logger = logger
+        self.check_for_help_intent = check_for_help_intent
+
+    async def process_unprofessional_query(self, schema:str,user_query: str):
+        self.logger.info("AI Help : Processing unprofessional query")
+        unprofessional_query_prompt = await self._get_unprofessional_query_response_prompt(schema=schema,query=user_query)
+        unprofessional_query_response = await self._call_llm_service(unprofessional_query_prompt)
+        self.logger.info(f"AI Help : process_unprofessional_query type {type(unprofessional_query_response)}; response: {unprofessional_query_response}")
+        if not unprofessional_query_response:
+            return "Unable to provide help response to this query."
+
+        return unprofessional_query_response
+
+    async def process_query_for_help(self,schema:str, user_query: str) -> str:
+        if self.check_for_help_intent:
+            help_intent_prompt = await self._is_user_seeking_help_prompt(schema=schema,query=user_query)
+            help_intent_response = await self._call_llm_service(help_intent_prompt)
+            self.logger.debug(f"AI Help : Response from Intent recognition {help_intent_response}")
+            if (not help_intent_response) or ("false" in help_intent_response):
+                return None
+
+        self.logger.debug("AI Help : Sending the prompt to Llama for Help related response !")
+        help_prompt = await self._get_help_response_prompt(schema=schema,query=user_query)
+        self.logger.debug("Help Prompt",help_prompt)
+        help_response = await self._call_llm_service(help_prompt)
+
+        if not help_response:
+            return "Unable to provide help response to this query."
+        return help_response
+
+    async def _call_llm_service(self, llm_prompt: str) -> Dict:
+        self.logger.debug(f"AI Help : Sending the prompt to Llama: \n{llm_prompt}")
+
+        # LLM invocation
+        start_llm_timer = time.time()
+        restricted_llm = PepXLlama(
+            bearer_token=self.auth_token,
+            max_token=3000,
+            temperature=0,
+            top_n=1,
+            logger=self.logger,
+        )
+        llm_decision_raw = await restricted_llm.invoke(llm_prompt)
+        llm_response_time = time.time() - start_llm_timer
+
+        self.logger.debug(f"AI Help : LLM Response Time: {llm_response_time}")
+        self.logger.debug(f"AI Help : Raw response from Llama 3.3 (raw) :: {type(llm_decision_raw)} :: {llm_decision_raw.get('response', None)}")
+
+        return llm_decision_raw.get("response", None)
+
+    async def _is_user_seeking_help_prompt(self, schema:str, query: str) -> str:
+
+        try:
+            prompt_template_manager = PromptManager(self.logger)
+            prompts = await prompt_template_manager.get_prompt(
+                        schema=schema,
+                        prompt_types=["aihelp_user_seeking_help_prompt"]
+                    )
+            prompt_template = prompts[0].get("prompt_template")
+            intent_prompt = prompt_template.format(
+                    query=query
+                    )        
+            
+            return intent_prompt
+
+        except Exception as e:
+            self.logger.error(f"Error in 'aihelp_user_seeking_help_prompt' prompt generation, {str(e)}")
+            traceback.print_exc()
+            
+       
+
+    async def _get_help_response_prompt(self, schema:str,query: str) -> str:
+        ai_help_file_path = "docs/aihelp.md"
+        ai_help_content = ""
+
+        try:
+            with open(ai_help_file_path, "r", encoding='utf-8') as f:
+                ai_help_content = f.read()
+
+            prompt_template_manager = PromptManager(self.logger)
+            prompts = await prompt_template_manager.get_prompt(
+                        schema=schema,
+                        prompt_types=["aihelp_help_response_prompt"]
+                        )
+            prompt_template = prompts[0].get("prompt_template")
+            prompt = prompt_template.format(
+                        ai_help_content=ai_help_content,
+                        query=query
+                     )
+            self.logger.debug(f"AI Help : Help Response Prompt generated \n {prompt}")         
+            return prompt         
+
+        except FileNotFoundError:
+            self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
+            raise
+        except Exception as e:
+            self.logger.info(f"AI Help : An error occurred: {e}")
+            self.logger.error(f"Error in 'aihelp_help_response_prompt' prompt generation, {str(e)}")
+            traceback.print_exc()
+
+    async def _get_unprofessional_query_response_prompt(self,schema:str, query: str) -> str:
+        ai_help_file_path = "docs/aihelp.md"
+        ai_help_content = ""
+
+        try:
+            with open(ai_help_file_path, "r", encoding='utf-8') as f:
+                ai_help_content = f.read()
+            
+            prompt_template_manager = PromptManager(self.logger)
+            prompts = await prompt_template_manager.get_prompt(
+                    schema=schema,
+                    prompt_types=["aihelp_unprofessional_query_response_prompt"]
+                    )   
+            prompt_template = prompts[0].get("prompt_template")
+            prompt = prompt_template.format(
+                    ai_help_content=ai_help_content,
+                    query=query
+                    )
+            return prompt
+        except FileNotFoundError:
+            self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
+        except Exception as e:
+            self.logger.info(f"AI Help : An error occurred: {e}")
+            self.logger.error(f"Error in 'aihelp_unprofessional_query_response_prompt' prompt generation, {str(e)}")
+            traceback.print_exc()
+
