@@ -4,6 +4,11 @@ import traceback
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
+from uuid import uuid4 as uuid
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+
 from app.controller.query_controller import QueryExecutionPipeline
 from app.models.query import (
     ErrorResponse,
@@ -21,7 +26,6 @@ from app.utils.warehouse import send_simple_query
 settings = get_settings()
 router = APIRouter()
 
-
 @router.post(
     "/api/v2/execute_query",
     response_model=FinalResponse,
@@ -37,6 +41,7 @@ async def execute_query(
     logger = get_logger()
     logger.transaction_id = payload.conversation_id
     transaction_context.set(payload.conversation_id)
+    payload.message_id = str(payload.message_id or uuid())
     user_context.set(userid)
     logger.info(f"Executing query : {payload.query}")
     message = "The server has encountered an issue. Please try again after some time or rephrase the query."

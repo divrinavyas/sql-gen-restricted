@@ -75,6 +75,7 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 - `chart_type` (str, optional): Recommended chart type
 - `chart_data` (str, optional): Chart data (unscaled for accuracy)
 - `framed_query` (str, optional): Processed query
+- `critical_analysis` (str, optional): **CONDITIONAL** Critical analysis summary - only included when issues are detected in SQL generation or execution
 - `scaling_metadata` (Dict[str, Any], optional): Metadata about scaling applied
   - `primary_scale` (str): Primary scale used (Thousands/Millions/Billions/Absolute)
   - `scaled_values_count` (int): Number of values that were scaled
@@ -85,6 +86,12 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
   - `calculations` (str): Original calculation text
   - `chart_data` (str): Original chart data
   - `original_answer` (str): Answer before scaling was applied
+
+**Critical Analysis Behavior:**
+- The `critical_analysis` field is **only included** when issues are detected in SQL generation or execution
+- Issues include: SQL adherence failures (FAIL/PARTIAL/ERROR/UNKNOWN), SQL execution errors, or critical issues count > 0
+- When no issues are detected, the field is omitted from the response to keep the payload clean
+- This differs from `sql_outputs` where `critical_analysis` is always present for each query
 
 **Scaling Behavior:**
 - Only the `answer` field receives intelligent text scaling
@@ -118,7 +125,7 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 ### QueryExecutionPipelineResponse
 **Internal pipeline response structure**
 - `backend_response` (BackendResponse): Backend processing results
-- `sql_outputs` (list[Any], default: []): SQL execution outputs with critical analysis
+- `sql_outputs` (list[Any], default: []): SQL execution outputs
   - Each group contains:
     - `group_label` (str): Group identifier
     - `queries` (list): List of SQL queries with results
@@ -129,83 +136,15 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
         - `status` (str): Execution status
         - `response` (DataFrame|None): Query results
         - `is_empty` (bool): Whether results are empty
-        - `critical_analysis` (dict): **ENHANCED** Combined critical analysis for this SQL query
-          - `sql_generation_analysis` (dict): Analysis of SQL query adherence to requirements
-            - `adherence_score` (str): "PASS", "PARTIAL", "FAIL", "UNKNOWN", or "ERROR"
-            - `analysis_details` (str): Detailed analysis explanation
-            - `issues_found` (list[str]): List of identified issues
-            - `recommendations` (list[str]): List of improvement suggestions
-            - `scenario` (str|None): Business scenario context
-            - `report_type` (str|None): Report type context
-          - `sql_execution_analysis` (dict): Analysis of SQL execution output errors
-            - `has_errors` (bool): Whether errors were detected
-            - `error_types` (list[str]): Types of errors found
-            - `error_details` (str): Detailed error analysis
-            - `impact_assessment` (str): Assessment of error impact on results
-            - `status` (str): Execution status
-            - `is_empty` (bool): Whether the result set is empty
 - `summary_response` (SummaryResponse, default: {}): Summary data
 - `time_taken` (dict[str, Any]): Execution timing metrics
 
 ### FinalResponse
 **Final API response structure for `/api/v2/execute_query`**
 - `backend_response` (BackendResponse): Backend processing results
-- `sql_outputs` (list, optional, default: []): SQL query results with critical analysis (same structure as QueryExecutionPipelineResponse)
+- `sql_outputs` (list, optional, default: []): SQL query results (same structure as QueryExecutionPipelineResponse)
 - `summary_response` (SummaryResponse): LLM-generated summary
 - `time_taken` (dict, optional, default: {}): Execution timing metrics
-
----
-
-## Critical Analysis Schemas (`app/models/critical_analysis.py`)
-
-### SQLCriticalAnalysis
-**Combined critical analysis structure for SQL outputs containing both generation and execution analysis**
-- `sql_generation_analysis` (dict, optional): Analysis of SQL query adherence to requirements (SQL Generation Analysis)
-  - Contains same fields as SQLQueryAnalysis mapped to dict format
-- `sql_execution_analysis` (dict, optional): Analysis of SQL execution outputs for errors and issues (SQL Execution Analysis)
-  - Contains same fields as SQLOutputAnalysis mapped to dict format
-
-### SQLQueryAnalysis
-**Analysis result for individual SQL query adherence**
-- `subquery` (str): The subquery being analyzed
-- `scenario` (str, optional): The scenario context
-- `report_type` (str, optional): The report type context  
-- `sql` (str): The SQL query being analyzed
-- `adherence_score` (str): SQL adherence assessment ("PASS", "PARTIAL", or "FAIL")
-- `analysis_details` (str): Detailed analysis of SQL adherence
-- `issues_found` (list[str], default: []): List of specific issues identified
-- `recommendations` (list[str], default: []): Recommended improvements
-
-### SQLOutputAnalysis
-**Analysis result for SQL execution output errors**
-- `query_label` (str): Label of the SQL query
-- `user_query` (str): Original user query
-- `sql_query` (str): The SQL query executed
-- `has_errors` (bool): Whether errors were detected
-- `error_types` (list[str], default: []): Types of errors found
-- `error_details` (str): Detailed error analysis
-- `impact_assessment` (str): Assessment of error impact on results
-- `status` (str): Execution status
-- `is_empty` (bool, default: False): Whether the result set is empty
-
-### CriticalAnalysisResult
-**Complete critical analysis result containing both SQL and output analysis**
-- `sql_query_analysis` (list[SQLQueryAnalysis], default: []): Analysis of SQL query adherence
-- `sql_output_analysis` (list[SQLOutputAnalysis], default: []): Analysis of SQL execution outputs for errors
-- `overall_assessment` (str): Overall quality assessment
-- `critical_issues_count` (int, default: 0): Number of critical issues found
-- `warnings_count` (int, default: 0): Number of warnings found
-- `recommendations` (list[str], default: []): High-level recommendations for improvement
-- `analysis_metadata` (dict[str, Any], default: {}): Metadata about the analysis process
-
-### AnalysisPromptData
-**Data structure for constructing analysis prompts**
-- `subquery` (str): The subquery being analyzed
-- `scenario` (str, optional): Business scenario context
-- `report_type` (str, optional): Report type context
-- `sql` (str): SQL query content
-- `query_label` (str, optional): Query identifier
-- `user_query` (str, optional): Original user query
 
 ---
 
