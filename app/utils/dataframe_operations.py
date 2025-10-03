@@ -95,6 +95,13 @@ def align_dataframes(df1: pd.DataFrame, df2: pd.DataFrame) -> Tuple[pd.DataFrame
     df1_aligned = df1_aligned.reindex(all_indices)
     df2_aligned = df2_aligned.reindex(all_indices)
 
+    # Fill numeric columns with 0 instead of NaN
+    numeric_cols_df1 = df1_aligned.select_dtypes(include=['float64', 'float32', 'int64', 'int32']).columns
+    numeric_cols_df2 = df2_aligned.select_dtypes(include=['float64', 'float32', 'int64', 'int32']).columns
+
+    df1_aligned[numeric_cols_df1] = df1_aligned[numeric_cols_df1].fillna(0)
+    df2_aligned[numeric_cols_df2] = df2_aligned[numeric_cols_df2].fillna(0)
+
     # Fill in the non-float columns using the mapping
     for col in common_non_float_cols:
         df1_aligned[col] = df1_aligned.index.map(lambda x: all_key_mappings[x][col])
