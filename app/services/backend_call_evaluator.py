@@ -2,7 +2,7 @@ import json
 import numbers
 import time
 import traceback
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -10,8 +10,8 @@ import pandas as pd
 from app.models.query import BackendResponse, QueryPayload
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
-from app.services.universal_data_analyzer import UniversalDataAnalyzer
 from app.utils.prompt_periodic_update import PromptManager
+from app.utils import clean_json_response
 
 
 class BackendCallEvaluator:
@@ -415,37 +415,40 @@ class AIHelper:
         self.auth_token = auth_token
         self.logger = logger
         self.check_for_help_intent = check_for_help_intent
-        self.data_analyser = UniversalDataAnalyzer(logger)
 
     async def process_unprofessional_query(self, schema:str,user_query: str):
         self.logger.info("AI Help : Processing unprofessional query")
         unprofessional_query_prompt = await self._get_unprofessional_query_response_prompt(schema=schema,query=user_query)
         unprofessional_query_response = await self._call_llm_service(unprofessional_query_prompt)
-        unprofessional_query_response = self.data_analyser.clean_json_response(unprofessional_query_response)
+        unprofessional_query_response = clean_json_response(unprofessional_query_response)
+        unprofessional_query_response = unprofessional_query_response.get("answer", "")
         self.logger.info(f"AI Help : process_unprofessional_query type {type(unprofessional_query_response)}; response: {unprofessional_query_response}")
         if not unprofessional_query_response:
             return "Unable to provide help response to this query."
 
         return unprofessional_query_response
 
-    async def process_query_for_help(self,schema:str, user_query: str) -> str:
+    async def process_query_for_help(self,schema:str, user_query: str) -> Union[str, None]:
         if self.check_for_help_intent:
             help_intent_prompt = await self._is_user_seeking_help_prompt(schema=schema,query=user_query)
             help_intent_response = await self._call_llm_service(help_intent_prompt)
-            help_intent_response = self.data_analyser.clean_json_response(help_intent_response)
-            self.logger.debug(f"AI Help : Response from Intent recognition {help_intent_response}")
-            if (not help_intent_response) or ("false" in help_intent_response):
+            help_intent_response = clean_json_response(help_intent_response)
+            is_seeking_help = help_intent_response.get("seeking_help", False)
+            self.logger.debug(f"AI Help : Response from Intent recognition {is_seeking_help}")
+            if not is_seeking_help:
                 return None
 
-        self.logger.debug("AI Help : Sending the prompt to Llama for Help related response !")
-        help_prompt = await self._get_help_response_prompt(schema=schema,query=user_query)
-        self.logger.debug("Help Prompt",help_prompt)
-        help_response = await self._call_llm_service(help_prompt)
-        help_response = self.data_analyser.clean_json_response(help_response)
-
-        if not help_response:
+        try:
+            self.logger.debug("AI Help : Sending the prompt to Llama for Help related response !")
+            help_prompt = await self._get_help_response_prompt(schema=schema,query=user_query)
+            self.logger.debug("Help Prompt",help_prompt)
+            help_response = await self._call_llm_service(help_prompt)
+            help_response = clean_json_response(help_response)
+            help_response = help_response.get("answer", "")
+            return help_response
+        except Exception as e:
+            self.logger.error(f"AI Help : Error in processing help response {str(e)}")
             return "Unable to provide help response to this query."
-        return help_response
 
     async def _call_llm_service(self, llm_prompt: str) -> Dict:
         self.logger.debug(f"AI Help : Sending the prompt to Llama: \n{llm_prompt}")
