@@ -9,7 +9,7 @@ from urllib.parse import quote
 from app.utils import constants
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
-from app.utils.security_validator import validate_response_data
+from app.utils.security_validator import validate_identifier_value, validate_response_data
 from app.utils.timed_request_sdvs import timed_request
 
 settings = get_settings()
@@ -334,9 +334,10 @@ class SDVSV2:
                 )
 
                 encoded_glossary_id = quote(glossary_id, safe="")
+                encoded_schema = quote(validate_identifier_value(schema, "schema_name"), safe="")
                 response = await timed_request(
                     "DELETE",
-                    f"{DELETE_TERMS_API_URL}?name={encoded_glossary_id}&schema_name={schema}",
+                    f"{DELETE_TERMS_API_URL}?name={encoded_glossary_id}&schema_name={encoded_schema}",
                     headers={"x-user-email": "DVS"},
                     logger=logger,
                 )
@@ -423,9 +424,10 @@ class SDVSV2:
                     }
                 )
 
+                safe_schema = quote(validate_identifier_value(schema, "schema_name"), safe="")
                 response = await timed_request(
                     "POST",
-                    KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/{schema}/update-tables-columns",
+                    KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/{safe_schema}/update-tables-columns",
                     payload={
                         "tables": json.loads(tables),
                         "action_ref": json.loads(action_ref),
@@ -471,9 +473,10 @@ class SDVSV2:
                     }
                 )
 
+                safe_schema = quote(validate_identifier_value(schema, "schema_name"), safe="")
                 response = await timed_request(
                     "POST",
-                    KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/{schema}/update-domain-values",
+                    KNOWLEDGE_GRAPH_HOST + f"/api/v1/db/{safe_schema}/update-domain-values",
                     payload={
                         "tables": json.loads(tables),
                         "action_ref": json.loads(action_ref),
@@ -600,9 +603,9 @@ class SDVSV2:
             output = {}
 
             for schema_obj in schemas:
-                catalog = schema_obj["catalog_name"]
-                schema = schema_obj["schema_name"]
-                config = schema_obj["config_name"]
+                catalog = validate_identifier_value(schema_obj["catalog_name"], "catalog_name")
+                schema = validate_identifier_value(schema_obj["schema_name"], "schema_name")
+                config = validate_identifier_value(schema_obj["config_name"], "config_name")
 
                 if os.getenv("KEYVAULT_ENV") in ["TEST-", ""]:
                     microsoft_token = settings.databricks_access_token
@@ -1047,9 +1050,9 @@ class SDVSV2:
             kg_schemas = await self.get_schema(logger)
 
             for schema_obj in schemas:
-                catalog = schema_obj["catalog_name"]
-                schema = schema_obj["schema_name"]
-                config = schema_obj["config_name"]
+                catalog = validate_identifier_value(schema_obj["catalog_name"], "catalog_name")
+                schema = validate_identifier_value(schema_obj["schema_name"], "schema_name")
+                config = validate_identifier_value(schema_obj["config_name"], "config_name")
 
                 if schema not in kg_schemas["schemas"]:
                     raise ValueError(f"Schema {schema} not found in Knowledge Graph.")
@@ -1237,9 +1240,10 @@ class SDVSV2:
                     }
                 )
 
+                safe_schema = quote(validate_identifier_value(schema, "schema_name"), safe="")
                 kg_response = await timed_request(
                     "GET",
-                    KNOWLEDGE_GRAPH_HOST + f"/api/v2/sdvs/{schema}/validation",
+                    KNOWLEDGE_GRAPH_HOST + f"/api/v2/sdvs/{safe_schema}/validation",
                     params={"validation_type": validation_type},
                     payload={"user_id": user_email},
                     headers={"x-user-email": "DVS"},
