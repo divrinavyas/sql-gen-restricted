@@ -153,9 +153,6 @@ class BackgroundReflectionService:
                     "timestamp": datetime.now().isoformat()
                 }
 
-            print("===== WebSocket Message =====")
-            print(websocket_message)
-
             # Send via WebSocket with auto_close=False for reflection notifications
             success = await connection_manager.send_notification(
                 user_id=user_email,
@@ -541,7 +538,6 @@ Example of INCORRECT output (do not do this):
                 raise Exception(f"Conversation {conversation_id} not found")
 
             conversation = conversations[0]
-            print("conversation found")
             messages = conversation.get("messages", [])
 
             # Find the assistant message with matching message_id
@@ -557,7 +553,6 @@ Example of INCORRECT output (do not do this):
                 )
                 raise Exception(f"Assistant message {message_id} not found")
 
-            print("message found")
             # Update the message content to add reflections
             # The reflections should be added at content.summary_response.reflections
             if "content" not in messages[message_index]:
@@ -577,10 +572,6 @@ Example of INCORRECT output (do not do this):
             update_operation = {
                 "$set": {"messages": messages}
             }
-
-            print("===== Updated message with reflections =====")
-            print(messages)
-            print("============================================")
 
             await mongo_adapter.update_document(
                 collection_name=MongoCollections.CHAT_HISTORY_COLLECTION.value,
@@ -634,7 +625,7 @@ Example of INCORRECT output (do not do this):
         # Add final_reflection from LLM with metadata to match other reflections
         if reflection_result.get("status") == "success":
             final_reflection_data = reflection_result.get("final_reflection", {})
-            
+
             # Add metadata fields to match other reflection objects
             final_reflection_with_metadata = {
                 **final_reflection_data,  # issue_found, comment from LLM
@@ -645,7 +636,7 @@ Example of INCORRECT output (do not do this):
                 "message_id": message_id,
                 "reflection_type": "summary"
             }
-            
+
             reflections_dict["final_reflection"] = final_reflection_with_metadata
 
         return reflections_dict
