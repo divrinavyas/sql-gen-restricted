@@ -118,8 +118,6 @@ class BackgroundReflectionService:
                 reflection_result=reflection_result
             )
 
-            print("===== combined results =====")
-            print(combined_result)
             # Save reflection data to MongoDB chat history BEFORE sending WebSocket notification
             try:
                 self.logger.info(
@@ -148,8 +146,7 @@ class BackgroundReflectionService:
                     "data": combined_result,
                     "timestamp": datetime.now().isoformat()
                 }
-            print("***** Websocket message *****")
-            print(websocket_message)
+
 
             # Send via WebSocket with auto_close=False for reflection notifications
             success = await connection_manager.send_notification(
@@ -302,10 +299,6 @@ class BackgroundReflectionService:
 
             timeout = aiohttp.ClientTimeout(total=30)
 
-            print("----- get reflections request -----")
-            print(f"URL: {endpoint_url}")
-            print(f"Headers: {headers}")
-            print(f"Body: {request_body}")
 
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.post(
@@ -320,8 +313,6 @@ class BackgroundReflectionService:
                             f"Successfully fetched reflections for conversation {conversation_id}"
                         )
 
-                        print("----- get reflections response -----")
-                        print(result)
                         return {
                             "status": "success",
                             "data": result,
