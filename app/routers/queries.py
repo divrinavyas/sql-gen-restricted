@@ -1,9 +1,13 @@
 import asyncio
 import time
 import traceback
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+
 from uuid import uuid4 as uuid
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
 
 from app.controller.query_controller import QueryExecutionPipeline
 from app.models.query import (
@@ -13,6 +17,7 @@ from app.models.query import (
     QueryPayload,
 )
 from app.routers import get_bearer_token, get_user_email
+from app.services.response_review_service import get_response_review_service, is_response_review_enabled
 from app.utils.convert_df_to_records import convert_df_to_records
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger, transaction_context, user_context
@@ -28,6 +33,7 @@ router = APIRouter()
 )
 async def execute_query(
     payload: QueryPayload,
+    background_tasks: BackgroundTasks,
     bearer_token: str = Depends(get_bearer_token),
     userid: str = Depends(get_user_email),
 ):
@@ -48,9 +54,7 @@ async def execute_query(
                 logger=logger,
             )
         )
-        pipeline = QueryExecutionPipeline(
-            user_email=userid, auth_token=bearer_token, payload=payload, logger=logger
-        )
+        pipeline = QueryExecutionPipeline(user_email=userid, auth_token=bearer_token, payload=payload, logger=logger)
         query_task = asyncio.create_task(pipeline.execute())
 
         # Wait for warehouse state to complete first
@@ -93,6 +97,24 @@ async def execute_query(
             response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)
             response = FinalResponse(**response_dict)
         logger.info(f"Execution timings : {response.time_taken}")
+
+        # Add background task for response review if enabled
+        if is_response_review_enabled():
+            try:
+                review_service = get_response_review_service(bearer_token)
+                background_tasks.add_task(
+                    review_service.review_response,
+                    response=response,
+                    original_query=payload.query,
+                    user_email=userid,
+                    conversation_id=payload.conversation_id,
+                    bearer_token=bearer_token,
+                )
+                logger.debug(f"Background review task added for conversation {payload.conversation_id}")
+            except Exception as review_error:
+                # Log error but don't fail the main query flow
+                logger.warning(f"Failed to add background review task: {str(review_error)}")
+
         return response
     except Exception as e:
         tb = traceback.format_exc()
@@ -100,9 +122,7 @@ async def execute_query(
         if len(e.args) > 1 and isinstance(e.args[1], str):
             additional_tb = e.args[1]
         full_traceback = f"{tb}\n{additional_tb}" if additional_tb else tb
-        logger.debug(
-            f"Pipeline execution failed, reason {e}. Traceback {full_traceback}"
-        )
+        logger.debug(f"Pipeline execution failed, reason {e}. Traceback {full_traceback}")
 
         # Calculate time taken for error reporting
         total_time = time.time() - start_time
