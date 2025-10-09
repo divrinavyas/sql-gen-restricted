@@ -14,6 +14,7 @@ class ChatHistoryManager:
     class Role(Enum):
         USER = "user"
         ASSISTANT = "assistant"
+        REFLECTIONS = "reflections"
 
     def __init__(
         self,

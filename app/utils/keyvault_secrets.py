@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="allow")
 
     # Application-specific variables
+    port: int = Field(default=6165, description="Application server port")
     qa_backend_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QA-BACKEND-HOSTNAME")
     ingestion_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}TLM")
     cfg_schema: Optional[str] = Field(default=None, validation_alias=f"{ENV}CFG-SCHEMA")
@@ -29,6 +30,7 @@ class Settings(BaseSettings):
     sql_exec_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SQL-EXEC-HOSTNAME")
     summary_service_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SUMMARY-SERVICE-HOSTNAME")
     query_gateway_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}QUERY-GATEWAY-HOSTNAME")
+    sql_gen_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}SQL-GEN-HOSTNAME")
     team_id: Optional[str] = Field(default=None, validation_alias=f"{ENV}PEPGENEX-TEAMID")
     restricted_pepgenx_hostname: Optional[str] = Field(default=None, validation_alias=f"{ENV}RESTRICTED-PEPGENX-HOSTNAME")
     user_id: Optional[str] = Field(default=None, validation_alias=f"{ENV}PEPGENEX-USERID")
@@ -58,6 +60,8 @@ class Settings(BaseSettings):
 
         # First, try to load from environment variables
         env_kwargs = {
+            "port": int(os.getenv("PORT", "6165")),
+            "reflection_service_url": os.getenv("REFLECTION_SERVICE_URL"),
             "qa_backend_hostname": os.getenv(f"{ENV}QA-BACKEND-HOSTNAME"),
             "ingestion_hostname": os.getenv(f"{ENV}TLM"),
             "cfg_schema": os.getenv(f"{ENV}CFG-SCHEMA"),
@@ -65,6 +69,7 @@ class Settings(BaseSettings):
             "security_schema": os.getenv(f"{ENV}SECURITY-SCHEMA"),
             "kg_hostname": os.getenv(f"{ENV}KNOWLEDGE-GRAPH-HOSTNAME"),
             "sql_exec_hostname": os.getenv(f"{ENV}SQL-EXEC-HOSTNAME"),
+            "sql_gen_hostname": os.getenv(f"{ENV}SQL-GEN-HOSTNAME"),
             "summary_service_hostname": os.getenv(f"{ENV}SUMMARY-SERVICE-HOSTNAME"),
             "team_id": os.getenv(f"{ENV}PEPGENEX-TEAMID"),
             "restricted_pepgenx_hostname": os.getenv(f"{ENV}RESTRICTED-PEPGENX-HOSTNAME"),
@@ -107,6 +112,7 @@ class Settings(BaseSettings):
                 "SECURITY-SCHEMA": "security_schema",
                 "KNOWLEDGE-GRAPH-HOSTNAME": "kg_hostname",
                 "SQL-EXEC-HOSTNAME": "sql_exec_hostname",
+                "SQL-GEN-HOSTNAME": "sql_gen_hostname",
                 "SUMMARY-SERVICE-HOSTNAME": "summary_service_hostname",
                 "QUERY-GATEWAY-HOSTNAME": "query_gateway_hostname",
                 "PEPGENEX-TEAMID": "team_id",
