@@ -7,6 +7,8 @@ summary quality analysis.
 """
 
 import asyncio
+import json
+import re
 from datetime import datetime
 from typing import Dict, Any
 
@@ -16,7 +18,7 @@ from app.services import get_ssl_context
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
 from app.utils.keyvault_secrets import get_settings
-from app.utils.mongo_connector import MongoAdapter, MongoCollections
+from app.utils.mongo_connector import MongoAdapter, MongoCollections, QueryBuilder
 from app.utils.websocket_manager import connection_manager
 
 from app.utils.keyvault_secrets import get_settings
@@ -115,7 +117,10 @@ class BackgroundReflectionService:
             # Combine results
             combined_result = self._combine_reflection_results(
                 endpoint_result=endpoint_result,
-                reflection_result=reflection_result
+                reflection_result=reflection_result,
+                user_id=user_email,
+                conversation_id=conversation_id,
+                message_id=message_id
             )
 
             # Save reflection data to MongoDB chat history BEFORE sending WebSocket notification
@@ -139,14 +144,14 @@ class BackgroundReflectionService:
                     f"Failed to save reflection data to MongoDB: {mongo_error}. Continuing with WebSocket notification."
                 )
 
+            # WebSocket message maintains original structure with nested data
             websocket_message = {
                     "type": "summary_reflection_complete",
                     "conversation_id": conversation_id,
                     "message_id": message_id,
-                    "data": combined_result,
+                    "data": combined_result,  # Keep original "data" key for WebSocket
                     "timestamp": datetime.now().isoformat()
                 }
-
 
             # Send via WebSocket with auto_close=False for reflection notifications
             success = await connection_manager.send_notification(
@@ -214,69 +219,6 @@ class BackgroundReflectionService:
             f"Calling /get_reflections endpoint for conversation {conversation_id}, message {message_id}"
         )
 
-        # ========================================================================
-        # UNIT TEST MODE: Return mock data for testing
-        # TODO: Remove this block and uncomment the actual API call below
-        # ========================================================================
-        # self.logger.info("UNIT TEST MODE: Returning mock reflection data")
-        # mock_response = {
-        #     "code": 200,
-        #     "user_id": user_email,
-        #     "conversation_id": conversation_id,
-        #     "message_id": message_id,
-        #     "reflections": {
-        #         "query_decomposition": {
-        #             "issue_found": False,
-        #             "comment": "The output fully complies with the prompt instructions: it decomposes the user query into a single SQL sub-query and a direct calculation, preserves all terms and formatting, and uses the required JSON structure. No omissions or violations are present.",
-        #             "status": "success",
-        #             "timestamp": datetime.now().isoformat(),
-        #             "user_id": user_email,
-        #             "conversation_id": conversation_id,
-        #             "message_id": message_id,
-        #             "reflection_type": "query_decomposition"
-        #         },
-        #         "scenario_tagging": {
-        #             "issue_found": False,
-        #             "comment": "The output correctly tags the sub-query with the 'Actual' scenario as required by the prompt, follows the specified JSON format, and includes all necessary elements. No issues found.",
-        #             "status": "success",
-        #             "timestamp": datetime.now().isoformat(),
-        #             "user_id": user_email,
-        #             "conversation_id": conversation_id,
-        #             "message_id": message_id,
-        #             "reflection_type": "scenario_tagging"
-        #         },
-        #         "reporting_identification": {
-        #             "issue_found": True,
-        #             "comment": "The output includes an extra 'currency' field ('AMT') that was not requested in the prompt. The required output format only specifies 'query', 'sql_scenario', and 'report_type'. All other aspects are correct.",
-        #             "status": "success",
-        #             "timestamp": datetime.now().isoformat(),
-        #             "user_id": user_email,
-        #             "conversation_id": conversation_id,
-        #             "message_id": message_id,
-        #             "reflection_type": "reporting_identification"
-        #         },
-        #         "sql_query_generation": {
-        #             "issue_found": False,
-        #             "comment": "The output fully complies with the prompt: all required joins, filters, fully qualified names, and output format are correct. The assumptions dictionary is accurate and no extraneous or missing elements are present.",
-        #             "status": "success",
-        #             "timestamp": datetime.now().isoformat(),
-        #             "user_id": user_email,
-        #             "conversation_id": conversation_id,
-        #             "message_id": message_id,
-        #             "reflection_type": "sql_query_generation"
-        #         }
-        #     }
-        # }
-        #
-        # return {
-        #     "status": "success",
-        #     "data": mock_response,
-        #     "timestamp": datetime.now().isoformat()
-        # }
-
-        # ========================================================================
-        # ACTUAL API CALL - Uncomment when ready to use real endpoint
-        # ========================================================================
         # Construct the endpoint URL
         base_url = settings.sql_gen_hostname
         endpoint_url = f"{base_url}/api/v1/get_reflections"
@@ -368,15 +310,12 @@ class BackgroundReflectionService:
             # Get reflection prompt from MongoDB
             reflection_prompt_template = await self._get_reflection_prompt_from_db()
 
-
             # Fill prompt with variables
             filled_reflection_prompt = reflection_prompt_template.format(
                 user_query=user_query,
                 summary_prompt=summary_prompt,
                 summary_response=summary_output
             )
-
-
 
             # Use PepXLlama service for reflection
             llm_service = PepXLlama(
@@ -390,10 +329,15 @@ class BackgroundReflectionService:
             # Call LLM for reflection
             reflection_response = await llm_service.invoke(filled_reflection_prompt)
 
+            # Extract the response text
+            response_text = reflection_response.get("response", "")
+
+            # Parse JSON from response (removing code blocks if present)
+            parsed_reflection = self._parse_llm_json_response(response_text)
 
             return {
                 "status": "success",
-                "reflection": reflection_response.get("response", ""),
+                "final_reflection": parsed_reflection,
                 "timestamp": datetime.now().isoformat()
             }
 
@@ -402,6 +346,52 @@ class BackgroundReflectionService:
                 f"Error performing summary reflection for conversation {conversation_id}: {e}"
             )
             raise
+
+    def _parse_llm_json_response(self, response_text: str) -> Dict[str, Any]:
+        """
+        Parse JSON from LLM response, handling code blocks and other formatting.
+
+        Args:
+            response_text: Raw response text from LLM
+
+        Returns:
+            Dict containing parsed JSON
+
+        Raises:
+            json.JSONDecodeError: If JSON cannot be parsed
+        """
+        try:
+            # Remove markdown code blocks if present
+            cleaned_text = response_text.strip()
+
+            # Remove ```json and ``` markers
+            if cleaned_text.startswith("```"):
+                # Find the actual JSON content between code blocks
+                lines = cleaned_text.split("\n")
+                json_lines = []
+                in_code_block = False
+
+                for line in lines:
+                    if line.strip().startswith("```"):
+                        in_code_block = not in_code_block
+                        continue
+                    if in_code_block or not line.strip().startswith("```"):
+                        json_lines.append(line)
+
+                cleaned_text = "\n".join(json_lines).strip()
+
+            # Try to parse JSON
+            parsed = json.loads(cleaned_text)
+            return parsed
+
+        except json.JSONDecodeError as e:
+            self.logger.error(f"Failed to parse LLM JSON response: {e}")
+            self.logger.error(f"Response text was: {response_text}")
+            # Return error structure instead of raising
+            return {
+                "issue_found": None,
+                "comment": f"Failed to parse LLM response: {str(e)}"
+            }
 
     async def _get_reflection_prompt_from_db(self) -> str:
         """
@@ -433,7 +423,7 @@ class BackgroundReflectionService:
             # template = prompt_config[0].get("template")
 
             template = """
-            ## Role & Objective
+## Role & Objective
 You are a **Summary Quality Evaluator**.
 You will receive three inputs:
 1. The actual user query requesting a summary
@@ -466,12 +456,23 @@ Analyze the summary response against both the user query and summary prompt for:
 - Natural language variations in phrasing
 
 ## Output Format
-You must provide your answer in a clean JSON format that can be directly loaded with json.loads() without any modifications. The structure should be:
+CRITICAL: You must return ONLY a raw JSON object. Do NOT wrap it in markdown code blocks or use any backticks.
+Do NOT include ```json or ``` markers.
+Return the JSON directly as plain text.
 
+The JSON structure must be:
 {{
-  "issue_found": true/false,
-  "comment": "<state issue in the summary found (if any) in 2-3 lines>"
+  "issue_found": true or false,
+  "comment": "state issue in the summary found (if any) in 2-3 lines"
 }}
+
+Example of correct output:
+{{"issue_found": false, "comment": "The summary accurately addresses all requirements."}}
+
+Example of INCORRECT output (do not do this):
+```json
+{{"issue_found": false, "comment": "..."}}
+```
             """
             if not template:
                 self.logger.error("Reflection prompt template has no 'template' field")
@@ -492,79 +493,150 @@ You must provide your answer in a clean JSON format that can be directly loaded 
         reflection_data: Dict[str, Any]
     ) -> None:
         """
-        Save reflection data to MongoDB chat history.
+        Update the assistant message in MongoDB to add reflections data.
+
+        Instead of creating a new message, we update the existing assistant message
+        to add the reflections object inside content.summary_response.
 
         Args:
             conversation_id: Conversation identifier
-            message_id: Message identifier (will append '_reflection' to make unique)
+            message_id: Message identifier
             user_email: User's email address
-            reflection_data: Combined reflection data to save
+            reflection_data: Reflections dict to add to assistant message
 
         Raises:
-            Exception: If saving to MongoDB fails
+            Exception: If updating MongoDB fails
         """
         try:
             self.logger.debug(
-                f"Preparing to save reflection data to chat history for conversation {conversation_id}"
+                f"Updating assistant message with reflection data for conversation {conversation_id}"
             )
 
-            # Create ChatHistoryManager instance
-            chat_history_manager = ChatHistoryManager(
-                userid=user_email,
-                conversation_id=conversation_id,
-                chat_title="",  # Not needed for adding messages to existing conversation
-                logger=self.logger
+            # Connect to MongoDB
+            mongo_adapter = MongoAdapter(logger=self.logger)
+            query_builder = QueryBuilder()
+
+            # Build query to find the specific conversation and assistant message
+            query = (
+                query_builder
+                .add_condition("conversationId", "=", conversation_id)
+                .add_condition("userId", "=", user_email)
+                .build()
             )
 
-            # Create unique message_id for reflection by appending '_reflection'
-            reflection_message_id = f"{message_id}_reflection"
-
-            # Persist reflection data as a new message with role "reflections"
-            # This will be stored alongside the user query and assistant response
-            persist_response = await chat_history_manager.persist(
-                role=chat_history_manager.Role.REFLECTIONS.value,
-                message_id=reflection_message_id,
-                content=reflection_data,  # Combined reflection data as content
-                schema_name=""  # Not applicable for reflection data
+            # First, fetch the conversation to locate the assistant message
+            conversations = await mongo_adapter.execute_query(
+                collection_name=MongoCollections.CHAT_HISTORY_COLLECTION.value,
+                query=query,
+                limit=1
             )
 
-            if persist_response.persisted_on_mongo:
-                self.logger.info(
-                    f"Reflection data successfully persisted to MongoDB for conversation {conversation_id}"
+            if not conversations or len(conversations) == 0:
+                self.logger.error(
+                    f"Conversation {conversation_id} not found for user {user_email}"
                 )
-            else:
-                self.logger.warning(
-                    f"Reflection data was not persisted to MongoDB for conversation {conversation_id}"
+                raise Exception(f"Conversation {conversation_id} not found")
+
+            conversation = conversations[0]
+            messages = conversation.get("messages", [])
+
+            # Find the assistant message with matching message_id
+            message_index = None
+            for idx, msg in enumerate(messages):
+                if msg.get("message_id") == message_id and msg.get("role") == "assistant":
+                    message_index = idx
+                    break
+
+            if message_index is None:
+                self.logger.error(
+                    f"Assistant message with ID {message_id} not found in conversation {conversation_id}"
                 )
+                raise Exception(f"Assistant message {message_id} not found")
+
+            # Update the message content to add reflections
+            # The reflections should be added at content.summary_response.reflections
+            if "content" not in messages[message_index]:
+                messages[message_index]["content"] = {}
+
+            if "summary_response" not in messages[message_index]["content"]:
+                messages[message_index]["content"]["summary_response"] = {}
+
+            # Add reflections at the same level as answer, calculations, etc.
+            messages[message_index]["content"]["summary_response"]["reflections"] = reflection_data
+
+            # Update the conversation in MongoDB
+            update_query = {
+                "conversationId": conversation_id,
+                "userId": user_email
+            }
+            update_operation = {
+                "$set": {"messages": messages}
+            }
+
+            await mongo_adapter.update_document(
+                collection_name=MongoCollections.CHAT_HISTORY_COLLECTION.value,
+                query=update_query,
+                update=update_operation
+            )
+
+            self.logger.info(
+                f"Successfully updated assistant message with reflection data for conversation {conversation_id}"
+            )
 
         except Exception as e:
             self.logger.error(
-                f"Error saving reflection data to chat history: {e}"
+                f"Error updating assistant message with reflection data: {e}"
             )
             raise
 
     def _combine_reflection_results(
         self,
         endpoint_result: Dict[str, Any],
-        reflection_result: Dict[str, Any]
+        reflection_result: Dict[str, Any],
+        user_id: str,
+        conversation_id: str,
+        message_id: str
     ) -> Dict[str, Any]:
         """
-        Combine results from endpoint call and reflection.
+        Combine results from endpoint call and LLM reflection.
+
+        The endpoint returns reflections from multiple steps (query_decomposition, etc.)
+        The LLM returns final_reflection for summary quality.
+        We combine them into a single reflections object.
 
         Args:
-            endpoint_result: Result from get_reflections endpoint
-            reflection_result: Result from LLM reflection
+            endpoint_result: Result from get_reflections endpoint with reflections dict
+            reflection_result: Result from LLM with final_reflection
+            user_id: User email for metadata
+            conversation_id: Conversation ID for metadata
+            message_id: Message ID for metadata
 
         Returns:
-            Dict containing combined results
+            Dict containing all reflections in a single object
         """
-        return {
-            "type": "summary_reflection",
-            "timestamp": datetime.now().isoformat(),
-            "reflections_data": endpoint_result,
-            "reflection_analysis": reflection_result,
-            "combined_status": "success" if (
-                endpoint_result.get("status") == "success" and
-                reflection_result.get("status") == "success"
-            ) else "partial_success"
-        }
+        # Extract reflections from endpoint
+        reflections_dict = {}
+
+        if endpoint_result.get("status") == "success":
+            endpoint_data = endpoint_result.get("data", {})
+            endpoint_reflections = endpoint_data.get("reflections", {})
+            reflections_dict = endpoint_reflections.copy()
+
+        # Add final_reflection from LLM with metadata to match other reflections
+        if reflection_result.get("status") == "success":
+            final_reflection_data = reflection_result.get("final_reflection", {})
+
+            # Add metadata fields to match other reflection objects
+            final_reflection_with_metadata = {
+                **final_reflection_data,  # issue_found, comment from LLM
+                "status": "success",
+                "timestamp": reflection_result.get("timestamp", datetime.now().isoformat()),
+                "user_id": user_id,
+                "conversation_id": conversation_id,
+                "message_id": message_id,
+                "reflection_type": "summary"
+            }
+
+            reflections_dict["final_reflection"] = final_reflection_with_metadata
+
+        return reflections_dict
