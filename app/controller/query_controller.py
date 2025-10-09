@@ -642,7 +642,7 @@ class QueryExecutionPipeline:
 
                         narrative_summary_group_prompt_idx += 1
 
-            else:
+            else:    # when follow_up is True
                 (
                     backend_response,
                     groups_info,
@@ -697,13 +697,11 @@ class QueryExecutionPipeline:
                 follow_up,
             )
             self.logger.debug("generated summary response")
-            
+
             # Generate message_id for reflection tracking if not already present
-            message_id = backend_response.data.message_id
-            if not message_id:
-                message_id = f"msg_{uuid.uuid4().hex[:12]}"
-                self.logger.warning(f"No message_id in backend response, generated: {message_id}")
-            
+            message_id = self.payload.message_id
+
+
             # Trigger background reflection process (non-blocking)
             asyncio.create_task(
                 self.reflection_service.execute_reflection_process(
