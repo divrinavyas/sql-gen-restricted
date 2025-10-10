@@ -146,7 +146,7 @@ class BackgroundReflectionService:
 
             # WebSocket message maintains original structure with nested data
             websocket_message = {
-                    "type": "summary_reflection_complete",
+                    "type": "response_quality_alert",
                     "conversation_id": conversation_id,
                     "message_id": message_id,
                     "data": combined_result,  # Keep original "data" key for WebSocket
@@ -181,7 +181,7 @@ class BackgroundReflectionService:
                     user_id=user_email,
                     conversation_id=conversation_id,
                     message={
-                        "type": "summary_reflection_error",
+                        "type": "response_quality_alert_error",
                         "conversation_id": conversation_id,
                         "message_id": message_id,
                         "error": str(e),

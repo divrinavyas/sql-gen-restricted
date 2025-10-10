@@ -17,7 +17,6 @@ from app.models.query import (
     QueryPayload,
 )
 from app.routers import get_bearer_token, get_user_email
-from app.services.response_review_service import get_response_review_service, is_response_review_enabled
 from app.utils.convert_df_to_records import convert_df_to_records
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import get_logger, transaction_context, user_context
@@ -97,23 +96,6 @@ async def execute_query(
             response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)
             response = FinalResponse(**response_dict)
         logger.info(f"Execution timings : {response.time_taken}")
-
-        # Add background task for response review if enabled
-        if is_response_review_enabled():
-            try:
-                review_service = get_response_review_service(bearer_token)
-                background_tasks.add_task(
-                    review_service.review_response,
-                    response=response,
-                    original_query=payload.query,
-                    user_email=userid,
-                    conversation_id=payload.conversation_id,
-                    bearer_token=bearer_token,
-                )
-                logger.debug(f"Background review task added for conversation {payload.conversation_id}")
-            except Exception as review_error:
-                # Log error but don't fail the main query flow
-                logger.warning(f"Failed to add background review task: {str(review_error)}")
 
         return response
     except Exception as e:

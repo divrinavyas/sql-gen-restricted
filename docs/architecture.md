@@ -7,7 +7,7 @@ This document describes the high-level architecture, main modules, and data flow
 
 ## High-Level Architecture
 - **FastAPI Application**: Entry point for all API requests, with modular routers for queries, chat history, SDVS operations, and **WebSocket connections**.
-- **Service Layer**: Encapsulates business logic for query execution, SDVS workflows, chat history, LLM orchestration, and **background response review**.
+- **Service Layer**: Encapsulates business logic for query execution, SDVS workflows, chat history, and LLM orchestration.
 - **Models & Schemas**: Pydantic models for request/response validation, internal data handling, and **WebSocket message formats**.
 - **Utilities**: Logging, key vault integration, dataframe conversion, markdown formatting, and **WebSocket connection management**.
 - **Configuration**: Centralized app configuration, environment variable management, CORS setup, and **feature toggles for new components**.
@@ -17,35 +17,35 @@ This document describes the high-level architecture, main modules, and data flow
 
 ## Main Modules & Interactions
 - `run.py`: Application entrypoint, loads config, includes routers (including **WebSocket router**).
-- `app/routers/queries.py`: Handles `/api/v2/execute_query` endpoint, manages warehouse state, response formatting, and **triggers background review tasks**.
+- `app/routers/queries.py`: Handles `/api/v2/execute_query` endpoint, manages warehouse state and response formatting.
 - `app/routers/chat_history.py`: Manages chat history endpoints.
 - `app/routers/sdvs.py`: Exposes SDVS sync and validation endpoints.
-- **`app/routers/websockets.py`**: **NEW** - Handles WebSocket connections for real-time notifications with lifecycle management, heartbeat, and reconnection support.
+- **`app/routers/websockets.py`**: Handles WebSocket connections for real-time notifications with lifecycle management, heartbeat, and reconnection support.
 - `app/services/query_service.py`: Orchestrates query parsing, SQL execution, LLM prompt generation, and summary response.
 - `app/services/sdvs_service.py`: Handles SDVS workflow for schema/domain/glossary sync, batch processing, and error handling.
 - `app/services/query_llama.py`: Integrates with LLMs, constructs prompts, parses responses.
-- **`app/services/response_review_service.py`**: **NEW** - LLM-based background response analysis with quality issue detection and WebSocket notifications.
+- `app/services/background_reflection_service.py`: Handles background reflection processes with external endpoint calls and LLM-based analysis.
 - `app/models/query.py`, `app/models/chat_history.py`: Pydantic models for all major API payloads and responses.
 - `app/config/app_config.py`: App configuration, logging, middleware setup, and **WebSocket CORS configuration**.
-- **`app/utils/websocket_manager.py`**: **NEW** - Centralized WebSocket connection management with user/conversation mapping.
+- **`app/utils/websocket_manager.py`**: Centralized WebSocket connection management with user/conversation mapping.
 - `app/utils/`: Utility functions for logging, key vault, dataframe ops, and more.
 
 ---
 
 ## Enhanced Data Flow
 
-### 1. Standard Query Processing (Enhanced)
+### 1. Standard Query Processing
 1. **User submits query** → FastAPI router → Query service parses and orchestrates SQL → Results grouped and formatted → LLM prompt constructed → LLM generates summary → **Response returned to user**.
-2. **Background review triggered** → **ResponseReviewService analyzes response quality asynchronously** → **Issues detected** → **WebSocket notification sent to client**.
 
 ### 2. WebSocket Communication Flow
 1. **Client connects** → WebSocket endpoint `/ws/{conversation_id}` → **Authentication via query parameters** → **ConnectionManager stores connection**.
 2. **Connection lifecycle** → **Heartbeat messages (30s intervals)** → **Ping/pong support** → **Graceful disconnect handling**.
-3. **Notification delivery** → **Quality issues detected** → **Formatted notification** → **Real-time WebSocket message** → **Client UI update**.
+3. **Notification delivery** → **Background processes (e.g., reflection service)** → **Formatted notification** → **Real-time WebSocket message** → **Client UI update**.
 
 ### 3. Existing Flows (Unchanged)
 1. **SDVS workflow**: Triggered via API, synchronizes schema/domain/glossary between SQL sources and knowledge graph.
 2. **Chat history**: Managed in MongoDB/Redis, accessible via API.
+
 
 ---
 
@@ -60,7 +60,7 @@ This document describes the high-level architecture, main modules, and data flow
   - Connection lifecycle management (connect, disconnect, cleanup)
   - Message broadcasting and targeted notifications
   - Connection status monitoring and health checks
-- **Integration**: Global singleton instance used by WebSocket router and response review service
+- **Integration**: Global singleton instance used by WebSocket router and background services
 
 #### WebSocket Router (`app/routers/websockets.py`)
 - **Purpose**: FastAPI router providing WebSocket endpoints for real-time communication
@@ -76,54 +76,17 @@ This document describes the high-level architecture, main modules, and data flow
   - Reconnection logic (max 5 attempts with exponential backoff)
   - Comprehensive error handling and logging
 
-### Response Review System
-
-#### ResponseReviewService (`app/services/response_review_service.py`)
-- **Purpose**: LLM-based background analysis of query responses for quality issues
-- **Architecture Components**:
-  - **Core Service**: Main review logic with PepXLlama integration
-  - **Error Handling**: ReviewErrorType enum (11 categories) and ReviewError exceptions
-  - **Circuit Breaker**: ErrorTracker class preventing cascade failures
-  - **Service Factory**: Configuration management and feature toggles
-- **Quality Assessment Categories**:
-  - Factual inconsistencies between data and summary
-  - Completeness issues (missing critical information)
-  - Clarity issues (unclear explanations)
-  - Calculation errors (mathematical mistakes)
-  - Context mismatches (response doesn't match query intent)
-- **Integration**: Background task execution via FastAPI BackgroundTasks
-
-#### Background Task Integration
-- **Integration Point**: `app/routers/queries.py` execute_query endpoint
-- **Execution Flow**:
-  1. Main query processing completes normally
-  2. Response returned to user (no blocking)
-  3. Background task registered with ResponseReviewService
-  4. Asynchronous review analysis begins
-  5. Issues detected → WebSocket notification sent
-- **Error Isolation**: Review failures never affect main query response
-- **Feature Flags**: `is_response_review_enabled()` allows gradual rollout
-
 ### Message Schema Architecture
 
 #### WebSocket Message Types
 - **Connection Management**: heartbeat, ping/pong, connection_test, subscription management
-- **Quality Notifications**: response_quality_alert with detailed issue breakdown
+- **Notifications**: Background process results and system notifications
 - **Status Monitoring**: connection status, health checks, reconnection responses
 - **Error Handling**: Standardized error messages with codes and context
 
-#### Notification Structure
-```
-response_quality_alert:
-├── metadata (issue_count, severity_breakdown, confidence_level)
-├── details (issues array, suggestions, action_items)
-├── display_options (priority-based UI configuration)
-└── user_context (conversation tracking, timestamps)
-```
-
 ---
 
-## Architectural Decisions & Patterns (Enhanced)
+## Architectural Decisions & Patterns
 
 ### Existing Patterns (Maintained)
 - **Separation of Concerns**: Routers, services, models, and utilities are modular and decoupled.
@@ -140,16 +103,9 @@ response_quality_alert:
 - **Message Standardization**: Consistent message schemas across all WebSocket communications
 
 #### Background Processing Architecture
-- **Non-Blocking Design**: Background tasks never impact main query performance
-- **Graceful Degradation**: System continues normal operation if review service fails
-- **Circuit Breaker Pattern**: ErrorTracker prevents cascade failures from review issues
+- **Non-Blocking Design**: Background tasks (e.g., reflection service) never impact main query performance
+- **Graceful Degradation**: System continues normal operation if background services fail
 - **Feature Toggle Pattern**: Gradual rollout capability with runtime configuration
-
-#### Quality Assurance Integration
-- **Post-Processing Analysis**: Review happens after user receives response
-- **Proactive Feedback**: Real-time quality issue notifications
-- **LLM Integration**: Reuses existing PepXLlama service for consistency
-- **Contextual Analysis**: Review considers original query, data, and generated summary
 
 #### Scalability Considerations
 - **Connection Pooling**: Efficient WebSocket connection management
@@ -237,14 +193,13 @@ response_quality_alert:
 ### Scalability Enhancements
 - **WebSocket Clustering**: Multi-instance WebSocket connection management
 - **Message Queuing**: External queue system for high-volume notifications
-- **Caching Layer**: Response review result caching for similar queries
+- **Caching Layer**: Result caching for similar queries and background processes
 - **Load Balancing**: WebSocket-aware load balancing strategies
 
 ### Feature Extensions
-- **Multiple Review Providers**: Support for different LLM review services
-- **Custom Review Rules**: User-configurable quality assessment criteria
 - **Notification Channels**: Multiple notification delivery methods (email, SMS, etc.)
-- **Analytics Dashboard**: Real-time quality metrics and trending analysis
+- **Analytics Dashboard**: Real-time metrics and trending analysis
+- **Custom Workflows**: Configurable background processing pipelines
 
 ---
 
@@ -263,11 +218,11 @@ response_quality_alert:
          │                        │                        │
          ▼                        ▼                        ▼
 ┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│ Query Service   │    │Response Review   │    │   Background    │
-│                 │────│    Service       │────│     Tasks       │
-│ - SQL Execution │    │                  │    │                 │
-│ - LLM Summary   │    │ - Quality Check  │    │ - Async Review  │
-│ - Response Gen  │    │ - Issue Detection│    │ - Error Handling│
+│ Query Service   │    │   Background     │    │   Background    │
+│                 │────│   Reflection     │────│     Tasks       │
+│ - SQL Execution │    │    Service       │    │                 │
+│ - LLM Summary   │    │                  │    │ - Async Process │
+│ - Response Gen  │    │ - Quality Check  │    │ - Error Handling│
 └─────────────────┘    └──────────────────┘    └─────────────────┘
 ```
 
@@ -277,15 +232,13 @@ User Query ──→ Execute Query ──→ Generate Response ──→ Return 
                      │                                      │
                      │                                      │
                      ▼                                      │
-            Background Task ──→ Review Response ──→ Issues Found?
+            Background Task ──→ Process Reflection ──→ Notify via WebSocket
                      │                                      │
-                     │                                      ▼
-                     │                             WebSocket Notification
                      │                                      │
                      ▼                                      │
-              ResponseReviewService ──→ ConnectionManager ──┘
+           Background Services ──→ ConnectionManager ───────┘
 ```
 
 ---
 
-_Last updated: September 10, 2025 - Enhanced with WebSocket and Response Review Architecture_
+_Last updated: October 10, 2025 - WebSocket Architecture_
