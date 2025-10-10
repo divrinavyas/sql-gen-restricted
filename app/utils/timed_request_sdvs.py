@@ -10,8 +10,11 @@ settings = get_settings()
 timeout = ClientTimeout(total=15 * 60)  # 15 minutes
 
 
-async def timed_request(method, url, headers=None, payload=None, params=None, logger=None):
+async def timed_request(method, url, headers=None, payload=None, params=None, logger=None, custom_timeout=None):
     ssl_context = get_ssl_context()
+
+    # Use custom timeout if provided, otherwise use default
+    request_timeout = ClientTimeout(total=custom_timeout) if custom_timeout else timeout
 
     log = logger
 
@@ -31,8 +34,15 @@ async def timed_request(method, url, headers=None, payload=None, params=None, lo
             elif "sql" in validated_url or "query" in validated_url:
                 endpoint_type = "sql_exec"
 
+            if log:
+                log.debug(f"Endpoint type detected: {endpoint_type} for URL: {validated_url}")
+                log.debug(f"Original payload before validation: {payload}")
+
             allowed_fields = get_allowed_fields_for_endpoint(endpoint_type) if endpoint_type else None
             payload = validate_request_payload(payload, allowed_fields)
+
+            if log:
+                log.debug(f"Payload after validation: {payload}")
         except ValueError as exc:
             if log:
                 log.error({"action": "payload_validation_failed", "error": str(exc)})
@@ -46,7 +56,7 @@ async def timed_request(method, url, headers=None, payload=None, params=None, lo
                 log.error({"action": "params_validation_failed", "error": str(exc)})
             raise Exception(400, f"Query parameter validation failed: {str(exc)}", "")
 
-    async with aiohttp.ClientSession(timeout=timeout) as session:
+    async with aiohttp.ClientSession(timeout=request_timeout) as session:
         async with session.request(
             method,
             validated_url,
