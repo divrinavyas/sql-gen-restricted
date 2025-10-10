@@ -36,7 +36,16 @@ class SummaryService:
         calculation_section=None,
         narrative_summary_group_prompt=None,
         follow_up=False,
-    ) -> Tuple[SummaryResponse, float]:
+    ) -> Tuple[SummaryResponse, float, str]:
+        """
+        Generate summary response from backend data.
+        
+        Returns:
+            Tuple containing:
+                - SummaryResponse: The generated summary
+                - float: Time taken for generation
+                - str: The prompt used for summary generation
+        """
         response_prefix = ""
 
         if not groups_info:
@@ -247,7 +256,7 @@ class SummaryService:
             summary_response["json_response"] = parsed_json  # This will be {"answer": llm_text_response}
 
         summary_response = SummaryResponse(**summary_response["json_response"])
-        return summary_response, summary_time
+        return summary_response, summary_time, scaled_prompt
 
     def generate_group_info(self, groups_info, glossary, is_narrative_summary):
         output = "### SQL Outputs & Calculations\n"

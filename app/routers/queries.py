@@ -1,9 +1,13 @@
 import asyncio
 import time
 import traceback
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+
 from uuid import uuid4 as uuid
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
 
 from app.controller.query_controller import QueryExecutionPipeline
 from app.models.query import (
@@ -28,6 +32,7 @@ router = APIRouter()
 )
 async def execute_query(
     payload: QueryPayload,
+    background_tasks: BackgroundTasks,
     bearer_token: str = Depends(get_bearer_token),
     userid: str = Depends(get_user_email),
 ):
@@ -48,9 +53,7 @@ async def execute_query(
                 logger=logger,
             )
         )
-        pipeline = QueryExecutionPipeline(
-            user_email=userid, auth_token=bearer_token, payload=payload, logger=logger
-        )
+        pipeline = QueryExecutionPipeline(user_email=userid, auth_token=bearer_token, payload=payload, logger=logger)
         query_task = asyncio.create_task(pipeline.execute())
 
         # Wait for warehouse state to complete first
@@ -93,6 +96,7 @@ async def execute_query(
             response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)
             response = FinalResponse(**response_dict)
         logger.info(f"Execution timings : {response.time_taken}")
+
         return response
     except Exception as e:
         tb = traceback.format_exc()
@@ -100,9 +104,7 @@ async def execute_query(
         if len(e.args) > 1 and isinstance(e.args[1], str):
             additional_tb = e.args[1]
         full_traceback = f"{tb}\n{additional_tb}" if additional_tb else tb
-        logger.debug(
-            f"Pipeline execution failed, reason {e}. Traceback {full_traceback}"
-        )
+        logger.debug(f"Pipeline execution failed, reason {e}. Traceback {full_traceback}")
 
         # Calculate time taken for error reporting
         total_time = time.time() - start_time
