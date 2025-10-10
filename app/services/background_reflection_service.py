@@ -181,7 +181,7 @@ class BackgroundReflectionService:
                     user_id=user_email,
                     conversation_id=conversation_id,
                     message={
-                        "type": "summary_reflection_error",
+                        "type": "response_quality_alert_error",
                         "conversation_id": conversation_id,
                         "message_id": message_id,
                         "error": str(e),
