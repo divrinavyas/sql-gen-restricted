@@ -108,21 +108,27 @@ class ConnectionManager:
         Returns:
             bool: True if notification was sent successfully, False otherwise
         """
-        logger.debug(f"Attempting to send notification to user_id: '{user_id}', conversation_id: '{conversation_id}'")
-        logger.debug(f"Current active connections: {list(self.active_connections.keys())}")
+        logger.info(f"DEBUG: Attempting to send notification to user_id: '{user_id}', conversation_id: '{conversation_id}'")
+        logger.info(f"DEBUG: Current active connections: {list(self.active_connections.keys())}")
+        logger.info(f"DEBUG: Details of active connections: {self.active_connections}")
+        logger.info(f"DEBUG: Message to send: {message}")
 
         if user_id in self.active_connections:
-            logger.debug(f"User found. User's conversations: {list(self.active_connections[user_id].keys())}")
+            logger.info(f"DEBUG: User found. User's conversations: {list(self.active_connections[user_id].keys())}")
         else:
-            logger.debug(f"User '{user_id}' not found in active connections")
+            logger.info(f"DEBUG: User '{user_id}' not found in active connections")
 
         if user_id in self.active_connections and conversation_id in self.active_connections[user_id]:
             try:
                 websocket = self.active_connections[user_id][conversation_id]
+                logger.info(f"DEBUG: WebSocket found for user {user_id}, conversation {conversation_id}")
 
                 # Send the notification
                 await websocket.send_json(message)
                 logger.info(f"Notification sent to user {user_id}, conversation {conversation_id}")
+
+                logger.info(f"DEBUG: Is auto close enabled? {auto_close}")
+                logger.info(f"DEBUG: Message type: {message.get('type')}")
 
                 # For response review notifications, send a closing message and close the connection
                 if auto_close and message.get("type") == "response_quality_alert":
@@ -136,12 +142,16 @@ class ConnectionManager:
                         "timestamp": datetime.now().isoformat(),
                         "message": "Review notification delivered. Connection will close in 3 seconds.",
                     }
+                    logger.info(f"Sending closing-message to user {user_id}, conversation {conversation_id}")
+                    logger.info(f"DEBUG: Closing-message content: {closing_message}")
                     await websocket.send_json(closing_message)
+                    logger.info(f"Closing-message sent to user {user_id}, conversation {conversation_id}")  
 
                     # Wait a bit more for client to process
                     await asyncio.sleep(3)
 
                     # Close the connection gracefully
+                    await logger.info(f"Closing WebSocket connection for user {user_id}, conversation {conversation_id}")
                     await websocket.close(code=1000, reason="Notification delivered")
                     logger.info(f"WebSocket connection closed after notification delivery for user {user_id}, conversation {conversation_id}")
 
@@ -151,7 +161,7 @@ class ConnectionManager:
                 return True
 
             except Exception as e:
-                logger.error(f"Failed to send notification to user {user_id}, conversation {conversation_id}: {e}")
+                logger.info(f"ERROR: Failed to send notification to user {user_id}, conversation {conversation_id}: {e}")
                 # Clean up the broken connection
                 self.disconnect(user_id, conversation_id)
                 return False

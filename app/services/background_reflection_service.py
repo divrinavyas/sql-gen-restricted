@@ -129,6 +129,8 @@ class BackgroundReflectionService:
                     f"Saving reflection data to MongoDB for conversation {conversation_id}, message {message_id}"
                 )
 
+                self.logger.info(f"DEBUG: Combined reflection data: {combined_result}")
+
                 await self._save_reflection_to_chat_history(
                     conversation_id=conversation_id,
                     message_id=message_id,
