@@ -54,7 +54,8 @@ class ConnectionManager:
             self.active_connections[user_id][conversation_id] = websocket
 
             logger.info(f"WebSocket connected for user {user_id}, conversation {conversation_id}")
-            logger.debug(f"Active connections: {list(self.active_connections.keys())}")
+            logger.info(f"DEBUG: Active connections: {list(self.active_connections.keys())}")
+            logger.info(f"DEBUG: User {user_id} connections: {list(self.active_connections[user_id].keys())}")
             return True
 
         except Exception as e:
