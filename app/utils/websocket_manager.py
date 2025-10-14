@@ -44,6 +44,7 @@ class ConnectionManager:
             bool: True if connection was successful, False otherwise
         """
         try:
+            user_id = user_id.lower()
             await websocket.accept()
 
             # Initialize user's connection dict if not exists
@@ -109,6 +110,7 @@ class ConnectionManager:
         Returns:
             bool: True if notification was sent successfully, False otherwise
         """
+        user_id = user_id.lower()
         logger.info(f"DEBUG: Attempting to send notification to user_id: '{user_id}', conversation_id: '{conversation_id}'")
         logger.info(f"DEBUG: Current active connections: {list(self.active_connections.keys())}")
         logger.info(f"DEBUG: Details of active connections: {self.active_connections}")
@@ -152,7 +154,7 @@ class ConnectionManager:
                     await asyncio.sleep(3)
 
                     # Close the connection gracefully
-                    await logger.info(f"Closing WebSocket connection for user {user_id}, conversation {conversation_id}")
+                    logger.info(f"Closing WebSocket connection for user {user_id}, conversation {conversation_id}")
                     await websocket.close(code=1000, reason="Notification delivered")
                     logger.info(f"WebSocket connection closed after notification delivery for user {user_id}, conversation {conversation_id}")
 
