@@ -20,7 +20,7 @@ router = APIRouter()
 logger = get_logger()
 
 # WebSocket connection configuration constants
-HEARTBEAT_INTERVAL = 30  # seconds
+HEARTBEAT_INTERVAL = 5  # seconds
 CONNECTION_TIMEOUT = 300  # 5 minutes
 MAX_RECONNECTION_ATTEMPTS = 5
 RECONNECTION_DELAY = 2  # seconds between reconnection attempts
