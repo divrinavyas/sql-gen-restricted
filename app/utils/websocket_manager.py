@@ -166,7 +166,7 @@ class ConnectionManager:
                 self.disconnect(user_id, conversation_id)
                 return False
         else:
-            logger.debug(f"No active connection found for user {user_id}, conversation {conversation_id}")
+            logger.error(f"No active connection found for user {user_id}, conversation {conversation_id}")
             return False
 
     def get_user_connections(self, user_id: str) -> Dict[str, WebSocket]:
