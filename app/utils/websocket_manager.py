@@ -81,8 +81,8 @@ class ConnectionManager:
             self.active_connections[user_id][conversation_id] = websocket
 
             logger.info(f"WebSocket connected for user {user_id}, conversation {conversation_id}")
-            logger.info(f"DEBUG: Active connections: {list(self.active_connections.keys())}")
-            logger.info(f"DEBUG: User {user_id} connections: {list(self.active_connections[user_id].keys())}")
+            logger.debug(f"Active connections: {list(self.active_connections.keys())}")
+            logger.debug(f"User {user_id} connections: {list(self.active_connections[user_id].keys())}")
             return True
 
         except Exception as e:
@@ -140,28 +140,28 @@ class ConnectionManager:
             bool: True if notification was sent successfully or queued, False otherwise
         """
         user_id = user_id.lower()
-        logger.info(f"DEBUG NOTIFICATION: Instance ID: {self.instance_id}")
-        logger.info(f"DEBUG NOTIFICATION: Active connections users: {list(self.active_connections.keys())}")
-        logger.info(f"DEBUG NOTIFICATION: Attempting to send notification to user_id: '{user_id}', conversation_id: '{conversation_id}'")
-        logger.info(f"DEBUG NOTIFICATION: Message type: {message.get('type')}")
+        logger.debug(f"Instance ID: {self.instance_id}")
+        logger.debug(f"Active connections users: {list(self.active_connections.keys())}")
+        logger.debug(f"Attempting to send notification to user_id: '{user_id}', conversation_id: '{conversation_id}'")
+        logger.debug(f"Message type: {message.get('type')}")
 
         if user_id in self.active_connections:
-            logger.info(f"DEBUG NOTIFICATION: User found. User's conversations: {list(self.active_connections[user_id].keys())}")
+            logger.info(f"User found. User's conversations: {list(self.active_connections[user_id].keys())}")
         else:
-            logger.info(f"DEBUG NOTIFICATION: User '{user_id}' not found in active connections")
+            logger.info(f"User '{user_id}' not found in active connections")
 
         # Check if connection exists locally (no retry needed with Redis fallback)
         if user_id in self.active_connections and conversation_id in self.active_connections[user_id]:
-            logger.info("DEBUG NOTIFICATION: Connection found locally")
+            logger.debug("Connection found locally")
             try:
                 websocket = self.active_connections[user_id][conversation_id]
-                logger.info(f"DEBUG NOTIFICATION: WebSocket found for user {user_id}, conversation {conversation_id}")
+                logger.debug(f"WebSocket found for user {user_id}, conversation {conversation_id}")
 
                 # Send the notification
                 await websocket.send_json(message)
                 logger.info(f"Notification sent to user {user_id}, conversation {conversation_id}")
 
-                logger.info(f"DEBUG NOTIFICATION: Is auto close enabled? {auto_close}")
+                logger.debug(f"Is auto close enabled? {auto_close}")
 
                 # For response review notifications, send a closing message and close the connection
                 if auto_close and message.get("type") == "response_quality_alert":
@@ -176,7 +176,7 @@ class ConnectionManager:
                         "message": "Review notification delivered. Connection will close in 3 seconds.",
                     }
                     logger.info(f"Sending closing-message to user {user_id}, conversation {conversation_id}")
-                    logger.info(f"DEBUG: Closing-message content: {closing_message}")
+                    logger.debug(f"Closing-message content: {closing_message}")
                     await websocket.send_json(closing_message)
                     logger.info(f"Closing-message sent to user {user_id}, conversation {conversation_id}")  
 

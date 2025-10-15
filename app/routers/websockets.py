@@ -43,13 +43,13 @@ async def send_heartbeat(websocket: WebSocket, user_email: str, conversation_id:
     try:
         user_email = user_email.lower()
         # Log instance details before sending heartbeat
-        logger.info(f"DEBUG HEARTBEAT: ConnectionManager Instance ID: {connection_manager.instance_id}"
-                    f"DEBUG HEARTBEAT: Active connections users: {list(connection_manager.active_connections.keys())}"
+        logger.debug(f"ConnectionManager Instance ID: {connection_manager.instance_id}"
+                    f"Active connections users: {list(connection_manager.active_connections.keys())}"
                     )
         if user_email in connection_manager.active_connections:
-            logger.info(f"DEBUG HEARTBEAT: User '{user_email}' conversations: {list(connection_manager.active_connections[user_email].keys())}")
+            logger.debug(f"User '{user_email}' conversations: {list(connection_manager.active_connections[user_email].keys())}")
         else:
-            logger.info(f"DEBUG HEARTBEAT: User '{user_email}' not found in active connections")
+            logger.debug(f"User '{user_email}' not found in active connections")
         
         # CRITICAL: Check Redis for pending notifications before sending heartbeat
         notification_delivered = await connection_manager.check_and_send_pending_notification(
@@ -132,8 +132,7 @@ async def handle_connection_lifecycle(websocket: WebSocket, user_email: str, con
                 if (now - last_heartbeat).total_seconds() >= HEARTBEAT_INTERVAL:
                     # Double-check connection exists before sending heartbeat
                     if connection_manager.is_connected(user_email, conversation_id):
-                        logger.info(
-                            f"DEBUG:"
+                        logger.debug(
                             f"Sending heartbeat to user {user_email}, conversation {conversation_id}. "
                             f"Connection active for {connection_duration:.2f}s"
                         )
