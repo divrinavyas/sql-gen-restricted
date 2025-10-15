@@ -39,7 +39,25 @@ async def send_heartbeat(websocket: WebSocket, user_email: str, conversation_id:
         bool: True if heartbeat sent successfully, False otherwise
     """
     try:
-        heartbeat_message = {"type": "heartbeat", "timestamp": datetime.now().isoformat(), "conversation_id": conversation_id, "user_id": user_email}
+        user_email = user_email.lower()
+        # Log instance details before sending heartbeat
+        logger.info(f"DEBUG HEARTBEAT: ConnectionManager Instance ID: {connection_manager.instance_id}"
+                    f"DEBUG HEARTBEAT: Active connections users: {list(connection_manager.active_connections.keys())}"
+                    )
+        if user_email in connection_manager.active_connections:
+            logger.info(f"DEBUG HEARTBEAT: User '{user_email}' conversations: {list(connection_manager.active_connections[user_email].keys())}")
+        else:
+            logger.info(f"DEBUG HEARTBEAT: User '{user_email}' not found in active connections")
+        
+        heartbeat_message = {
+            "type": "heartbeat",
+            "timestamp": datetime.now().isoformat(),
+            "conversation_id": conversation_id,
+            "user_id": user_email,
+            "instance_id": connection_manager.instance_id,
+            "active_users": list(connection_manager.active_connections.keys()),
+            "user_conversations": list(connection_manager.active_connections.get(user_email, {}).keys())
+        }
         await websocket.send_json(heartbeat_message)
         logger.debug(f"Heartbeat sent to user {user_email}, conversation {conversation_id}")
         return True
