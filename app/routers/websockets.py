@@ -20,7 +20,7 @@ router = APIRouter()
 logger = get_logger()
 
 # WebSocket connection configuration constants
-HEARTBEAT_INTERVAL = 30  # seconds
+HEARTBEAT_INTERVAL = 5  # seconds
 CONNECTION_TIMEOUT = 300  # 5 minutes
 MAX_RECONNECTION_ATTEMPTS = 5
 RECONNECTION_DELAY = 2  # seconds between reconnection attempts
@@ -29,6 +29,8 @@ RECONNECTION_DELAY = 2  # seconds between reconnection attempts
 async def send_heartbeat(websocket: WebSocket, user_email: str, conversation_id: str) -> bool:
     """
     Send heartbeat message to maintain connection alive.
+    
+    Also checks Redis for any pending notifications and sends them if found.
 
     Args:
         websocket: The WebSocket connection
@@ -39,7 +41,40 @@ async def send_heartbeat(websocket: WebSocket, user_email: str, conversation_id:
         bool: True if heartbeat sent successfully, False otherwise
     """
     try:
-        heartbeat_message = {"type": "heartbeat", "timestamp": datetime.now().isoformat(), "conversation_id": conversation_id}
+        user_email = user_email.lower()
+        # Log instance details before sending heartbeat
+        logger.debug(f"ConnectionManager Instance ID: {connection_manager.instance_id}"
+                    f"Active connections users: {list(connection_manager.active_connections.keys())}"
+                    )
+        if user_email in connection_manager.active_connections:
+            logger.debug(f"User '{user_email}' conversations: {list(connection_manager.active_connections[user_email].keys())}")
+        else:
+            logger.debug(f"User '{user_email}' not found in active connections")
+        
+        # CRITICAL: Check Redis for pending notifications before sending heartbeat
+        notification_delivered = await connection_manager.check_and_send_pending_notification(
+            user_id=user_email,
+            conversation_id=conversation_id
+        )
+        
+        if notification_delivered:
+            logger.info(
+                f"Pending notification delivered during heartbeat check for user {user_email}, "
+                f"conversation {conversation_id}"
+            )
+            # Don't send heartbeat if notification was delivered - connection might be closing
+            return True
+        
+        # Send regular heartbeat
+        heartbeat_message = {
+            "type": "heartbeat",
+            "timestamp": datetime.now().isoformat(),
+            "conversation_id": conversation_id,
+            "user_id": user_email,
+            "instance_id": connection_manager.instance_id,
+            "active_users": list(connection_manager.active_connections.keys()),
+            "user_conversations": list(connection_manager.active_connections.get(user_email, {}).keys())
+        }
         await websocket.send_json(heartbeat_message)
         logger.debug(f"Heartbeat sent to user {user_email}, conversation {conversation_id}")
         return True
@@ -70,25 +105,59 @@ async def handle_connection_lifecycle(websocket: WebSocket, user_email: str, con
     try:
         while True:
             try:
+                # Check if connection still exists in manager - prevents zombie heartbeat loops
+                if not connection_manager.is_connected(user_email, conversation_id):
+                    logger.info(
+                        f"Connection removed from manager for user {user_email}, conversation {conversation_id}. "
+                        f"Exiting lifecycle loop. Duration: {(datetime.now() - connection_start_time).total_seconds():.2f}s"
+                    )
+                    break
+
                 # Check if maximum connection time exceeded
                 connection_duration = (datetime.now() - connection_start_time).total_seconds()
                 if connection_duration > max_connection_time:
-                    logger.info(f"Connection timeout reached for user {user_email}, conversation {conversation_id}")
-                    await websocket.send_json({"type": "connection_timeout", "message": "Connection closing due to timeout", "timestamp": datetime.now().isoformat()})
+                    logger.info(
+                        f"Connection timeout reached for user {user_email}, conversation {conversation_id}. "
+                        f"Duration: {connection_duration:.2f}s"
+                    )
+                    await websocket.send_json({
+                        "type": "connection_timeout",
+                        "message": "Connection closing due to timeout",
+                        "timestamp": datetime.now().isoformat()
+                    })
                     break
 
                 # Check if it's time to send a heartbeat
                 now = datetime.now()
                 if (now - last_heartbeat).total_seconds() >= HEARTBEAT_INTERVAL:
-                    heartbeat_success = await send_heartbeat(websocket, user_email, conversation_id)
-                    if heartbeat_success:
-                        last_heartbeat = now
-                        consecutive_failures = 0
+                    # Double-check connection exists before sending heartbeat
+                    if connection_manager.is_connected(user_email, conversation_id):
+                        logger.debug(
+                            f"Sending heartbeat to user {user_email}, conversation {conversation_id}. "
+                            f"Connection active for {connection_duration:.2f}s"
+                        )
+                        heartbeat_success = await send_heartbeat(websocket, user_email, conversation_id)
+                        if heartbeat_success:
+                            last_heartbeat = now
+                            consecutive_failures = 0
+                        else:
+                            consecutive_failures += 1
+                            logger.warning(
+                                f"Heartbeat failed for user {user_email}, conversation {conversation_id}. "
+                                f"Consecutive failures: {consecutive_failures}"
+                            )
+                            if consecutive_failures >= 3:
+                                logger.error(
+                                    f"Multiple heartbeat failures ({consecutive_failures}) for user {user_email}, "
+                                    f"conversation {conversation_id}. Closing connection."
+                                )
+                                break
                     else:
-                        consecutive_failures += 1
-                        if consecutive_failures >= 3:
-                            logger.error(f"Multiple heartbeat failures for user {user_email}, conversation {conversation_id}")
-                            break
+                        logger.info(
+                            f"Skipping heartbeat - connection no longer in manager for user {user_email}, "
+                            f"conversation {conversation_id}. Exiting lifecycle loop."
+                        )
+                        break
 
                 # Wait for messages from client with timeout
                 try:
@@ -100,30 +169,45 @@ async def handle_connection_lifecycle(websocket: WebSocket, user_email: str, con
 
                     # Check if this was a close request
                     if isinstance(data, str) and "close" in data.lower():
-                        logger.info(f"Client requested connection close: user {user_email}, conversation {conversation_id}")
+                        logger.info(
+                            f"Client requested connection close: user {user_email}, conversation {conversation_id}. "
+                            f"Duration: {connection_duration:.2f}s"
+                        )
                         break
 
                 except asyncio.TimeoutError:
                     # Timeout is normal, continue the loop
                     continue
                 except WebSocketDisconnect:
-                    logger.info(f"Client disconnected gracefully: user {user_email}, conversation {conversation_id}")
+                    logger.info(
+                        f"Client disconnected gracefully: user {user_email}, conversation {conversation_id}. "
+                        f"Duration: {connection_duration:.2f}s"
+                    )
                     break
 
             except Exception as e:
-                logger.error(f"Error in connection lifecycle for user {user_email}, conversation {conversation_id}: {e}")
+                logger.error(
+                    f"Error in connection lifecycle for user {user_email}, conversation {conversation_id}: {e}. "
+                    f"Consecutive failures: {consecutive_failures + 1}"
+                )
                 consecutive_failures += 1
 
                 # If too many consecutive failures, close connection
                 if consecutive_failures >= MAX_RECONNECTION_ATTEMPTS:
-                    logger.error(f"Too many failures, closing connection for user {user_email}, conversation {conversation_id}")
+                    logger.error(
+                        f"Too many failures ({consecutive_failures}) for user {user_email}, "
+                        f"conversation {conversation_id}. Closing connection."
+                    )
                     break
 
                 # Wait before next attempt
                 await asyncio.sleep(RECONNECTION_DELAY)
 
     except Exception as e:
-        logger.error(f"Fatal error in connection lifecycle for user {user_email}, conversation {conversation_id}: {e}")
+        logger.error(
+            f"Fatal error in connection lifecycle for user {user_email}, conversation {conversation_id}: {e}. "
+            f"Duration: {(datetime.now() - connection_start_time).total_seconds():.2f}s"
+        )
 
 
 async def handle_client_message(websocket: WebSocket, message: str, user_email: str, conversation_id: str) -> None:

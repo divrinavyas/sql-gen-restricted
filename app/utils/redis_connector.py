@@ -204,3 +204,144 @@ class RedisAdaptor:
     async def close(self):
         """Close Redis connection."""
         await self.redis_conn.close()
+
+    async def store_pending_notification(
+        self,
+        user_id: str,
+        conversation_id: str,
+        notification_data: Dict,
+        expiry_seconds: int = 300
+    ) -> bool:
+        """
+        Store a pending WebSocket notification in Redis.
+        
+        This is used when reflection data is generated but the WebSocket connection
+        might be on a different pod. The pod with the active WebSocket will poll
+        for this data during heartbeat checks.
+
+        Args:
+            user_id: User's email or identifier (will be lowercased)
+            conversation_id: Conversation identifier
+            notification_data: The notification message to be sent via WebSocket
+            expiry_seconds: TTL for the notification (default: 5 minutes)
+
+        Returns:
+            bool: True if stored successfully, False otherwise
+        """
+        try:
+            user_id = user_id.lower()
+            key = f"ws:pending_notification:{user_id}:{conversation_id}"
+            
+            # Add metadata to notification
+            notification_with_metadata = {
+                **notification_data,
+                "stored_at": datetime.now().isoformat(),
+                "user_id": user_id,
+                "conversation_id": conversation_id
+            }
+            
+            # Store with expiry
+            await self.redis_conn.setex(
+                key,
+                expiry_seconds,
+                json.dumps(notification_with_metadata)
+            )
+            
+            self.logger.info(
+                f"Stored pending notification in Redis for user {user_id}, "
+                f"conversation {conversation_id}, expires in {expiry_seconds}s"
+            )
+            return True
+            
+        except RedisError as e:
+            self.logger.error(f"Failed to store pending notification: {str(e)}")
+            return False
+
+    async def get_pending_notification(
+        self,
+        user_id: str,
+        conversation_id: str,
+        delete_after_read: bool = True
+    ) -> Optional[Dict]:
+        """
+        Retrieve a pending WebSocket notification from Redis.
+        
+        This is called during heartbeat checks to see if there's a notification
+        waiting to be delivered through the local WebSocket connection.
+
+        Args:
+            user_id: User's email or identifier (will be lowercased)
+            conversation_id: Conversation identifier
+            delete_after_read: If True, delete the notification after reading (default: True)
+
+        Returns:
+            Optional[Dict]: The notification data if found, None otherwise
+        """
+        try:
+            user_id = user_id.lower()
+            key = f"ws:pending_notification:{user_id}:{conversation_id}"
+            
+            # Get the notification
+            notification_json = await self.redis_conn.get(key)
+            
+            if notification_json:
+                notification_data = json.loads(notification_json)
+                
+                # Delete after reading if requested
+                if delete_after_read:
+                    await self.redis_conn.delete(key)
+                    self.logger.info(
+                        f"Retrieved and deleted pending notification for user {user_id}, "
+                        f"conversation {conversation_id}"
+                    )
+                else:
+                    self.logger.info(
+                        f"Retrieved pending notification for user {user_id}, "
+                        f"conversation {conversation_id} (not deleted)"
+                    )
+                
+                return notification_data
+            
+            return None
+            
+        except RedisError as e:
+            self.logger.error(f"Failed to get pending notification: {str(e)}")
+            return None
+
+    async def delete_pending_notification(
+        self,
+        user_id: str,
+        conversation_id: str
+    ) -> bool:
+        """
+        Delete a pending notification from Redis.
+
+        Args:
+            user_id: User's email or identifier (will be lowercased)
+            conversation_id: Conversation identifier
+
+        Returns:
+            bool: True if deleted successfully, False otherwise
+        """
+        try:
+            user_id = user_id.lower()
+            key = f"ws:pending_notification:{user_id}:{conversation_id}"
+            
+            result = await self.redis_conn.delete(key)
+            
+            if result > 0:
+                self.logger.info(
+                    f"Deleted pending notification for user {user_id}, "
+                    f"conversation {conversation_id}"
+                )
+                return True
+            else:
+                self.logger.debug(
+                    f"No pending notification found to delete for user {user_id}, "
+                    f"conversation {conversation_id}"
+                )
+                return False
+                
+        except RedisError as e:
+            self.logger.error(f"Failed to delete pending notification: {str(e)}")
+            return False

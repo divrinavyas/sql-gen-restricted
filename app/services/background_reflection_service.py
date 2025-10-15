@@ -129,6 +129,8 @@ class BackgroundReflectionService:
                     f"Saving reflection data to MongoDB for conversation {conversation_id}, message {message_id}"
                 )
 
+                self.logger.info(f"Combined reflection data: {combined_result}")
+
                 await self._save_reflection_to_chat_history(
                     conversation_id=conversation_id,
                     message_id=message_id,
@@ -158,7 +160,7 @@ class BackgroundReflectionService:
                 user_id=user_email,
                 conversation_id=conversation_id,
                 message=websocket_message,
-                auto_close=False
+                auto_close=True
             )
 
             if success:
@@ -188,7 +190,7 @@ class BackgroundReflectionService:
                         "error_type": type(e).__name__,
                         "timestamp": datetime.now().isoformat()
                     },
-                    auto_close=False
+                    auto_close=True
                 )
             except Exception as notify_error:
                 self.logger.error(f"Failed to send error notification: {notify_error}")
