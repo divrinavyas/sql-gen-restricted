@@ -29,6 +29,8 @@ RECONNECTION_DELAY = 2  # seconds between reconnection attempts
 async def send_heartbeat(websocket: WebSocket, user_email: str, conversation_id: str) -> bool:
     """
     Send heartbeat message to maintain connection alive.
+    
+    Also checks Redis for any pending notifications and sends them if found.
 
     Args:
         websocket: The WebSocket connection
@@ -49,6 +51,21 @@ async def send_heartbeat(websocket: WebSocket, user_email: str, conversation_id:
         else:
             logger.info(f"DEBUG HEARTBEAT: User '{user_email}' not found in active connections")
         
+        # CRITICAL: Check Redis for pending notifications before sending heartbeat
+        notification_delivered = await connection_manager.check_and_send_pending_notification(
+            user_id=user_email,
+            conversation_id=conversation_id
+        )
+        
+        if notification_delivered:
+            logger.info(
+                f"Pending notification delivered during heartbeat check for user {user_email}, "
+                f"conversation {conversation_id}"
+            )
+            # Don't send heartbeat if notification was delivered - connection might be closing
+            return True
+        
+        # Send regular heartbeat
         heartbeat_message = {
             "type": "heartbeat",
             "timestamp": datetime.now().isoformat(),

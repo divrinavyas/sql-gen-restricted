@@ -3,11 +3,13 @@ WebSocket Connection Manager for real-time notifications.
 
 This module provides the ConnectionManager class for managing WebSocket connections
 between clients and server, organized by user_id and conversation_id.
+
+Uses Redis as a fallback notification queue when WebSocket connections are on different pods.
 """
 
 import asyncio
 from datetime import datetime
-from typing import Dict
+from typing import Dict, Optional
 
 from fastapi import WebSocket
 
@@ -24,6 +26,9 @@ class ConnectionManager:
     active_connections[user_id][conversation_id] = websocket
 
     This allows sending notifications to specific user/conversation combinations.
+    
+    When a notification cannot be sent locally (connection on different pod),
+    it is stored in Redis and delivered during the next heartbeat check.
     """
 
     def __init__(self):
@@ -32,6 +37,25 @@ class ConnectionManager:
         self.active_connections: Dict[str, Dict[str, WebSocket]] = {}
         # Unique instance ID to track which container/instance is handling connections
         self.instance_id = id(self)
+        # Redis adaptor will be initialized when needed
+        self._redis_adaptor: Optional[any] = None
+
+    def _get_redis_adaptor(self):
+        """
+        Lazy initialization of Redis adaptor.
+        
+        Returns:
+            RedisAdaptor instance or None if initialization fails
+        """
+        if self._redis_adaptor is None:
+            try:
+                from app.utils.redis_connector import RedisAdaptor
+                self._redis_adaptor = RedisAdaptor(logger)
+                logger.info("Redis adaptor initialized for WebSocket notification queue")
+            except Exception as e:
+                logger.error(f"Failed to initialize Redis adaptor: {e}")
+                return None
+        return self._redis_adaptor
 
     async def connect(self, websocket: WebSocket, user_id: str, conversation_id: str) -> bool:
         """
@@ -102,6 +126,9 @@ class ConnectionManager:
     async def send_notification(self, user_id: str, conversation_id: str, message: dict, auto_close: bool = True) -> bool:
         """
         Send notification to a specific user's conversation websocket.
+        
+        If WebSocket connection is found locally, sends immediately.
+        If not found, stores in Redis for delivery during next heartbeat check.
 
         Args:
             user_id: The user's email or identifier
@@ -110,84 +137,189 @@ class ConnectionManager:
             auto_close: Whether to automatically close the connection after sending notification
 
         Returns:
-            bool: True if notification was sent successfully, False otherwise
+            bool: True if notification was sent successfully or queued, False otherwise
         """
         user_id = user_id.lower()
         logger.info(f"DEBUG NOTIFICATION: Instance ID: {self.instance_id}")
         logger.info(f"DEBUG NOTIFICATION: Active connections users: {list(self.active_connections.keys())}")
         logger.info(f"DEBUG NOTIFICATION: Attempting to send notification to user_id: '{user_id}', conversation_id: '{conversation_id}'")
-        logger.info(f"DEBUG NOTIFICATION: Current active connections: {list(self.active_connections.keys())}")
-        logger.info(f"DEBUG NOTIFICATION: Details of active connections: {self.active_connections}")
-        logger.info(f"DEBUG NOTIFICATION: Message to send: {message}")
+        logger.info(f"DEBUG NOTIFICATION: Message type: {message.get('type')}")
 
         if user_id in self.active_connections:
             logger.info(f"DEBUG NOTIFICATION: User found. User's conversations: {list(self.active_connections[user_id].keys())}")
         else:
             logger.info(f"DEBUG NOTIFICATION: User '{user_id}' not found in active connections")
 
-        # Retry logic: Check connection existence up to 4 times with 2-second waits
-        max_retries = 4
-        retry_delay = 2  # seconds
-        
-        for attempt in range(1, max_retries + 1):
-            logger.info(f"DEBUG NOTIFICATION: Connection check attempt {attempt}/{max_retries} for user {user_id}, conversation {conversation_id}")
-            
-            if user_id in self.active_connections and conversation_id in self.active_connections[user_id]:
-                logger.info(f"DEBUG NOTIFICATION: Connection found on attempt {attempt}")
-                try:
-                    websocket = self.active_connections[user_id][conversation_id]
-                    logger.info(f"DEBUG NOTIFICATION: WebSocket found for user {user_id}, conversation {conversation_id}")
+        # Check if connection exists locally (no retry needed with Redis fallback)
+        if user_id in self.active_connections and conversation_id in self.active_connections[user_id]:
+            logger.info("DEBUG NOTIFICATION: Connection found locally")
+            try:
+                websocket = self.active_connections[user_id][conversation_id]
+                logger.info(f"DEBUG NOTIFICATION: WebSocket found for user {user_id}, conversation {conversation_id}")
 
-                    # Send the notification
-                    await websocket.send_json(message)
-                    logger.info(f"Notification sent to user {user_id}, conversation {conversation_id}")
+                # Send the notification
+                await websocket.send_json(message)
+                logger.info(f"Notification sent to user {user_id}, conversation {conversation_id}")
 
-                    logger.info(f"DEBUG NOTIFICATION: Is auto close enabled? {auto_close}")
-                    logger.info(f"DEBUG NOTIFICATION: Message type: {message.get('type')}")
+                logger.info(f"DEBUG NOTIFICATION: Is auto close enabled? {auto_close}")
 
-                    # For response review notifications, send a closing message and close the connection
-                    if auto_close and message.get("type") == "response_quality_alert":
-                        # Wait a brief moment to ensure the client processes the notification
-                        await asyncio.sleep(1)
+                # For response review notifications, send a closing message and close the connection
+                if auto_close and message.get("type") == "response_quality_alert":
+                    # Wait a brief moment to ensure the client processes the notification
+                    await asyncio.sleep(1)
 
-                        # Send closing notification
-                        closing_message = {
-                            "type": "connection_closing",
-                            "reason": "notification_delivered",
-                            "timestamp": datetime.now().isoformat(),
-                            "message": "Review notification delivered. Connection will close in 3 seconds.",
-                        }
-                        logger.info(f"Sending closing-message to user {user_id}, conversation {conversation_id}")
-                        logger.info(f"DEBUG: Closing-message content: {closing_message}")
-                        await websocket.send_json(closing_message)
-                        logger.info(f"Closing-message sent to user {user_id}, conversation {conversation_id}")  
+                    # Send closing notification
+                    closing_message = {
+                        "type": "connection_closing",
+                        "reason": "notification_delivered",
+                        "timestamp": datetime.now().isoformat(),
+                        "message": "Review notification delivered. Connection will close in 3 seconds.",
+                    }
+                    logger.info(f"Sending closing-message to user {user_id}, conversation {conversation_id}")
+                    logger.info(f"DEBUG: Closing-message content: {closing_message}")
+                    await websocket.send_json(closing_message)
+                    logger.info(f"Closing-message sent to user {user_id}, conversation {conversation_id}")  
 
-                        # Wait a bit more for client to process
-                        await asyncio.sleep(3)
+                    # Wait a bit more for client to process
+                    await asyncio.sleep(3)
 
-                        # Close the connection gracefully
-                        logger.info(f"Closing WebSocket connection for user {user_id}, conversation {conversation_id}")
-                        await websocket.close(code=1000, reason="Notification delivered")
-                        logger.info(f"WebSocket connection closed after notification delivery for user {user_id}, conversation {conversation_id}")
+                    # Close the connection gracefully
+                    logger.info(f"Closing WebSocket connection for user {user_id}, conversation {conversation_id}")
+                    await websocket.close(code=1000, reason="Notification delivered")
+                    logger.info(f"WebSocket connection closed after notification delivery for user {user_id}, conversation {conversation_id}")
 
-                        # Clean up from our tracking
-                        self.disconnect(user_id, conversation_id)
-
-                    return True
-
-                except Exception as e:
-                    logger.info(f"ERROR: Failed to send notification to user {user_id}, conversation {conversation_id}: {e}")
-                    # Clean up the broken connection
+                    # Clean up from our tracking
                     self.disconnect(user_id, conversation_id)
-                    return False
-            else:
-                if attempt < max_retries:
-                    logger.info(f"DEBUG NOTIFICATION: Connection not found on attempt {attempt}. Waiting {retry_delay} seconds before retry...")
-                    await asyncio.sleep(retry_delay)
-                else:
-                    logger.info(f"DEBUG NOTIFICATION: Connection not found after {max_retries} attempts")
-            
 
+                return True
+
+            except Exception as e:
+                logger.error(f"ERROR: Failed to send notification to user {user_id}, conversation {conversation_id}: {e}")
+                # Clean up the broken connection
+                self.disconnect(user_id, conversation_id)
+                return False
+        
+        # Connection not found locally - store in Redis for heartbeat delivery
+        logger.warning(
+            f"WebSocket connection not found locally for user {user_id}, conversation {conversation_id}. "
+            f"Storing notification in Redis for delivery during next heartbeat check."
+        )
+        
+        # Determine TTL based on notification type
+        message_type = message.get("type", "")
+        if message_type == "response_quality_alert":
+            ttl_seconds = 120  # 2 minutes for reflection notifications
+            logger.info(f"Using 2-minute TTL for reflection notification")
+        else:
+            ttl_seconds = 300  # 5 minutes for other notifications
+        
+        redis_adaptor = self._get_redis_adaptor()
+        if redis_adaptor:
+            success = await redis_adaptor.store_pending_notification(
+                user_id=user_id,
+                conversation_id=conversation_id,
+                notification_data=message,
+                expiry_seconds=ttl_seconds
+            )
+            if success:
+                logger.info(
+                    f"Notification stored in Redis queue for user {user_id}, "
+                    f"conversation {conversation_id} with {ttl_seconds}s TTL. Will be delivered on next heartbeat."
+                )
+                return True
+            else:
+                logger.error(f"Failed to store notification in Redis for user {user_id}, conversation {conversation_id}")
+                return False
+        else:
+            logger.error("Redis adaptor not available. Cannot queue notification.")
+            return False
+
+    async def check_and_send_pending_notification(
+        self,
+        user_id: str,
+        conversation_id: str
+    ) -> bool:
+        """
+        Check Redis for pending notifications and send via local WebSocket if found.
+        
+        This method is called during heartbeat checks to deliver notifications that
+        were queued by other pods when the WebSocket connection was not available locally.
+
+        Args:
+            user_id: The user's email or identifier
+            conversation_id: The conversation identifier
+
+        Returns:
+            bool: True if a notification was found and sent, False otherwise
+        """
+        user_id = user_id.lower()
+        
+        # Check if we have a local WebSocket connection
+        if user_id not in self.active_connections or conversation_id not in self.active_connections[user_id]:
+            return False
+        
+        # Check Redis for pending notification
+        redis_adaptor = self._get_redis_adaptor()
+        if not redis_adaptor:
+            return False
+        
+        try:
+            # Get pending notification from Redis (will be deleted after read)
+            pending_notification = await redis_adaptor.get_pending_notification(
+                user_id=user_id,
+                conversation_id=conversation_id,
+                delete_after_read=True
+            )
+            
+            if pending_notification:
+                logger.info(
+                    f"Found pending notification in Redis for user {user_id}, "
+                    f"conversation {conversation_id}. Sending via local WebSocket."
+                )
+                
+                # Send via local WebSocket connection
+                websocket = self.active_connections[user_id][conversation_id]
+                
+                # Remove metadata added during storage
+                notification_message = {
+                    k: v for k, v in pending_notification.items()
+                    if k not in ['stored_at', 'user_id', 'conversation_id']
+                }
+                
+                await websocket.send_json(notification_message)
+                logger.info(
+                    f"Successfully delivered pending notification from Redis to user {user_id}, "
+                    f"conversation {conversation_id}"
+                )
+                
+                # Handle auto-close for response quality alerts
+                if notification_message.get("type") == "response_quality_alert":
+                    await asyncio.sleep(1)
+                    
+                    closing_message = {
+                        "type": "connection_closing",
+                        "reason": "notification_delivered",
+                        "timestamp": datetime.now().isoformat(),
+                        "message": "Review notification delivered. Connection will close in 3 seconds.",
+                    }
+                    await websocket.send_json(closing_message)
+                    logger.info(f"Sent closing message to user {user_id}, conversation {conversation_id}")
+                    
+                    await asyncio.sleep(3)
+                    await websocket.close(code=1000, reason="Notification delivered")
+                    self.disconnect(user_id, conversation_id)
+                    logger.info("Closed WebSocket after delivering queued notification")
+                
+                return True
+            
+            return False
+            
+        except Exception as e:
+            logger.error(
+                f"Error checking/sending pending notification for user {user_id}, "
+                f"conversation {conversation_id}: {e}"
+            )
+            return False
 
     def get_user_connections(self, user_id: str) -> Dict[str, WebSocket]:
         """
