@@ -73,6 +73,7 @@ This document provides a comprehensive reference for all public API endpoints ex
 ```
 
 - **Example Response (Partial):**
+
 ```json
 {
   "backend_response": {
@@ -174,6 +175,7 @@ This document provides a comprehensive reference for all public API endpoints ex
   - Fetches domain values from `attributedomains` table
   - Synchronizes glossary terms with Knowledge Graph API
   - Handles deduplication and batch processing for API protection
+  - Validates `catalog_name`, `schema_name`, and `config_name` against the shared security validator before constructing downstream Knowledge Graph requests to mitigate SSRF attempts
 
 - **GET** `/api/v2/sdvs/validate`
 - **Description:** Validate SDVS configuration and connectivity between Databricks and Knowledge Graph.

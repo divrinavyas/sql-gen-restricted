@@ -56,6 +56,7 @@ class SecurityValidator:
         """Initialize the security validator with default allowed domains."""
         logger.info("Initializing Security Validator")
         self.allowed_domains = self._get_default_allowed_domains()
+        self.identifier_pattern = self._get_identifier_pattern()
         logger.info(f"Security Validator initialized with {len(self.allowed_domains)} allowed domains")
 
         # Log all configured domains at startup
@@ -81,12 +82,55 @@ class SecurityValidator:
             logger.warning(f"Using {len(fallback_domains)} fallback domains")
             return fallback_domains
 
+    def _get_identifier_pattern(self) -> re.Pattern:
+        """Load identifier regex pattern from security configuration."""
+        try:
+            logger.debug("Loading identifier allowlist pattern from security configuration")
+            from app.config.security_config import get_identifier_allowlist_pattern
+
+            pattern = get_identifier_allowlist_pattern()
+            if isinstance(pattern, re.Pattern):
+                return pattern
+            return re.compile(str(pattern))
+        except ImportError:
+            logger.warning("Security config not found, using default identifier pattern")
+        except Exception as exc:
+            logger.warning(f"Failed to load identifier pattern from configuration: {exc}")
+
+        return re.compile(r"^[A-Za-z0-9_\-]+$")
+
     def add_allowed_domain(self, domain: AllowedDomain) -> None:
         """Add an allowed domain to the allowlist."""
         logger.info(f"Adding new allowed domain: {domain.domain}")
         logger.debug(f"   Domain details - schemes: {domain.schemes}, port: {domain.port}")
         self.allowed_domains.append(domain)
         logger.info(f"Domain added successfully. Total domains: {len(self.allowed_domains)}")
+
+    def validate_identifier(self, value: Any, field_name: str, allow_empty: bool = False) -> str:
+        """Validate identifier strings used in downstream SQL or HTTP requests."""
+        if value is None:
+            if allow_empty:
+                return ""
+            raise ValueError(f"{field_name} cannot be None")
+
+        value_str = str(value).strip()
+        if not value_str:
+            if allow_empty:
+                return ""
+            raise ValueError(f"{field_name} cannot be empty")
+
+        if not self.identifier_pattern.fullmatch(value_str):
+            logger.error(
+                {
+                    "action": "validate_identifier",
+                    "field": field_name,
+                    "value": value_str,
+                    "message": "Identifier rejected by allowlist pattern",
+                }
+            )
+            raise ValueError(f"Invalid characters detected in {field_name}")
+
+        return value_str
 
     def is_private_ip(self, ip_str: str) -> bool:
         """Check if an IP address is private/internal."""
@@ -446,6 +490,13 @@ def validate_request_payload(payload: Any, allowed_fields: Optional[List[str]] =
     else:
         logger.info("Payload validation SUCCESS")
     return sanitized_payload
+
+
+def validate_identifier_value(value: Any, field_name: str, allow_empty: bool = False) -> str:
+    """Validate identifier strings using the global security validator."""
+
+    validator = get_security_validator()
+    return validator.validate_identifier(value, field_name, allow_empty=allow_empty)
 
 
 def validate_response_data(response_data: Any, key: str, default_value: Any = None) -> Any:

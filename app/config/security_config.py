@@ -5,9 +5,30 @@ This module defines the allowed domains and security settings for HTTP requests
 to prevent SSRF attacks.
 """
 
+import re
 from typing import List
 
 from app.utils.security_validator import AllowedDomain
+
+IDENTIFIER_ALLOWLIST_REGEX = r"^[A-Za-z0-9_\-]+$"
+
+
+def get_identifier_allowlist_pattern() -> re.Pattern:
+    """Return compiled regex for identifiers used in downstream requests.
+
+    Allows override via settings.identifier_allowlist_regex when provided.
+    """
+
+    try:
+        from app.utils.keyvault_secrets import get_settings
+
+        settings = get_settings()
+        override_pattern = getattr(settings, "identifier_allowlist_regex", None)
+        pattern = override_pattern or IDENTIFIER_ALLOWLIST_REGEX
+    except Exception:
+        pattern = IDENTIFIER_ALLOWLIST_REGEX
+
+    return re.compile(pattern)
 
 
 def get_allowed_domains_from_env() -> List[AllowedDomain]:
@@ -128,6 +149,27 @@ ALLOWED_PAYLOAD_FIELDS = {
         "sql_query",
         "user_id",
         "validation_type",
+        # TLM endpoint fields
+        "glossary_id",
+        "glossary_document",
+        "update_description_only",
+        "term",
+        "description",
+        "businessType",
+        "synonyms",
+        "isReviewed",
+        "isPepProvided",
+        "hidden",
+        "summary",
+        "sub_metrics",
+        "term_definition",
+        "calculated_by",
+        "startindex",
+        "endindex",
+        "sort_by_ascending",
+        "filter",
+        "old_type",
+        "new_type",
     ],
     "pepgenx_llm": [
         "prompt",
