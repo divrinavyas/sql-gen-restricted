@@ -316,7 +316,7 @@ class BackgroundReflectionService:
             filled_reflection_prompt = reflection_prompt_template.format(
                 user_query=user_query,
                 summary_prompt=summary_prompt,
-                summary_response=summary_output.get("answer", "")
+                summary_response=summary_output
             )
 
             # Use PepXLlama service for reflection

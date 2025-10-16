@@ -698,6 +698,12 @@ class QueryExecutionPipeline:
             )
             self.logger.debug("generated summary response")
 
+            response_dict = summary_response.model_dump()
+            summary_response_data = {
+                "answer": response_dict.get("answer", "No answer field found in summary response"),
+                "chart_data": response_dict.get("chart_data", "No chart_data field found in summary response"),
+                "chart_type": response_dict.get("chart_type", "No chart_type field found in summary response")
+            }
 
             # Add LLM time to summary time since it's part of the summary generation process
             sql_time_total = locals().get("sql_time_total", 0)
@@ -746,7 +752,7 @@ class QueryExecutionPipeline:
                 self.reflection_service.execute_reflection_process(
                     user_query=self.payload.query,
                     summary_prompt=summary_prompt,
-                    summary_output=str(summary_response.model_dump()),
+                    summary_output=str(summary_response_data),
                     conversation_id=self.payload.conversation_id,
                     message_id=message_id,
                     user_email=self.user_email,
