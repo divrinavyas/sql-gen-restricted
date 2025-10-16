@@ -31,6 +31,10 @@ def format_large_number(num, scale=Scale.NONE):
             except ValueError:
                 return num
 
+        # Preserve plausible year values (auto-scaling only)
+        if (scale in (Scale.NONE, None)) and isinstance(num, (int, float)) and 1950 <= num <= 2050 and float(num).is_integer():
+            return f"{int(num)}"
+
         # Check if this looks like a percentage/ratio (0-100 range)
         # Don't scale percentages, just format them
         if 0 <= abs(num) <= 100:
