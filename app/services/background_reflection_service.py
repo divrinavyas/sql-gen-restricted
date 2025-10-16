@@ -456,6 +456,7 @@ Analyze the summary response against both the user query and summary prompt for:
 - Minor wording variations that maintain the same meaning
 - Reasonable interpretations of ambiguous instructions
 - Natural language variations in phrasing
+- Presence of additional metadata keys (such as 'scaling_metadata' or 'raw_data') that are not explicitly prohibited in the prompt
 
 ## Output Format
 CRITICAL: You must return ONLY a raw JSON object. Do NOT wrap it in markdown code blocks or use any backticks.
