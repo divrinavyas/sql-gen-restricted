@@ -2,12 +2,20 @@ import asyncio
 import json
 import os
 import time
-import uuid
 
 import pandas as pd
 
-from app.models.query import BackendData, BackendResponse, QueryExecutionPipelineResponse, QueryPayload
-from app.services.backend_call_evaluator import AIHelper, BackendCallEvaluator, process_previous_messages
+from app.models.query import (
+    BackendData,
+    BackendResponse,
+    QueryExecutionPipelineResponse,
+    QueryPayload,
+)
+from app.services.backend_call_evaluator import (
+    AIHelper,
+    BackendCallEvaluator,
+    process_previous_messages,
+)
 from app.services.background_reflection_service import BackgroundReflectionService
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
@@ -17,8 +25,9 @@ from app.utils.dataframe_operations import transform_column_names_for_display
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
-from app.utils.scaling import format_large_number, get_scale_from_glossary
-from app.utils.summary_prompt_component_sorting import sort_narrative_summary_by_group_index
+from app.utils.summary_prompt_component_sorting import (
+    sort_narrative_summary_by_group_index,
+)
 from app.utils.timed_request import timed_request
 
 settings = get_settings()
@@ -642,7 +651,7 @@ class QueryExecutionPipeline:
 
                         narrative_summary_group_prompt_idx += 1
 
-            else:    # when follow_up is True
+            else:  # when follow_up is True
                 (
                     backend_response,
                     groups_info,
@@ -658,25 +667,17 @@ class QueryExecutionPipeline:
                     logger=self.logger,
                 )
                 if group_calculations_results:
-                    scale = get_scale_from_glossary(backend_response.data.glossary) or "Millions"
+                    # Defer numeric scaling to TextScalingService for consistency (years, dates protected there)
                     custom_exp = group_calculations_results["mathematical_analysis"]["calculations"]["custom_expression"]
-                    updated_items = []
-                    for item in custom_exp:
-                        updated_item = {}
-                        for k, v in item.items():
-                            if isinstance(v, (int, float)):
-                                updated_item[k] = format_large_number(v, scale)
-                            else:
-                                updated_item[k] = v
-                        updated_items.append(updated_item)
-
-                    # Convert list of dicts to string and store it
-                    scaled_custom_expression = json.dumps(updated_items)
                     try:
+                        raw_custom_expression = json.dumps(custom_exp)
+                        original_data = group_calculations_results["original_data"]
+                        suggested_expr = group_calculations_results["mathematical_analysis"]["suggested_expression"]
                         all_non_empty_group_calculation_results.append(
-                            f"Original_data:\n {group_calculations_results['original_data']}\n\nSuggested Mathematical Operation:{group_calculations_results['mathematical_analysis']['suggested_expression']}\n\nResult of Calculations:\n{scaled_custom_expression}"
+                            (f"Original_data:\n {original_data}\n\nSuggested Mathematical Operation:{suggested_expr}\n\nResult of Calculations:\n{raw_custom_expression}")
                         )
-                    except Exception:
+                    except Exception as e:
+                        self.logger.debug(f"Failed to append unscaled calculation results: {e}")
                         all_non_empty_group_calculation_results.append(f"Original_data:\n {group_calculations_results['original_data']}")
 
             if isinstance(all_non_empty_group_calculation_results, list):
@@ -697,7 +698,6 @@ class QueryExecutionPipeline:
                 follow_up,
             )
             self.logger.debug("generated summary response")
-
 
             # Add LLM time to summary time since it's part of the summary generation process
             sql_time_total = locals().get("sql_time_total", 0)
@@ -750,7 +750,7 @@ class QueryExecutionPipeline:
                     conversation_id=self.payload.conversation_id,
                     message_id=message_id,
                     user_email=self.user_email,
-                    bearer_token=self.auth_token
+                    bearer_token=self.auth_token,
                 )
             )
             self.logger.info(f"Background reflection process triggered for conversation {self.payload.conversation_id}")
