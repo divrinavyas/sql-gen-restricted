@@ -274,3 +274,341 @@ _Last updated: July 17, 2025_
   - `chart_data`: Chart/table data (if any)
   - `scaling_metadata`: Details about scaling applied
   - `raw_data`: Original unscaled content
+
+---
+
+## Testing Schemas and Patterns
+
+### Unit Test Data Structures
+**Test data patterns used in `tests/test_connection_manager.py`**
+
+#### Mock WebSocket Configuration
+- **WebSocket Mock**: Uses `MagicMock(spec=WebSocket)` with async methods
+  - `accept()`: AsyncMock for connection acceptance
+  - `send_json()`: AsyncMock for JSON message sending
+  - `close()`: AsyncMock for connection closure
+
+#### Test Data Patterns
+- **User Identifiers**: Email format strings (e.g., "test_user@example.com")
+- **Conversation IDs**: String format (e.g., "test_conversation_123")
+- **Message Structures**: Dictionary format for WebSocket notifications
+  ```python
+  {
+      "type": "notification_type",
+      "data": "message_content"
+  }
+  ```
+
+#### Connection Manager Test Coverage
+- **Connection Lifecycle**: connect, disconnect, cleanup operations
+- **Notification Patterns**: single notifications, broadcasting to multiple connections
+- **Status Queries**: connection counts, user counts, connection verification
+- **Error Scenarios**: WebSocket failures, exception handling, edge cases
+
+#### Testing Framework Integration
+- **pytest**: Async test support with `@pytest.mark.asyncio`
+- **Mock Patterns**: AsyncMock for async operations, MagicMock for sync operations
+- **Fixtures**: Reusable mock WebSocket objects with proper async method signatures
+
+---
+
+## WebSocket Message Schemas
+
+### WebSocket Connection Messages
+
+#### Heartbeat Message
+**Server-sent heartbeat to maintain connection alive**
+```python
+{
+    "type": "heartbeat",
+    "timestamp": str,           # ISO format timestamp
+    "conversation_id": str      # Conversation identifier
+}
+```
+
+#### Ping-Pong Messages
+**Client ping and server pong for connection testing**
+
+**Client Ping:**
+```python
+{
+    "type": "ping",
+    "timestamp": str            # ISO format timestamp (optional)
+}
+```
+
+**Server Pong Response:**
+```python
+{
+    "type": "pong",
+    "timestamp": str,           # ISO format timestamp
+    "original_timestamp": str   # Echo of client timestamp (if provided)
+}
+```
+
+#### Connection Test Messages
+**Client connection test and server response**
+
+**Client Connection Test:**
+```python
+{
+    "type": "connection_test",
+    "data": Any                 # Test data (optional)
+}
+```
+
+**Server Connection Test Response:**
+```python
+{
+    "type": "connection_test_response",
+    "status": "success",
+    "timestamp": str,           # ISO format timestamp
+    "connection_id": str,       # Connection identifier
+    "echo_data": Any            # Echo of client test data
+}
+```
+
+#### Notification Subscription
+**Client subscription to notification types**
+
+**Client Subscription Request:**
+```python
+{
+    "type": "subscribe_notifications",
+    "notification_types": list[str]  # Default: ["response_issue"]
+}
+```
+
+**Server Subscription Confirmation:**
+```python
+{
+    "type": "subscription_confirmed",
+    "subscribed_types": list[str],   # Confirmed notification types
+    "timestamp": str                 # ISO format timestamp
+}
+```
+
+### Response Quality Alert Messages
+
+#### Main Response Quality Alert
+**Primary notification for response quality issues**
+```python
+{
+    "type": "response_quality_alert",
+    "subtype": "quality_issues_detected",
+    "conversation_id": str,
+    "timestamp": str,                    # ISO format timestamp
+    "priority": str,                     # "critical", "high", "medium", "low"
+    "summary": str,                      # Brief summary of issues found
+    "details": {
+        "issues": list[dict],            # Detailed issue list (see IssueDetail schema)
+        "suggestion": str,               # Overall improvement recommendation
+        "action_items": list[str],       # Specific actionable suggestions
+        "confidence": str                # "high", "medium", "low"
+    },
+    "metadata": {
+        "issue_count": int,              # Number of issues found
+        "severity_breakdown": dict,      # Count by severity level
+        "issue_categories": list[str],   # Categories of issues found
+        "review_timestamp": str,         # ISO format timestamp
+        "confidence_level": str,         # Review confidence level
+        "notification_id": str,          # Unique notification identifier
+        "version": str                   # Schema version (e.g., "1.0")
+    },
+    "display_options": {
+        "show_immediately": bool,        # Whether to show notification immediately
+        "auto_dismiss": bool,            # Whether to auto-dismiss
+        "dismiss_timeout": int,          # Auto-dismiss timeout in seconds
+        "icon": str,                     # UI icon type ("warning", "error", "info")
+        "color": str                     # UI color coding ("red", "orange", "yellow")
+    },
+    "user_context": {
+        "user_email": str,               # User identifier
+        "conversation_id": str,          # Conversation identifier
+        "notification_timestamp": str   # ISO format timestamp
+    }
+}
+```
+
+#### Issue Detail Schema
+**Individual issue within response quality alert**
+```python
+{
+    "issue_type": str,          # Category: "factual_inconsistency", "completeness_issue", 
+                               #          "clarity_issue", "calculation_error", "context_mismatch"
+    "description": str,         # Detailed issue description
+    "severity": str,           # "high", "medium", "low"
+    "evidence": str,           # Supporting evidence from response
+    "impact": str,             # Business impact assessment
+    "suggestion": str          # Actionable improvement suggestion
+}
+```
+
+### WebSocket Connection Status Messages
+
+#### Connection Status Response
+**Server response for connection status queries**
+```python
+{
+    "status": "success",
+    "data": {
+        "user_email": str,              # User identifier
+        "conversation_id": str,         # Conversation identifier
+        "connected": bool,              # Connection status
+        "connection_time": str,         # ISO format timestamp of connection
+        "last_activity": str,           # ISO format timestamp of last activity
+        "connection_id": str            # Unique connection identifier
+    }
+}
+```
+
+#### Health Check Response
+**WebSocket service health status**
+```python
+{
+    "status": "healthy",
+    "service": "websocket",
+    "timestamp": str,                   # ISO format timestamp
+    "connections": {
+        "total_connections": int,       # Total active connections
+        "total_users": int,             # Number of unique users connected
+        "connections_by_user": dict     # User email -> connection count mapping
+    },
+    "uptime": str,                      # Service uptime
+    "version": str                      # Service version
+}
+```
+
+#### Reconnection Response
+**Server response for force reconnection requests**
+```python
+{
+    "status": "success",
+    "message": str,                     # Confirmation message
+    "conversation_id": str,             # Target conversation ID
+    "action": "reconnection_triggered", # Action performed
+    "timestamp": str                    # ISO format timestamp
+}
+```
+
+### Error Response Messages
+
+#### WebSocket Error Response
+**Standard error response for WebSocket operations**
+```python
+{
+    "type": "error",
+    "error_code": str,                  # Error code (e.g., "AUTH_FAILED", "INVALID_MESSAGE")
+    "message": str,                     # Human-readable error message
+    "details": str,                     # Additional error details (optional)
+    "timestamp": str,                   # ISO format timestamp
+    "conversation_id": str              # Related conversation ID (if applicable)
+}
+```
+
+### Message Type Enumeration
+**Supported WebSocket message types**
+- **Client → Server Messages:**
+  - `ping`: Connection testing
+  - `connection_test`: Connection validation
+  - `subscribe_notifications`: Notification subscription
+  
+- **Server → Client Messages:**
+  - `heartbeat`: Connection keep-alive
+  - `pong`: Ping response
+  - `connection_test_response`: Connection test confirmation
+  - `subscription_confirmed`: Subscription acknowledgment
+  - `response_quality_alert`: Quality issue notifications
+  - `error`: Error notifications
+
+### Notification Priority Levels
+**Priority classification for response quality alerts**
+- `critical`: Severe issues requiring immediate attention
+- `high`: Important issues that significantly impact response quality  
+- `medium`: Moderate issues that may affect user experience
+- `low`: Minor issues for informational purposes
+
+### Issue Categories
+**Standard categories for response quality issues**
+- `factual_inconsistency`: Data contradictions or inaccuracies
+- `completeness_issue`: Missing critical information from data
+- `clarity_issue`: Unclear or confusing explanations
+- `calculation_error`: Mathematical or computational mistakes
+- `context_mismatch`: Response doesn't match original query intent
+
+### Display Options
+**UI display configuration for notifications**
+- `show_immediately`: Display notification without delay
+- `auto_dismiss`: Automatically dismiss after timeout
+- `dismiss_timeout`: Time in seconds before auto-dismiss
+- `icon`: Visual icon type for notification
+- `color`: Color coding for severity indication
+
+### WebSocket Schema Usage Patterns
+
+#### Frontend Integration Example
+```javascript
+// WebSocket connection with message handling
+const socket = new WebSocket(`wss://api-domain/ws/${conversationId}?token=${token}&user_email=${userEmail}`);
+
+socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    
+    switch (message.type) {
+        case 'heartbeat':
+            // Connection is alive
+            break;
+        case 'pong':
+            // Ping response received
+            break;
+        case 'response_quality_alert':
+            // Handle quality issue notification
+            handleQualityAlert(message);
+            break;
+        case 'error':
+            // Handle error message
+            handleError(message);
+            break;
+    }
+};
+
+// Send ping to test connection
+socket.send(JSON.stringify({
+    type: "ping",
+    timestamp: new Date().toISOString()
+}));
+```
+
+#### Notification Handling Pattern
+```javascript
+function handleQualityAlert(message) {
+    const { details, display_options, metadata } = message;
+    
+    // Show notification based on priority
+    if (display_options.show_immediately) {
+        showNotification({
+            title: "Response Quality Alert",
+            message: details.suggestion,
+            severity: message.priority,
+            icon: display_options.icon,
+            color: display_options.color,
+            autoClose: display_options.auto_dismiss,
+            timeout: display_options.dismiss_timeout
+        });
+    }
+    
+    // Log issues for analysis
+    console.log(`${metadata.issue_count} issues found:`, details.issues);
+}
+```
+
+### Schema Validation Notes
+- All timestamps should be in ISO 8601 format
+- Message types are strictly defined and case-sensitive
+- Optional fields may be omitted from messages
+- Error handling should gracefully handle missing or malformed fields
+- Client implementations should validate message structure before processing
+- Server implementations should sanitize and validate all incoming messages
+
+---
+_WebSocket schemas last updated: September 10, 2025_

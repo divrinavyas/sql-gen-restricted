@@ -1,11 +1,14 @@
+import asyncio
 import json
 import os
 import time
+import uuid
 
 import pandas as pd
 
 from app.models.query import BackendData, BackendResponse, QueryExecutionPipelineResponse, QueryPayload
 from app.services.backend_call_evaluator import AIHelper, BackendCallEvaluator, process_previous_messages
+from app.services.background_reflection_service import BackgroundReflectionService
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
 from app.services.summary_service import SummaryService
@@ -40,6 +43,7 @@ class QueryExecutionPipeline:
 
         self.backend_call_eval = BackendCallEvaluator(payload, self.chat_history, auth_token, logger)
         self.summary_service = SummaryService(user_email, payload, auth_token, logger)
+        self.reflection_service = BackgroundReflectionService(logger)
 
     async def execute(self) -> QueryExecutionPipelineResponse:
         try:
@@ -638,7 +642,7 @@ class QueryExecutionPipeline:
 
                         narrative_summary_group_prompt_idx += 1
 
-            else:
+            else:    # when follow_up is True
                 (
                     backend_response,
                     groups_info,
@@ -683,7 +687,7 @@ class QueryExecutionPipeline:
 
             narrative_summary_group_prompt = "\n\n---\n\n".join(narrative_summary_group_prompt)
 
-            summary_response, summary_time = await self.summary_service.generate(
+            summary_response, summary_time, summary_prompt = await self.summary_service.generate(
                 backend_response,
                 groups_info,
                 narrative_summary,
@@ -693,6 +697,13 @@ class QueryExecutionPipeline:
                 follow_up,
             )
             self.logger.debug("generated summary response")
+
+            response_dict = summary_response.model_dump()
+            summary_response_data = {
+                "answer": response_dict.get("answer", "No answer field found in summary response"),
+                "chart_data": response_dict.get("chart_data", "No chart_data field found in summary response"),
+                "chart_type": response_dict.get("chart_type", "No chart_type field found in summary response")
+            }
 
             # Add LLM time to summary time since it's part of the summary generation process
             sql_time_total = locals().get("sql_time_total", 0)
@@ -732,6 +743,23 @@ class QueryExecutionPipeline:
             )
 
             self.logger.debug(f"persist_response: {persist_response}")
+
+            # Generate message_id for reflection tracking if not already present
+            message_id = self.payload.message_id
+
+            # Trigger background reflection process (non-blocking)
+            asyncio.create_task(
+                self.reflection_service.execute_reflection_process(
+                    user_query=self.payload.query,
+                    summary_prompt=summary_prompt,
+                    summary_output=str(summary_response_data),
+                    conversation_id=self.payload.conversation_id,
+                    message_id=message_id,
+                    user_email=self.user_email,
+                    bearer_token=self.auth_token
+                )
+            )
+            self.logger.info(f"Background reflection process triggered for conversation {self.payload.conversation_id}")
 
             return QueryExecutionPipelineResponse(
                 backend_response=backend_response,
