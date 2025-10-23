@@ -4,15 +4,65 @@
 
 This document provides a comprehensive reference for all public API endpoints exposed by the Cockpit GenAI Restricted Query Service. All endpoints require authentication via bearer token and user email headers.
 
+**Related Documentation:**
+- [Pydantic Schemas](./schemas.md) - Detailed schema definitions for all request/response models
+- [Architecture](./architecture.md) - System architecture and component details
+- [Configuration](./configuration.md) - Service configuration and setup
+- [Project Overview](./project_overview.md) - High-level project context
+
 ---
 
 ## Authentication
 
+All API endpoints (except `/alive_check` and `/ws/health`) require authentication via custom headers.
+
 - **Headers Required:**
-  - `X-Authorization-Token`: Bearer token for authentication (can be empty string in test environments)
-  - `X-User-Email`: User's email address (can be empty string)
-- **All endpoints require these headers.**
+  - `X-Authorization-Token` or `x-authorization-token`: Bearer token for authentication (can be empty string in test environments)
+  - `X-User-Email` or `x-user-email`: User's email address (can be empty string in test environments)
+- **Header Handling:** Headers are case-insensitive (both uppercase and lowercase variants are accepted)
 - **Token Exchange:** The service performs automatic Okta-to-Microsoft token exchange for Databricks access
+- **WebSocket Authentication:** WebSocket connections use query parameters instead of headers
+  - `token`: Authorization token (query parameter)
+  - `user_email`: User's email address (query parameter)
+- **Test Environments:** Empty strings are accepted for authentication headers/parameters in development/test environments
+- **Production Requirements:** Production environments require valid bearer tokens and user email addresses
+
+**Example API Request with Authentication:**
+```bash
+curl -X POST https://api-domain/api/v2/execute_query \
+  -H "Content-Type: application/json" \
+  -H "X-Authorization-Token: your-bearer-token" \
+  -H "X-User-Email: user@example.com" \
+  -d '{"query": "Show me sales data", "conversation_id": "abc123", "message_id": "msg001", "chat_title": "Sales Analysis"}'
+```
+
+**Example WebSocket Connection with Authentication:**
+```javascript
+const ws = new WebSocket('wss://api-domain/ws/abc123?token=your-bearer-token&user_email=user@example.com');
+```
+
+---
+
+## Endpoint Summary
+
+Quick reference table of all available endpoints:
+
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| POST | `/api/v2/execute_query` | Execute natural language query | Yes |
+| GET | `/api/v2/conversations` | Get user conversations list | Yes |
+| GET | `/api/v2/conversations/{id}/messages` | Get conversation messages | Yes |
+| PATCH | `/api/v2/conversations/{id}/pin` | Pin/unpin conversation | Yes |
+| DELETE | `/api/v2/conversations/{id}` | Delete single conversation | Yes |
+| DELETE | `/api/v2/conversations/bulk` | Bulk delete conversations | Yes |
+| GET | `/api/v2/user-security-profile` | Get user security profile | Yes |
+| POST | `/api/v2/sdvs` | Trigger SDVS sync (async job) | Yes |
+| POST | `/api/v2/sdvs/validate` | Validate SDVS configuration | Yes |
+| WS | `/ws/{conversation_id}` | WebSocket connection | Yes (query params) |
+| GET | `/ws/status/{conversation_id}` | WebSocket connection status | Yes |
+| GET | `/ws/health` | WebSocket health check | No |
+| POST | `/ws/reconnect/{conversation_id}` | Force WebSocket reconnection | Yes |
+| GET | `/alive_check` | Service health check | No |
 
 ---
 
@@ -22,27 +72,26 @@ This document provides a comprehensive reference for all public API endpoints ex
 
 - **POST** `/api/v2/execute_query`
 - **Description:** Submit a natural language business query and receive structured results and summaries.
-- **Request Body:**
+- **Request Body:** See [`QueryPayload`](./schemas.md#querypayload) schema
   - `query` (str, required): User's business question
   - `chat_title` (str, required): Title for the chat session
   - `conversation_id` (str, required): Conversation identifier
   - `message_id` (str, required): Message identifier
-  - `show_summary` (bool, optional, default: false): Whether to return a narrative summary
+  - `show_summary` (bool, optional, default: true): Whether to return a narrative summary
   - `is_test_suite` (bool, optional, default: false): For test automation
   - `schema_name` (str, optional, default: "sem_glbl_fincl_cpgpt_dev"): Target schema
-- **Response:**
-  - `backend_response`: Backend processing details (BackendResponse object)
+- **Response:** See [`FinalResponse`](./schemas.md#finalresponse) schema
+  - `backend_response`: Backend processing details ([`BackendResponse`](./schemas.md#backendresponse) object)
     - `status` (str): Response status
-    - `data` (BackendData): Contains message_id, question, framed_question, intent, glossary, answer, dashboards, sql_query, exec_time, etc.
-  - `sql_outputs`: List of SQL query results grouped by sub-master
-    - Each group contains `group_label` (str) and `queries` array with SQLQueryResult objects
-    - SQLQueryResult includes: user_query, sql_query, response, assumptions, status, error (if any), is_empty flag
-  - `summary_response`: LLM-generated summary with intelligent scaling (SummaryResponse object)
+    - `data` ([`BackendData`](./schemas.md#backenddata)): Contains message_id, question, framed_question, intent, glossary, answer, dashboards, sql_query, exec_time, etc.
+  - `sql_outputs`: List of SQL query results grouped by sub-master (see [`SQLOutput`](./schemas.md#sqloutput) structure)
+    - Each group contains `group_label` (str) and `queries` array with [`SQLQueryResult`](./schemas.md#sqlqueryresult) objects
+    - SQLQueryResult includes: user_query, sql_query, sql_query_label, response, assumptions, status, error (if any), is_empty flag
+  - `summary_response`: LLM-generated summary with intelligent scaling ([`SummaryResponse`](./schemas.md#summaryresponse) object)
     - `answer`: User-facing text with intelligently scaled numeric values (preserves years/quarters/months)
     - `calculations`, `chart_data`: Raw unscaled data for accuracy
     - `scaling_metadata`: Details about what scaling was applied
     - `raw_data`: Original unscaled content for follow-up processing
-  - `group_calculations_results`: When present (follow-up queries), numeric values are now persisted unscaled; any scaling appears only in `summary_response.answer`. Years/dates remain protected.
   - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time
 - **Authentication:** Required
 - **Error Codes:** 400 (Bad Request), 404 (Not Found), 500 (Internal Error)
@@ -58,8 +107,7 @@ This document provides a comprehensive reference for all public API endpoints ex
     - Sends WebSocket notifications to user if issues are detected
     - Non-blocking - does not affect main query response time
     - Configurable via feature flags
-  - **Conditional Critical Analysis:** The `critical_analysis` field in `summary_response` is only included when issues are detected (SQL adherence failures, execution errors, or warnings). When all queries pass without issues, this field is omitted to keep the response payload clean.
-  - **Persistent Critical Analysis:** The `critical_analysis` field in each query within `sql_outputs` is always present regardless of issues, providing detailed per-query analysis for debugging and monitoring.
+    - See [Response Quality Review System](#response-quality-review-system) section below
 - **Example Request:**
 
 ```json
@@ -74,6 +122,8 @@ This document provides a comprehensive reference for all public API endpoints ex
 ```
 
 - **Example Response (Partial):**
+
+**Note:** The actual response structure uses dictionaries with `group_label` and `queries` keys rather than strict Pydantic model serialization. See [`SQLOutput` documentation](./schemas.md#sqloutput) for details on the flexible response structure.
 
 ```json
 {
@@ -104,9 +154,14 @@ This document provides a comprehensive reference for all public API endpoints ex
     }
   ],
   "summary_response": {
-    "answer": "Net Revenue in Europe sector for Dec YTD 2024 shows..."
+    "answer": "Net Revenue in Europe sector for Dec YTD 2024 shows...",
+    "scaling_metadata": {
+      "scaling_applied": true,
+      "scales_used": {"revenue": "millions"}
+    }
   },
   "time_taken": {
+    "total_time_taken": 5.67,
     "total_backend_time": 1.23,
     "sql_exec_time": 0.45,
     "summary_api_time": 0.67,
@@ -124,12 +179,13 @@ This document provides a comprehensive reference for all public API endpoints ex
 - **Query Parameters:**
   - `n_conversations` (int, optional): Number of conversations to return (default: 30, minimum: 1)
   - `days_limit` (int, optional): Number of days back to fetch conversations from current date (default: 60, range: 1-365)
-- **Response:**
-  - `conversations`: List of conversation objects with conversationId, userId, chatTitle, dateCreated
+- **Response:** See [`ConversationsResponse`](./schemas.md#conversationsresponse) schema
+  - `conversations`: List of conversation objects ([`Conversations`](./schemas.md#conversations) schema) with conversationId, userId, chatTitle, dateCreated, is_pinned, is_deleted
 - **Authentication:** Required
 - **Notes:**
   - Conversations are filtered by `dateCreated >= (current_date - days_limit)` at the MongoDB query level for optimal performance
   - Results are sorted by pinned status first, then by date created (newest first)
+  - Only non-deleted conversations are returned (`is_deleted=false`)
 
 ---
 
@@ -145,11 +201,81 @@ This document provides a comprehensive reference for all public API endpoints ex
   - `userId`: User identifier
   - `conversationId`: Conversation identifier
   - `messages`: List of message objects with message_id, role, content, schema_name, sentAt
+  - `is_pinned` (bool): Whether conversation is pinned (default: false)
+  - `chatTitle` (str): Chat title (default: "")
 - **Authentication:** Required
+- **Related Schemas:** See [`ConversationMessagesResponse`](./schemas.md#conversationmessagesresponse) and [`MongoDBMessage`](./schemas.md#mongodbmessage) in schemas documentation
 
 ---
 
-### 4. User Security Profile
+### 4. Pin/Unpin Conversation
+
+- **PATCH** `/api/v2/conversations/{conversation_id}/pin`
+- **Description:** Pin or unpin a conversation for quick access.
+- **Path Parameters:**
+  - `conversation_id` (str, required): Conversation identifier
+- **Request Body:** See [`PinConversationRequest`](./schemas.md#pinconversationrequest) schema
+  - `conversation_id` (str, required): Conversation identifier (must match path parameter)
+  - `pin` (bool, optional, default: true): True to pin, false to unpin
+- **Response:** See [`ConversationActionResponse`](./schemas.md#conversationactionresponse) schema
+  - `success` (bool): Operation success status
+  - `conversation_id` (str): Conversation identifier
+  - `message` (str): Success or error message
+- **Authentication:** Required
+- **Error Codes:** 400 (Bad Request), 404 (Conversation Not Found)
+
+---
+
+### 5. Delete Conversation
+
+- **DELETE** `/api/v2/conversations/{conversation_id}`
+- **Description:** Soft delete a conversation (sets `is_deleted` flag to true).
+- **Path Parameters:**
+  - `conversation_id` (str, required): Conversation identifier
+- **Response:** See [`ConversationActionResponse`](./schemas.md#conversationactionresponse) schema
+  - `success` (bool): Operation success status
+  - `conversation_id` (str): Conversation identifier
+  - `message` (str): Success or error message
+- **Authentication:** Required
+- **Error Codes:** 400 (Bad Request), 404 (Conversation Not Found)
+- **Note:** This is a soft delete operation; conversation remains in database but is hidden from user
+
+---
+
+### 6. Bulk Delete Conversations
+
+- **DELETE** `/api/v2/conversations/bulk`
+- **Description:** Bulk delete multiple conversations in a single operation.
+- **Request Body:** See [`BulkDeleteRequest`](./schemas.md#bulkdeleterequest) schema
+  - `conversation_ids` (list[str], required): List of conversation identifiers to delete
+- **Response:** See [`BulkActionResponse`](./schemas.md#bulkactionresponse) schema
+  - `success` (bool): True if all deletions succeeded
+  - `processed_count` (int): Number of successfully deleted conversations
+  - `failed_count` (int): Number of failed deletion attempts
+  - `failed_conversation_ids` (list[str]): List of conversation IDs that failed to delete
+  - `message` (str): Summary message
+- **Authentication:** Required
+- **Error Codes:** 400 (Bad Request)
+- **Example Request:**
+```json
+{
+  "conversation_ids": ["abc123", "def456", "ghi789"]
+}
+```
+- **Example Response:**
+```json
+{
+  "success": true,
+  "processed_count": 3,
+  "failed_count": 0,
+  "failed_conversation_ids": [],
+  "message": "Bulk delete completed: 3 successful, 0 failed."
+}
+```
+
+---
+
+### 7. User Security Profile
 
 - **GET** `/api/v2/user-security-profile`
 - **Description:** Retrieve user security profile information including hierarchical geography and category access.
@@ -159,27 +285,46 @@ This document provides a comprehensive reference for all public API endpoints ex
   - `is_databricks_available`: Boolean indicating Databricks connectivity status
 - **Authentication:** Required
 - **Business Logic:** Hierarchical access processing (Global > MU > BU > OU/Country > Region)
+- **Related Documentation:** See [User Security Profile Service](./architecture.md#user-security-profile-service) for detailed access control logic
 
 ---
 
-### 5. SDVS Service
+### 8. SDVS Service
 
-- **GET** `/api/v2/sdvs`
-- **Description:** Trigger SDVS workflow to synchronize schema, domain values, and glossary terms between Databricks and Knowledge Graph.
+- **POST** `/api/v2/sdvs`
+- **Description:** Trigger SDVS workflow to synchronize schema, domain values, and glossary terms between Databricks and Knowledge Graph. This is a background job that processes asynchronously.
+- **Request Body:** See [`SchemaConfigPayload`](./schemas.md#schemaconfigpayload) schema
+  - `schemas` (list[CatalogSchemaConfig], required): List of catalog/schema configurations to process
 - **Response:**
-  - Status of SDVS operations (post_terms_response, update_terms_response, etc.)
-  - Batch processing results (processes glossary terms in batches of 5)
+  - `message` (str): Job status message ("SDVS job started")
+  - `status` (str): Processing status ("processing")
 - **Authentication:** Required
 - **Technical Details:**
-
   - Performs token exchange (Okta-to-Microsoft) for Databricks access
   - Fetches domain values from `attributedomains` table
   - Synchronizes glossary terms with Knowledge Graph API
-  - Handles deduplication and batch processing for API protection
+  - Handles deduplication and batch processing (5 terms per batch) for API protection
   - Validates `catalog_name`, `schema_name`, and `config_name` against the shared security validator before constructing downstream Knowledge Graph requests to mitigate SSRF attempts
+- **Related Documentation:** 
+  - See [SDVS Service Documentation](./sdvs.md) for complete workflow details
+  - See [Security Configuration](./configuration.md#security-validation) for identifier validation rules
+- **Example Request:**
+```json
+{
+  "schemas": [
+    {
+      "catalog_name": "my_catalog",
+      "schema_name": "my_schema",
+      "config_name": "my_config"
+    }
+  ]
+}
+```
 
-- **GET** `/api/v2/sdvs/validate`
+- **POST** `/api/v2/sdvs/validate`
 - **Description:** Validate SDVS configuration and connectivity between Databricks and Knowledge Graph.
+- **Request Body:** See [`SchemaConfigPayload`](./schemas.md#schemaconfigpayload) schema
+  - `schemas` (list[CatalogSchemaConfig], required): List of catalog/schema configurations to validate
 - **Response:**
   - Validation status for domain values and schema metadata synchronization
   - Connectivity test results for both Databricks and Knowledge Graph endpoints
@@ -191,11 +336,11 @@ This document provides a comprehensive reference for all public API endpoints ex
 
 ---
 
-### 6. WebSocket Endpoints
+### 9. WebSocket Endpoints
 
 Real-time WebSocket connections for receiving response quality notifications and maintaining persistent communication between client and server.
 
-#### 6.1 WebSocket Connection
+#### 9.1 WebSocket Connection
 
 - **WebSocket** `/ws/{conversation_id}`
 - **Description:** Establish a persistent WebSocket connection for real-time notifications.
@@ -204,10 +349,12 @@ Real-time WebSocket connections for receiving response quality notifications and
   - `token` (query, required): Authorization token (can be empty string in test environments)
   - `user_email` (query, required): User's email address (can be empty string in test environments)
 - **Connection Features:**
-  - Automatic heartbeat every 30 seconds to maintain connection
-  - Reconnection logic with maximum 5 attempts
+  - Automatic heartbeat every 5 seconds to maintain connection
+  - Maximum connection duration of 300 seconds (5 minutes)
+  - Reconnection logic with maximum 5 attempts (2 second delay between attempts)
   - Comprehensive message handling (ping/pong, connection tests, subscriptions)
   - Connection health monitoring and error recovery
+  - Redis-based notification delivery via heartbeat checks
 - **Server Message Types:**
   - `connection_established`: Welcome message with connection configuration
   - `heartbeat`: Regular connection health messages
@@ -282,7 +429,7 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
 }
 ```
 
-#### 6.2 Connection Status
+#### 9.2 Connection Status
 
 - **GET** `/ws/status/{conversation_id}`
 - **Description:** Get current WebSocket connection status for a user and conversation.
@@ -310,7 +457,7 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
 }
 ```
 
-#### 6.3 WebSocket Health Check
+#### 9.3 WebSocket Health Check
 
 - **GET** `/ws/health`
 - **Description:** Health check endpoint for WebSocket service with connection metrics.
@@ -328,7 +475,7 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
     "connected_users": 8,
     "timestamp": "2025-09-10T10:30:00Z",
     "configuration": {
-        "heartbeat_interval": 30,
+        "heartbeat_interval": 5,
         "connection_timeout": 300,
         "max_reconnection_attempts": 5,
         "reconnection_delay": 2
@@ -336,7 +483,7 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
 }
 ```
 
-#### 6.4 Force Reconnection
+#### 9.4 Force Reconnection
 
 - **POST** `/ws/reconnect/{conversation_id}`
 - **Description:** Trigger reconnection for a specific user and conversation.
@@ -368,7 +515,7 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
 }
 ```
 
-#### 6.5 WebSocket Endpoint Troubleshooting
+#### 9.5 WebSocket Endpoint Troubleshooting
 
 **Common Issues and Solutions:**
 
@@ -400,31 +547,46 @@ socket.send(JSON.stringify({type: "ping", timestamp: new Date().toISOString()}))
 
 ---
 
-### 7. Health Check
+### 10. Health Check
 
 - **GET** `/alive_check`
 - **Description:** Health check endpoint to verify service availability.
 - **Response:**
-  - Simple status message confirming service is running
+  - Simple JSON message confirming service is running: `{"message": "Your service is running fine!!"}`
 - **Authentication:** Not required
 
 ---
 
 ## Response Quality Review System
 
-The service includes an automated background response review system that analyzes query responses for quality issues and sends real-time notifications via WebSocket connections.
+The service includes an automated background response review system that analyzes query responses for quality issues and sends real-time notifications via WebSocket connections when problems are detected.
+
+**Related Feature:** This system is part of the [Background Response Review](#1-execute-query) feature mentioned in the Execute Query endpoint.
 
 ### Background Review Process
 
-1. **Trigger**: Automatically initiated after each successful query execution
+1. **Trigger**: Automatically initiated after each successful query execution (non-blocking)
 2. **Analysis**: LLM-based quality assessment analyzing:
    - Factual consistency between data and summary
    - Completeness of information
    - Clarity of explanations
    - Calculation accuracy
    - Context matching with original query
-3. **Notification**: WebSocket notification sent if issues are detected
+3. **Notification**: WebSocket notification sent to connected clients if issues are detected
 4. **Non-blocking**: Review happens in background without affecting query response time
+5. **Configurable**: Feature can be enabled/disabled via configuration flags
+
+### How It Works
+
+```
+User Query → Query Execution (returns immediately) → Response Sent to User
+                                                    ↓
+                                    Background Review Process (async)
+                                                    ↓
+                                    Issues Detected? → WebSocket Notification
+```
+
+**Important:** Users must establish a WebSocket connection to receive quality alerts. See [WebSocket Endpoints](#9-websocket-endpoints) for connection details.
 
 ### Quality Issue Categories
 
@@ -436,10 +598,18 @@ The service includes an automated background response review system that analyze
 
 ### Notification Priority Levels
 
+Notification priority is automatically calculated based on issue severity and count:
+
+- **Critical**: Severe issues affecting data integrity or business decisions (triggers when critical severity issues exist)
 - **High**: Critical issues requiring immediate attention (1+ high severity issues)
-- **Medium**: Important issues that should be addressed (2+ medium severity issues)  
-- **Low**: Minor issues that can be noted for improvement
-- **Critical**: Severe issues affecting data integrity or business decisions
+- **Medium**: Important issues that should be addressed (2+ medium severity issues, no high severity)
+- **Low**: Minor issues that can be noted for improvement (1 medium severity or multiple low severity issues)
+
+**Priority Calculation Logic:**
+1. Check for any critical severity issues → Priority: Critical
+2. Check for 1+ high severity issues → Priority: High
+3. Check for 2+ medium severity issues → Priority: Medium
+4. Otherwise → Priority: Low
 
 ### Notification Display Options
 
@@ -452,6 +622,8 @@ The service includes an automated background response review system that analyze
 
 ### Overview
 This section provides comprehensive JavaScript examples for integrating with the PEP FPA Cockpit GenAI service WebSocket API. The examples cover connection management, notification handling, and complete client implementation patterns.
+
+For complete implementation details and additional features, refer to the full client examples in [`client_examples.js`](./client_examples.js).
 
 ### Basic WebSocket Connection
 
@@ -469,7 +641,7 @@ socket.onmessage = (event) => {
 
 ### Advanced Integration Examples
 
-For production applications, we recommend using the comprehensive client classes provided in the complete integration examples. See `docs/client_examples.js` for full implementation.
+For production applications, we recommend using the comprehensive client classes provided in the complete integration examples.
 
 #### WebSocket Manager with Reconnection
 ```javascript
@@ -655,23 +827,35 @@ console.log('Query result:', result);
 }
 ```
 
-For complete implementation details and additional features, refer to the full client examples in `docs/client_examples.js`.
+For complete implementation details and additional features, refer to the full client examples in [`client_examples.js`](./client_examples.js).
 
 **Connection Management**: 
 - Maintain persistent connections for real-time notifications
 - Implement reconnection logic for network interruptions
-- Handle heartbeat messages for connection health monitoring
+- Handle heartbeat messages (every 5 seconds) for connection health monitoring
 
 ---
 
 ## Error Handling
 
-- All endpoints return structured error responses with `error`, `message`, and (for 500) `traceback` fields.
-- Common error codes: 400 (validation), 401 (auth), 404 (not found), 500 (internal error)
+All endpoints return structured error responses for failure scenarios.
+
+- **Standard Error Response Format:**
+  - `error` (str): Error type (e.g., "Invalid request", "Not Found")
+  - `message` (str): Detailed error message
+  - `traceback` (str, only in 500 errors): Full stack trace for debugging (when available)
+- **Common HTTP Status Codes:**
+  - `400 Bad Request`: Invalid input, validation errors, or malformed requests
+  - `401 Unauthorized`: Missing or invalid authentication credentials
+  - `404 Not Found`: Resource not found (conversation, message, etc.)
+  - `500 Internal Server Error`: Unexpected server-side errors
 - **500 Internal Server Error** responses include detailed traceback information for debugging
-- **Token Exchange Failures** return fallback responses with authentication_error intent
-- **Warehouse Unavailability** is handled gracefully with automated startup attempts
-- **SQL Execution Errors** are captured in individual query results with status and error fields
+- **Token Exchange Failures:** Return fallback responses with `authentication_error` intent in BackendData
+- **Warehouse Unavailability:** Handled gracefully with automated startup attempts (non-blocking)
+- **SQL Execution Errors:** Captured in individual query results with `status: "failed"` and `error` field populated
+- **WebSocket Errors:** Use WebSocket close codes (1000, 1001, 1008, 1011) with descriptive messages
+
+**Error Response Schema:** See [`ErrorResponse`](./schemas.md#errorresponse) and [`NotFoundResponse`](./schemas.md#notfoundresponse) schemas
 
 ---
 
@@ -693,26 +877,48 @@ For complete implementation details and additional features, refer to the full c
 - **Location:** `runnables/llama_run.py`
 - **Description:** Command-line script to execute a prompt against the Llama model (PepXLlama) using project configuration.
 - **Usage:**
-  - Run from terminal: `python runnables/llama_run.py "Your prompt here"`
-  - Or run and enter a prompt interactively if no argument is provided.
+  - Run from terminal with prompt: `python runnables/llama_run.py "Your prompt here"`
+  - Or run interactively without arguments: `python runnables/llama_run.py` (will prompt for input)
 - **Authentication:**
-  - Uses bearer token from environment variable `LLAMA_BEARER_TOKEN` (defaults to `test-token` for local testing).
+  - Uses bearer token from environment variable `LLAMA_BEARER_TOKEN` (defaults to `test-token` for local testing)
+- **Configuration:**
+  - Uses project's Pydantic settings from `app.utils.keyvault_secrets.get_settings()`
+  - Leverages the same LLM service class (`PepXLlama`) used in production
 - **Logging:**
-  - Uses Loguru logger for structured logging.
+  - Uses Loguru logger for structured logging with the same configuration as the main application
 - **Output:**
-  - Prints the LLM response to the console. The response structure matches the `SummaryResponse` schema documented in `docs/schemas.md`.
+  - Prints the LLM response to the console
+  - Response structure matches the [`SummaryResponse`](./schemas.md#summaryresponse) schema
 - **Error Handling:**
-  - Errors are logged and printed in a user-friendly format.
+  - Comprehensive error logging and user-friendly error messages
+  - Handles LLM service failures gracefully
+- **Use Cases:**
+  - Testing LLM prompts without starting the full web service
+  - Debugging prompt engineering and response formatting
+  - Validating LLM connectivity and configuration
+
+**Example Usage:**
+```bash
+# With prompt argument
+python runnables/llama_run.py "Summarize sales data for Q4 2024"
+
+# Interactive mode
+python runnables/llama_run.py
+# (will prompt): Enter your prompt: _
+```
 
 ---
 
 ## Testing Infrastructure
 
+The service includes comprehensive test coverage for all major components, with special focus on the WebSocket infrastructure.
+
 ### Unit Tests for WebSocket Infrastructure
 
 #### ConnectionManager Test Suite
 - **File:** `tests/test_connection_manager.py`
-- **Coverage:** Comprehensive testing of WebSocket connection management
+- **Purpose:** Comprehensive testing of WebSocket connection management and lifecycle
+- **Coverage:** 32 test cases covering 100% of ConnectionManager methods
 - **Test Categories:**
   - **Connection Lifecycle**: `connect()`, `disconnect()`, and `cleanup_user()` operations
   - **Notification System**: `send_notification()` and `broadcast_to_user()` functionality
@@ -721,21 +927,45 @@ For complete implementation details and additional features, refer to the full c
   - **Edge Cases**: Special characters in IDs, empty messages, concurrent operations
 
 #### Test Framework Integration
-- **Framework:** pytest with asyncio support (`@pytest.mark.asyncio`)
+- **Framework:** pytest 8.2.1 with pytest-asyncio for async test support
+- **Async Testing Pattern:** All async tests use `@pytest.mark.asyncio` decorator
 - **Mocking Strategy:** 
-  - `AsyncMock` for WebSocket async methods (accept, send_json, close)
-  - `MagicMock(spec=WebSocket)` for WebSocket object structure
-  - Custom `FaultyDict` class for exception testing
+  - `AsyncMock` for WebSocket async methods (`accept`, `send_json`, `close`)
+  - `MagicMock(spec=WebSocket)` for WebSocket object structure validation
+  - Custom `FaultyDict` class for exception scenario testing
 - **Test Data Patterns:**
-  - User IDs: Email format strings
-  - Conversation IDs: Descriptive string identifiers
-  - Messages: JSON-compatible dictionary structures
+  - User IDs: Email format strings (e.g., `user@example.com`)
+  - Conversation IDs: Descriptive string identifiers (e.g., `conversation_123`)
+  - Messages: JSON-compatible dictionary structures matching real notification formats
 
 #### Test Execution
-- **Command:** `pytest tests/test_connection_manager.py`
-- **Results:** 32 test cases, 100% method coverage
-- **Validation:** All connection management scenarios tested including failure modes
+- **Command:** `pytest tests/test_connection_manager.py -v`
+- **Coverage Report:** `pytest tests/test_connection_manager.py --cov=app.utils.websocket_manager`
+- **Results:** All 32 test cases pass, validating complete ConnectionManager functionality
+- **Validation:** All connection management scenarios tested including failure modes and edge cases
+
+### API Endpoint Tests
+- **File:** `tests/test_queries.py`
+- **Coverage:** Query execution endpoint testing with authentication validation
+- **Pattern:** Uses FastAPI `TestClient` for endpoint integration testing
+- **Authentication Testing:** Validates required headers (`X-Authorization-Token`, `X-User-Email`)
+- **Mocking:** External dependencies (Databricks, LLM services) are mocked for isolated testing
+
+### Running Tests
+```bash
+# Run all tests
+pytest
+
+# Run specific test file
+pytest tests/test_connection_manager.py
+
+# Run with coverage report
+pytest --cov=app --cov-report=html
+
+# Run async tests only
+pytest -k "asyncio"
+```
 
 ---
 
-_Last updated: January 28, 2025_
+_Last updated: October 23, 2025_

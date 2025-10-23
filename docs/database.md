@@ -6,36 +6,72 @@ This document describes the comprehensive database architecture, models, and dat
 ## Data Architecture Overview
 The service leverages multiple data storage systems:
 - **MongoDB**: Persistent chat history and conversation storage
-- **Redis**: Session caching and fast message retrieval
-- **Databricks**: Enterprise data warehouse for analytical queries
+- **Redis**: Session caching, fast message retrieval, and WebSocket notification queue
+- **Databricks**: Enterprise data warehouse for analytical queries (Unity Catalog architecture)
 - **Knowledge Graph**: Glossary, schema metadata, and domain value management
 - **Azure Key Vault**: Secure credential and configuration storage
 
 ## MongoDB Collections & Models
 
 ### Chat History Collections
-- **Collection**: `chat_history` (via `MongoCollections.CHAT_HISTORY_COLLECTION`)
+- **Collection**: `ChatHistory` (via `MongoCollections.CHAT_HISTORY_COLLECTION` enum)
 - **Managed by**: `ChatHistoryManager` in `app/services/chat_history.py`
+- **Document Model**: `MongoDBChatHistory` Pydantic model
+- **Primary Index**: `conversationId` (ascending, unique identifier)
+- **Secondary Indexes**: 
+  - `userId` (ascending, for user-based queries)
+  - Compound index: `userId` + `dateCreated` (for chronological retrieval)
+
+#### ChatHistoryManager Role Enum
+The service defines message roles via an enum in `ChatHistoryManager`:
+```python
+class Role(Enum):
+    USER = "user"
+    ASSISTANT = "assistant"
+    REFLECTIONS = "reflections"
+```
+
+These roles are used when persisting messages to both MongoDB and Redis.
+
+#### MongoDB Collection Constants
+The service uses an enum to define collection names consistently:
+```python
+class MongoCollections(Enum):
+    GLOSSARY_COLLECTION_O = "Glossary-o"
+    CHAT_HISTORY_COLLECTION = "ChatHistory"
+    PROMPT_TEMPLATE_COLLECTION = "PromptTemplates"
+```
+
+#### MongoDB Collection Constants
+The service uses an enum to define collection names consistently across the application:
+```python
+class MongoCollections(Enum):
+    GLOSSARY_COLLECTION_O = "Glossary-o"
+    CHAT_HISTORY_COLLECTION = "ChatHistory"
+    PROMPT_TEMPLATE_COLLECTION = "PromptTemplates"
+```
+
+This enum is defined in `app/utils/mongo_connector.py` and should be used whenever referencing collection names to ensure consistency and prevent typos.
 
 #### MongoDB Chat History Models (app/models/chat_history.py)
 ```python
 # Core MongoDB Message Structure
 class MongoDBMessage(BaseModel):
-    messageId: str
-    role: str  # "user" or "assistant"
-    content: str
-    timestamp: datetime
-    metadata: Optional[Dict[str, Any]] = None
+    message_id: str
+    role: str  # "user", "assistant", or "reflections"
+    content: dict  # Structured dictionary
+    schema_name: Optional[str]  # Target schema name
+    sentAt: datetime
 
 # Complete Conversation Structure
 class MongoDBChatHistory(BaseModel):
     conversationId: str
     userId: str
-    title: Optional[str] = None
+    chatTitle: Optional[str] = None
     messages: List[MongoDBMessage] = []
-    createdAt: datetime
-    updatedAt: datetime
-    metadata: Optional[Dict[str, Any]] = None
+    dateCreated: datetime
+    is_pinned: bool = False  # Pin status flag
+    is_deleted: bool = False  # Soft delete flag
 ```
 
 ### Additional MongoDB Collections
@@ -45,28 +81,26 @@ class MongoDBChatHistory(BaseModel):
 ## Redis Data Structures
 
 ### Session Cache Models
-Redis is used for fast session data access with dual-model support:
+Redis is used for fast session data access. The service uses simplified message structures for caching:
 
 ```python
 # Redis Message Format
 class RedisMessage(BaseModel):
-    messageId: str
-    role: str
-    content: str
-    timestamp: datetime
-
-# Redis Conversation Cache
-class RedisChatHistory(BaseModel):
-    conversationId: str
-    userId: str
-    messages: List[RedisMessage] = []
-    metadata: Optional[Dict[str, Any]] = None
+    role: str  # "user" or "assistant"
+    content: str  # Serialized message content as string
 ```
 
+**Important:** Unlike MongoDB, Redis does not store full message metadata. It maintains a lightweight cache of conversation messages for quick retrieval.
+
 ### Redis Connection Management
-- **Service**: `RedisAdaptor` in utilities
-- **Configuration**: Via Azure Key Vault secrets
-- **Usage**: Session caching, temporary message storage, performance optimization
+- **Service**: `RedisAdaptor` in `app/utils/redis_connector.py`
+- **Configuration**: Via Azure Key Vault secrets (`redis_hostname`, `redis_port`, `redis_access_key`)
+- **Usage**: Session caching, temporary message storage, performance optimization, WebSocket notification queue
+- **Key Patterns**: 
+  - `conversation:{conversationId}:messages` - Chat history messages
+  - `websocket:pending:{userId}:{conversationId}` - Pending WebSocket notifications
+- **Data Format**: Messages stored as JSON strings in Redis lists
+- **Connection Pool**: Async Redis client with configurable timeouts (default: 500ms)
 
 ## Databricks Schema Architecture
 
@@ -106,6 +140,7 @@ The SDVS (Schema Domain Value Sync) service manages:
 - **Domain Values**: `attributedomains` table with TABLE_NM, COLUMN_NM, COLUMN_VALUE
 - **Schema Metadata**: Complete table/column definitions with relationships
 - **Validation**: Bi-directional sync validation between Databricks and Knowledge Graph
+- **Identifier Security**: All catalog/schema/config names validated against security allowlist regex (see [SDVS Service Documentation](./sdvs.md))
 
 ## Knowledge Graph Integration
 
@@ -129,34 +164,47 @@ The Knowledge Graph service manages:
 ### Core Query Models (app/models/query.py)
 ```python
 class QueryPayload(BaseModel):
-    question: str
-    conversation_id: Optional[str] = None
-    # Additional query parameters
+    query: str
+    chat_title: str
+    conversation_id: str
+    message_id: str
+    show_summary: bool = True
+    is_test_suite: bool = False
+    schema_name: Optional[str] = "sem_glbl_fincl_cpgpt_dev"
 
 class FinalResponse(BaseModel):
-    backend_response: Dict[str, Any]
-    sql_response: List[SQLQueryResult]
-    summary_response: str
-    timings: Dict[str, float]
+    backend_response: BackendResponse
+    sql_outputs: Optional[list] = Field(default_factory=list)
+    summary_response: SummaryResponse
+    time_taken: Optional[dict] = Field(default_factory=dict)
 
 class SQLQueryResult(BaseModel):
+    user_query: str
     sql_query: str
-    response: Dict[str, Any]
-    assumptions: List[str]
-    status: str
+    response: Optional[Union[Dict, List, None]] = None
+    assumptions: Optional[Dict] = Field(default_factory=dict)
+    status: Optional[str] = None
+    error: Optional[str] = None
 ```
 
 ### Token Management Models (app/models/tokens.py)
 ```python
 class TokenExchangeRequest(BaseModel):
-    original_token: str
-    target_service: str
-    user_email: str
+    okta_token: str
 
 class TokenExchangeResponse(BaseModel):
-    access_token: str
-    expires_in: int
-    token_type: str
+    microsoft_token: str
+```
+
+### SDVS Models (app/models/sdvs.py)
+```python
+class CatalogSchemaConfig(BaseModel):
+    catalog_name: str
+    schema_name: str
+    config_name: str
+
+class SchemaConfigPayload(BaseModel):
+    schemas: List[CatalogSchemaConfig]
 ```
 
 ## Data Relationships & Flow
@@ -220,14 +268,21 @@ CATALOG_NAME = os.getenv("CATALOG_NAME")
 - **TTL**: Optional time-to-live for conversation cleanup
 
 ### Redis Performance
-- **Key Pattern**: `chat:{userId}:{conversationId}`
-- **Expiration**: Session-based TTL
+- **Key Pattern**: `conversation:{conversationId}:messages`
+- **Expiration**: Session-based TTL (configurable via `redis_history_expiry` setting from Azure Key Vault)
 - **Memory Optimization**: LRU eviction policy
+- **Max History**: Configurable maximum message count per conversation (via `redis_max_history_length` setting from Azure Key Vault)
+- **Connection**: Async Redis client with connection pooling (socket_timeout=500ms, socket_connect_timeout=500ms)
+- **WebSocket Integration**: Stores pending notifications for delivery via WebSocket connections
 
 ### Databricks Optimization
 - **Partitioning**: Date-based partitions for large fact tables
 - **Clustering**: Business unit and geography clustering
 - **Caching**: Query result caching for frequently accessed data
+- **Connection Management**: API-based connections with proper timeout settings (30s default)
+
+---
+
 
 ## Migration & Schema Evolution
 
@@ -265,6 +320,10 @@ CATALOG_NAME = os.getenv("CATALOG_NAME")
 - **Conversation Limits**: Maximum message count per conversation
 - **User Isolation**: Strict user-based data segregation
 - **Retention Policy**: Configurable conversation retention periods
+- **Pin/Delete Flags**: Soft delete and pin functionality via `is_deleted` and `is_pinned` boolean flags
+- **Content Structure**: MongoDB stores structured dictionaries; Redis stores serialized strings
+
+---
 
 ## Data Flow Diagrams
 
@@ -305,12 +364,54 @@ Access Control ← Geography Rules ← Hierarchy Evaluation ← Category Assignm
 - **Redis**: Memory usage, hit/miss ratios, connection health
 - **Databricks**: Query performance, warehouse status, connection latency
 - **Knowledge Graph**: API response times, sync status, error rates
+- **WebSocket Connections**: Managed by `ConnectionManager` in `app/utils/websocket_manager.py`
+  - Active connection tracking per user and conversation
+  - Heartbeat monitoring (5-second intervals)
+  - Notification delivery status
+  - Connection lifecycle management
 
 ### Logging & Audit Trail
 - **Chat History**: All conversation operations logged with user context
 - **SDVS Operations**: Batch processing status, sync validation results
 - **User Access**: Security profile retrievals and access decisions
 - **Database Operations**: Connection status, query performance, error tracking
+- **WebSocket Events**: Connection establishment, message delivery, disconnections
+
+## Related Documentation
+
+For detailed schema definitions, see [Schemas Documentation](./schemas.md).
+
+For API endpoint specifications, see [API Reference](./api_reference.md).
+
+For SDVS workflow details, see [SDVS Service Documentation](./sdvs.md).
+
+For WebSocket integration, see [Frontend WebSocket Guide](./frontend_websocket_guide.md).
+
+For configuration details, see [Configuration Documentation](./configuration.md).
 
 ---
-_Last updated: January 2025 - Comprehensive database architecture documentation_
+
+## Common Database Issues & Troubleshooting
+
+### MongoDB Connection Issues
+- **Symptom**: "Connection pool timeout" errors
+- **Solution**: Check connection pool settings (maxPoolSize, minPoolSize) and network connectivity
+- **Prevention**: Monitor active connections and implement proper connection lifecycle management
+
+### Redis Connection Issues
+- **Symptom**: "Redis connection refused" or timeout errors
+- **Solution**: Verify `redis_hostname`, `redis_port`, and `redis_access_key` in Azure Key Vault
+- **Prevention**: Implement connection retry logic with exponential backoff
+
+### Databricks Query Failures
+- **Symptom**: "SQL execution failed" errors
+- **Solution**: Validate schema names, check Databricks access token validity, verify SQL syntax
+- **Prevention**: Use parameterized queries, implement proper error handling, log failed queries
+
+### WebSocket Notification Delivery Issues
+- **Symptom**: Notifications not received by client
+- **Solution**: Check Redis for pending notifications, verify ConnectionManager active connections
+- **Prevention**: Implement heartbeat monitoring, log notification delivery attempts
+
+---
+_Last updated: January 23, 2025 - Enhanced with configuration details, troubleshooting, and WebSocket architecture_

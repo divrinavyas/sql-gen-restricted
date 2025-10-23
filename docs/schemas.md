@@ -2,13 +2,9 @@
 
 ## Overview
 
-This document provides detailed documentation ### QueryExecutionPipelineResponse
-**Internal pipeline response structure**
+This document provides detailed documentation of all Pydantic schemas used in the Cockpit GenAI Restricted Query Service. These schemas are used for request/response validation, internal data handling, and API serialization.
 
-- `backend_response` (BackendResponse): Backend processing results
-- `sql_outputs` (list[Any], default: []): SQL query execution results
-- `summary_response` (SummaryResponse, default: SummaryResponse()): LLM-generated summary object
-- `time_taken` (dict[str, Any]): Execution timing metricsl Pydantic schemas used in the Cockpit GenAI Restricted Query Service. These schemas are used for request/response validation, internal data handling, and API serialization.
+**Note on Shared Schemas**: Some schemas like `ErrorResponse` and `NotFoundResponse` are used across multiple endpoints and are defined in their respective model files but reused throughout the API.
 
 ---
 
@@ -19,23 +15,36 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 **Input payload for `/api/v2/execute_query` endpoint**
 
 - **Fields:**
-  - `query` (str): User's business question
-  - `chat_title` (str): Title for the chat session
-  - `conversation_id` (str): Conversation identifier
-  - `message_id` (str): Message identifier
+  - `query` (str, required): User's business question
+  - `chat_title` (str, required): Title for the chat session
+  - `conversation_id` (str, required): Conversation identifier
+  - `message_id` (str, required): Message identifier
   - `show_summary` (bool, default: True): Whether to return a narrative summary
   - `is_test_suite` (bool, default: False): For test automation
-  - `schema_name` (str, optional, default: "sem_glbl_fincl_cpgpt_dev"): Target schema
+  - `schema_name` (str, optional, default: "sem_glbl_fincl_cpgpt_dev"): Target Databricks schema
+
+**Validation Rules:**
+- All string fields are validated by Pydantic for type correctness
+- Empty strings are allowed for required fields (no minimum length validation)
+- `schema_name` should match existing Databricks schemas for successful query execution
 
 ### ErrorResponse
+
+**Standard error response used across all endpoints**
 
 - `error` (str): Error type (default: "Invalid request")
 - `message` (str): Error message (default: "Error message")
 
+**Note**: This schema is defined in both `app/models/query.py` and `app/models/chat_history.py` but represents the same structure.
+
 ### NotFoundResponse
+
+**Standard not found error response**
 
 - `error` (str): Error type (default: "Not Found")
 - `message` (str): Error message (default: "Resource not found")
+
+**Note**: This schema is defined in both `app/models/query.py` and `app/models/chat_history.py` but represents the same structure.
 
 ### BackendData
 
@@ -49,7 +58,8 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 - `sort_on` (list, optional, default: []): Sorting criteria
 - `terms` (list, optional, default: []): Extracted terms
 - `glossary` (list, default: []): Glossary definitions
-- `answer` (str): Generated answer
+- `dashboard_preamble` (str, optional): Dashboard introduction text
+- `answer` (str, optional): Generated answer text
 - `dashboards` (list, default: []): Related dashboards
 - `response_type` (str, optional): Type of response
 - `total_dashboards` (int, default: 0): Count of dashboards
@@ -79,34 +89,21 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 
 ### SummaryResponse
 
-**LLM-generated summary response structure with intelligent scaling**
+**LLM-generated narrative summary with intelligent text scaling**
 
-- `answer` (str, optional): Summary answer with scaled numeric values
-- `calculations` (str, optional): Calculation details (unscaled)
-- `assumptions` (str, optional): Assumptions made
-- `glossary` (str, optional): Glossary information
-- `additional_information` (str, optional): Additional context
-- `chart_type` (str, optional): Recommended chart type
-- `chart_data` (str, optional): Chart data (unscaled for accuracy)
-- `framed_query` (str, optional): Processed query
-- `critical_analysis` (str, optional): **CONDITIONAL** Critical analysis summary - only included when issues are detected in SQL generation or execution
-- `scaling_metadata` (Dict[str, Any], optional): Metadata about scaling applied
-  - `primary_scale` (str): Primary scale used (Thousands/Millions/Billions/Absolute)
-  - `scaled_values_count` (int): Number of values that were scaled
-  - `preserved_time_values` (List[str]): Time-based values that were protected from scaling
-  - `scaled_financial_values` (List[Dict]): Financial values that were scaled with original/scaled pairs
-  - `auto_detected_scales` (List[Dict]): General numbers that were auto-scaled
-- `raw_data` (Dict[str, Any], optional): Unscaled data for calculations and follow-up queries
-  - `calculations` (str): Original calculation text
-  - `chart_data` (str): Original chart data
-  - `original_answer` (str): Answer before scaling was applied
-
-**Critical Analysis Behavior:**
-
-- The `critical_analysis` field is **only included** when issues are detected in SQL generation or execution
-- Issues include: SQL adherence failures (FAIL/PARTIAL/ERROR/UNKNOWN), SQL execution errors, or critical issues count > 0
-- When no issues are detected, the field is omitted from the response to keep the payload clean
-- This differs from `sql_outputs` where `critical_analysis` is always present for each query
+```python
+class SummaryResponse(BaseModel):
+    answer: Optional[str] = None
+    calculations: Optional[str] = None
+    assumptions: Optional[str] = None
+    glossary: Optional[str] = None
+    additional_information: Optional[str] = None
+    chart_type: Optional[str] = None
+    chart_data: Optional[str] = None
+    framed_query: Optional[str] = None
+    scaling_metadata: Optional[Dict[str, Any]] = None  # Metadata about scaling applied
+    raw_data: Optional[Dict[str, Any]] = None  # Unscaled data for calculations
+```
 
 **Scaling Behavior:**
 
@@ -129,8 +126,30 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 
 ### SQLOutput
 
-**Container for SQL outputs by sub-master**
+**SQL execution results grouped by sub-master**
 
+**Design Note:** While a Pydantic `SQLOutput` model exists in the codebase for internal type checking, the actual API response uses plain dictionaries for flexibility and to accommodate dynamic grouping structures. This allows the API to return groups with varying metadata without strict schema constraints.
+
+**Actual API Response Structure:**
+```python
+{
+    "group_label": str,  # Group identifier (e.g., "Group 1", "Group 2")
+    "queries": [  # List of query results
+        {
+            "user_query": str,
+            "sql_query": str,
+            "sql_query_label": str,
+            "response": DataFrame | None,  # Pandas DataFrame or None if failed
+            "assumptions": dict,
+            "status": str,  # "success" or "failed"
+            "is_empty": bool,  # True if query returned no data
+            "error": str | None  # Error message if status is "failed"
+        }
+    ]
+}
+```
+
+**Pydantic Model (for type checking):**
 - `sub_master` (str): Sub-master identifier
 - `queries` (list[SQLQueryResult], default: []): List of query results
 
@@ -152,15 +171,18 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 - `sql_outputs` (list[Any], default: []): SQL execution outputs
   - Each group contains:
     - `group_label` (str): Group identifier
-    - `queries` (list): List of SQL queries with results
-      - Each query contains:
-        - `sql_query_label` (str): Query identifier
-        - `user_query` (str): Original user question
-        - `sql_query` (str): Generated SQL query
-        - `status` (str): Execution status
-        - `response` (DataFrame|None): Query results
-        - `is_empty` (bool): Whether results are empty
-- `summary_response` (SummaryResponse, default: {}): Summary data
+    - `queries` (list): List of SQL queries with results (see SQLOutput structure above)
+- `summary_response` (SummaryResponse, default: SummaryResponse()): LLM-generated summary object
+- `time_taken` (dict[str, Any]): Execution timing metrics
+
+**Internal pipeline response structure**
+
+- `backend_response` (BackendResponse): Backend processing results
+- `sql_outputs` (list[Any], default: []): SQL query execution results
+  - Each group is a dictionary containing:
+    - `group_label` (str): Group identifier
+    - `queries` (list): List of query result dictionaries (see SQLOutput structure above)
+- `summary_response` (SummaryResponse, default: SummaryResponse()): LLM-generated summary object
 - `time_taken` (dict[str, Any]): Execution timing metrics
 
 ### FinalResponse
@@ -168,9 +190,30 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 **Final API response structure for `/api/v2/execute_query`**
 
 - `backend_response` (BackendResponse): Backend processing results
-- `sql_outputs` (list, optional, default: []): SQL query results (same structure as QueryExecutionPipelineResponse)
+- `sql_outputs` (list, optional, default: []): SQL query results
+  - Same structure as QueryExecutionPipelineResponse (list of dictionaries with `group_label` and `queries`)
 - `summary_response` (SummaryResponse): LLM-generated summary
 - `time_taken` (dict, optional, default: {}): Execution timing metrics
+
+---
+
+## SDVS Schemas (`app/models/sdvs.py`)
+
+### CatalogSchemaConfig
+
+**Configuration for a single catalog/schema combination**
+
+- `catalog_name` (str): Databricks catalog name
+- `schema_name` (str): Databricks schema name
+- `config_name` (str): Configuration identifier
+
+### SchemaConfigPayload
+
+**Payload for SDVS synchronization endpoints**
+
+- `schemas` (list[CatalogSchemaConfig]): List of catalog/schema configurations to process
+
+**Security Note:** All identifier fields (`catalog_name`, `schema_name`, `config_name`) are validated against the security allowlist regex defined in `app/config/security_config.py` (default pattern: `^[A-Za-z0-9_\-]+$`) to prevent SQL injection and SSRF attempts. See [SDVS Service Documentation](./sdvs.md) for detailed security validation workflow.
 
 ---
 
@@ -210,25 +253,35 @@ This document provides detailed documentation ### QueryExecutionPipelineResponse
 
 **Individual message structure for MongoDB storage**
 
-- `message_id` (str): Unique message identifier
-- `role` (str): Message role (user/assistant)
-- `content` (dict): Message content data
+- `message_id` (str, required): Unique message identifier
+- `role` (str, required): Message role - must be one of: "user", "assistant", or "reflections"
+- `content` (dict, required): Message content data (structured dictionary containing query/response data)
+- `schema_name` (str, optional): Target Databricks schema name for the query
+- `sentAt` (datetime, required): Timestamp when message was sent (ISO format)
 
-### ChatHistory
+**Validation Notes:**
+- `role` field should match one of the enum values defined in `ChatHistoryManager.Role`
+- `content` structure varies by role: user messages contain query data, assistant messages contain full response
+- `sentAt` is automatically set to current timestamp during message creation
+
+### MongoDBChatHistory
 
 **Complete chat history structure for MongoDB**
 
+- `conversationId` (str): Unique conversation identifier
 - `userId` (str): User identifier
 - `chatTitle` (str, optional): Chat session title
-- `messages` (list[MongoDBMessage]): List of messages
-- `dateCreated` (datetime): Conversation creation date
+- `messages` (list[MongoDBMessage]): List of messages in the conversation
+- `dateCreated` (datetime): Conversation creation timestamp
+- `is_pinned` (bool, default: False): Whether conversation is pinned by user
+- `is_deleted` (bool, default: False): Soft delete flag for conversation
 
 ### RedisMessage
 
 **Simplified message structure for Redis caching**
 
-- `role` (str): Message role (user/assistant)
-- `content` (str): Message content as string
+- `role` (str): Message role ("user" or "assistant")
+- `content` (str): Message content as serialized string
 
 ### PersistResponse
 
@@ -248,6 +301,12 @@ The SDVS synchronization and validation workflows rely on the shared security va
 
 Values must only contain alphanumeric characters, underscores, or hyphens. Any other characters raise a validation error before the identifiers are interpolated into SQL or Knowledge Graph requests. This centralized guard mitigates SSRF attempts by ensuring user-provided schema metadata cannot alter outbound service URLs.
 
+For more details, see [SDVS Service Documentation](./sdvs.md).
+
+---
+
+## Conversation Management Schemas
+
 ### ConversationsRequest
 
 **Request for conversation operations**
@@ -262,6 +321,8 @@ Values must only contain alphanumeric characters, underscores, or hyphens. Any o
 - `userId` (str): User identifier
 - `chatTitle` (str): Chat session title
 - `dateCreated` (datetime): Conversation creation date
+- `is_pinned` (bool, default: False): Whether conversation is pinned by user
+- `is_deleted` (bool, default: False): Soft delete flag for conversation
 
 ### ConversationsResponse
 
@@ -276,6 +337,29 @@ Values must only contain alphanumeric characters, underscores, or hyphens. Any o
 - `userId` (str): User identifier
 - `conversationId` (str): Conversation identifier
 - `messages` (list[MongoDBMessage]): List of conversation messages
+- `is_pinned` (bool, default: False): Whether conversation is pinned
+- `chatTitle` (str, default: ""): Conversation title
+
+### PinConversationRequest
+
+**Request to pin or unpin a conversation**
+
+- `conversation_id` (str): Target conversation identifier
+- `pin` (bool, default: True): True to pin, False to unpin
+
+### DeleteConversationRequest
+
+**Request to delete (soft delete) a conversation**
+
+- `conversation_id` (str): Target conversation identifier
+
+### ConversationActionResponse
+
+**Response for conversation actions (pin/delete)**
+
+- `success` (bool): Whether the action succeeded
+- `conversation_id` (str): Target conversation identifier
+- `message` (str): Human-readable result message
 
 ### NotFoundResponse
 
@@ -305,28 +389,43 @@ Values must only contain alphanumeric characters, underscores, or hyphens. Any o
 ### Data Flow
 
 1. **Query Processing**: `QueryPayload` → `BackendResponse` → `FinalResponse`
-2. **Chat Persistence**: `MongoDBMessage` ↔ `RedisMessage` via `PersistResponse`
-3. **SQL Execution**: `SQLQueryResult` grouped in `SQLOutput` within `FinalResponse`
-4. **Summarization**: `SummaryResponse` generated from backend data
+2. **Chat Persistence**: `MongoDBMessage` stored in MongoDB, `RedisMessage` cached in Redis via `PersistResponse`
+3. **SQL Execution**: SQL queries executed and results grouped as dictionaries (not Pydantic models) in `sql_outputs`
+4. **Summarization**: `SummaryResponse` generated from backend data with intelligent scaling
 
-### Validation & Features
+### Implementation Notes
 
+- **SQL Outputs Structure**: While the `SQLOutput` Pydantic model exists, the actual API response uses plain dictionaries for flexibility. Each dictionary contains `group_label` and `queries` fields.
+- **Message Content**: MongoDB stores `content` as a structured dictionary, while Redis stores it as a serialized string for performance.
+- **Conversation Flags**: `is_pinned` and `is_deleted` are boolean flags used for soft delete and pin functionality.
+- **Schema Names**: The `schema_name` field in `MongoDBMessage` allows tracking which Databricks schema was used for each query.
+
+### Schema Validation Notes
 - All schemas use Pydantic for request/response validation
 - Default values are specified for optional fields
-- Custom validators implemented for business logic constraints
+- Custom validators implemented for business logic constraints (see individual schema field validators in codebase)
 - Class methods provide fallback error handling (e.g., `BackendData.fallback_token_error()`)
 - Datetime fields use Python's `datetime` type for proper serialization
 - Schema versioning supported through optional fields and backwards compatibility
+- Empty strings are generally accepted unless specific validators are implemented
+
+### Common Validation Errors
+- **Type mismatch**: Providing wrong data type for field (e.g., string instead of int)
+- **Missing required field**: Omitting a required field from request payload
+- **Invalid enum value**: Providing value not in allowed enum list (e.g., invalid `role` in MongoDBMessage)
+- **Field validation failure**: Custom validator rejection (e.g., invalid email format, regex pattern mismatch)
 
 ### Cross-References
 
-- See `api_reference.md` for complete endpoint documentation
-- See `database.md` for MongoDB and Redis storage details
-- See `architecture.md` for data flow and system design
+- See [API Reference](./api_reference.md) for complete endpoint documentation
+- See [Database Documentation](./database.md) for MongoDB and Redis storage details
+- See [Architecture Documentation](./architecture.md) for data flow and system design
+- See [SDVS Service Documentation](./sdvs.md) for SDVS workflow details
+- See [Frontend WebSocket Guide](./frontend_websocket_guide.md) for WebSocket client implementation
 
 ---
 
-_Last updated: July 17, 2025_
+_Last updated: January 23, 2025 - Enhanced with validation rules, WebSocket infrastructure details, and issue category explanations_
 
 ---
 
@@ -381,6 +480,17 @@ _Last updated: July 17, 2025_
 ---
 
 ## WebSocket Message Schemas
+
+**WebSocket Infrastructure**: All WebSocket connections are managed by the `ConnectionManager` class in `app/utils/websocket_manager.py`, which handles:
+- Connection lifecycle (connect, disconnect, cleanup)
+- Heartbeat monitoring (5-second intervals)
+- Notification delivery and queuing
+- Active connection tracking per user and conversation
+- Automatic reconnection support
+
+For implementation details, see [API Reference - WebSocket Endpoints](./api_reference.md#6-websocket-endpoints).
+
+---
 
 ### WebSocket Connection Messages
 
@@ -502,13 +612,16 @@ _Last updated: July 17, 2025_
 **Individual issue within response quality alert**
 ```python
 {
+    "id": str,                  # Unique issue identifier
     "issue_type": str,          # Category: "factual_inconsistency", "completeness_issue", 
                                #          "clarity_issue", "calculation_error", "context_mismatch"
+    "title": str,              # Short issue title
     "description": str,         # Detailed issue description
     "severity": str,           # "high", "medium", "low"
     "evidence": str,           # Supporting evidence from response
     "impact": str,             # Business impact assessment
-    "suggestion": str          # Actionable improvement suggestion
+    "recommended_action": str, # Actionable improvement suggestion
+    "location": str            # Where in response the issue occurs (optional)
 }
 ```
 
@@ -597,12 +710,27 @@ _Last updated: July 17, 2025_
 - `low`: Minor issues for informational purposes
 
 ### Issue Categories
-**Standard categories for response quality issues**
-- `factual_inconsistency`: Data contradictions or inaccuracies
+**Standard categories for response quality issues with detection criteria**
+
+- `factual_inconsistency`: Data contradictions or inaccuracies between query results and summary
+  - **Detected when**: LLM finds numerical mismatches, contradictory statements, or data that doesn't align with source
+  - **Example**: Summary states "$1.5M revenue" but data shows "$1.2M"
+  
 - `completeness_issue`: Missing critical information from data
+  - **Detected when**: Key data points mentioned in query but not addressed in summary
+  - **Example**: User asks for 3 metrics but summary only covers 2
+  
 - `clarity_issue`: Unclear or confusing explanations
+  - **Detected when**: Summary uses ambiguous language, undefined acronyms, or complex phrasing
+  - **Example**: "The metric showed significant variance" without explaining what "significant" means
+  
 - `calculation_error`: Mathematical or computational mistakes
+  - **Detected when**: Percentages, totals, or derived metrics don't match source data
+  - **Example**: Summary says "50% increase" but data shows 25% increase
+  
 - `context_mismatch`: Response doesn't match original query intent
+  - **Detected when**: Summary addresses different dimensions or metrics than requested
+  - **Example**: User asks about "Q1 sales" but summary discusses "annual revenue"
 
 ### Display Options
 **UI display configuration for notifications**
@@ -613,6 +741,8 @@ _Last updated: July 17, 2025_
 - `color`: Color coding for severity indication
 
 ### WebSocket Schema Usage Patterns
+
+**For comprehensive WebSocket integration examples and best practices, see [Frontend WebSocket Guide](./frontend_websocket_guide.md).**
 
 #### Frontend Integration Example
 ```javascript
