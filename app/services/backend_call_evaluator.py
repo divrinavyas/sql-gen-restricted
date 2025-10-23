@@ -492,9 +492,7 @@ class AIHelper:
 
 
     async def _get_help_response_prompt(self, schema:str,query: str) -> str:
-        ai_help_file_path = "docs/aihelp.md"
-        ai_help_content = ""
-
+        ai_help_file_path = "docs/ai_help.md"
         try:
             with open(ai_help_file_path, "r", encoding='utf-8') as f:
                 ai_help_content = f.read()
@@ -521,9 +519,7 @@ class AIHelper:
             traceback.print_exc()
 
     async def _get_unprofessional_query_response_prompt(self,schema:str, query: str) -> str:
-        ai_help_file_path = "docs/aihelp.md"
-        ai_help_content = ""
-
+        ai_help_file_path = "docs/ai_help.md"
         try:
             with open(ai_help_file_path, "r", encoding='utf-8') as f:
                 ai_help_content = f.read()

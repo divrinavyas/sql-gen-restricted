@@ -2,8 +2,6 @@ import asyncio
 import json
 import os
 import time
-import uuid
-
 import pandas as pd
 
 from app.models.query import BackendData, BackendResponse, QueryExecutionPipelineResponse, QueryPayload
