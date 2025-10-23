@@ -226,7 +226,9 @@ scaled_answer, metadata = text_scaling_service.scale_answer_text(answer, glossar
 summary_response.answer = scaled_answer
 summary_response.scaling_metadata = metadata
 # chart_data, calculations, and LLM input remain unscaled
-# format_large_number still available for specific follow-up calculations
+# format_large_number is NOT invoked in follow-up calculation assembly; all scaling now centralized
+# in TextScalingService. Follow-up calculation results are persisted unscaled and later displayed
+# with protected years/dates in the answer narrative only.
 ```
 
 ### Benefits of Migration
@@ -274,7 +276,7 @@ def test_time_value_preservation():
 - Calculation intermediates (`calculations` field)
 - SQL query results
 - Mathematical operations
-- Follow-up query processing
+- Follow-up query processing (now explicitly deferred; raw numeric values preserved)
 
 ### Scale Guidelines
 - **Respect Glossary**: When users specify a scale, always use it exactly

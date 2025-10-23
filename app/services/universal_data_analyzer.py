@@ -212,6 +212,10 @@ class UniversalDataAnalyzer:
                 df1.rename(columns={col: 'QUARTER'}, inplace=True)
                 df2.rename(columns={col: 'QUARTER'}, inplace=True)
 
+            for col in ['CHNL_GRPNG']:
+                df1.rename(columns={col: 'CHANNEL'}, inplace=True)
+                df2.rename(columns={col: 'CHANNEL'}, inplace=True)
+
 
             # Check if rows in both dataframes need alignment
             needs_alignment = False

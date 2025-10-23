@@ -42,6 +42,7 @@ This document provides a comprehensive reference for all public API endpoints ex
     - `calculations`, `chart_data`: Raw unscaled data for accuracy
     - `scaling_metadata`: Details about what scaling was applied
     - `raw_data`: Original unscaled content for follow-up processing
+  - `group_calculations_results`: When present (follow-up queries), numeric values are now persisted unscaled; any scaling appears only in `summary_response.answer`. Years/dates remain protected.
   - `time_taken`: Timing metrics including total execution time, backend time, SQL execution time, LLM time, token exchange time
 - **Authentication:** Required
 - **Error Codes:** 400 (Bad Request), 404 (Not Found), 500 (Internal Error)
@@ -73,6 +74,7 @@ This document provides a comprehensive reference for all public API endpoints ex
 ```
 
 - **Example Response (Partial):**
+
 ```json
 {
   "backend_response": {
@@ -174,6 +176,7 @@ This document provides a comprehensive reference for all public API endpoints ex
   - Fetches domain values from `attributedomains` table
   - Synchronizes glossary terms with Knowledge Graph API
   - Handles deduplication and batch processing for API protection
+  - Validates `catalog_name`, `schema_name`, and `config_name` against the shared security validator before constructing downstream Knowledge Graph requests to mitigate SSRF attempts
 
 - **GET** `/api/v2/sdvs/validate`
 - **Description:** Validate SDVS configuration and connectivity between Databricks and Knowledge Graph.
