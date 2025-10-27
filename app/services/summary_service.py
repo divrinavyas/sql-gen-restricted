@@ -131,14 +131,15 @@ class SummaryService:
             
             # Create markdown table if we have any data
             if scenario or report_type:
-                table_rows = []
+                # Build markdown table with headers
+                table_lines = ["| Field | Value |", "| --- | --- |"]
                 if scenario:
-                    table_rows.append(f"| Scenario | {scenario} |")
+                    table_lines.append(f"| Scenario | {scenario} |")
                 if report_type:
-                    table_rows.append(f"| Report Type | {report_type} |")
+                    table_lines.append(f"| Report Type | {report_type} |")
                 
-                # Build the markdown table without headers
-                markdown_table = "\n\n" + "\n".join(table_rows)
+                # Build the markdown table with headers
+                markdown_table = "\n\n" + "\n".join(table_lines)
                 
                 # Append to assumptions
                 if assumptions_text:
