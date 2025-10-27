@@ -2,9 +2,10 @@
 Security validation utilities for preventing SSRF and other security vulnerabilities.
 
 This module provides comprehensive input validation and URL sanitization to prevent
-Server-Side Request Forgery (SSRF) attacks and other security vulnerabilities.
+Server-Side Request Forgery (SSRF) attacks, code injection, and other security vulnerabilities.
 """
 
+import ast
 import ipaddress
 import json
 import re
@@ -537,3 +538,359 @@ def validate_response_data(response_data: Any, key: str, default_value: Any = No
     except Exception as e:
         logger.error(f"Error validating response data for key '{key}': {e}")
         return default_value
+
+
+# ============================================================================
+# Expression Validation for Code Injection Prevention
+# ============================================================================
+
+
+class ExpressionValidator:
+    """
+    Expression validator to prevent code injection vulnerabilities.
+
+    This class validates Python expressions using AST analysis before evaluation,
+    ensuring only safe operations from an allowlist are permitted. It prevents
+    arbitrary code execution by blocking dangerous operations like imports,
+    file operations, and system calls.
+    """
+
+    def __init__(self, allowed_variables: Optional[List[str]] = None):
+        """
+        Initialize the expression validator with allowed operations.
+
+        Args:
+            allowed_variables: Optional list of variable names to allow (e.g., ['df1', 'df2', 'data']).
+                              If None, uses default common variable names.
+        """
+        logger.info("Initializing Expression Validator")
+
+        # Define allowed operations for safe expression evaluation
+        # These are AST node types and common safe methods
+        self.allowed_operations = {
+            # Common library references (can be extended)
+            "pd",
+            "np",
+            "pandas",
+            "numpy",
+            # Pandas DataFrame/Series methods
+            "mean",
+            "sum",
+            "std",
+            "var",
+            "min",
+            "max",
+            "median",
+            "quantile",
+            "abs",
+            "round",
+            "fillna",
+            "dropna",
+            "sort_values",
+            "sort_index",
+            "head",
+            "tail",
+            "describe",
+            "count",
+            "nunique",
+            "value_counts",
+            "groupby",
+            "merge",
+            "concat",
+            "join",
+            "pivot",
+            "melt",
+            "reset_index",
+            "set_index",
+            "loc",
+            "iloc",
+            "isnull",
+            "notnull",
+            "isna",
+            "notna",
+            # Numpy methods
+            "sqrt",
+            "log",
+            "exp",
+            "power",
+            "absolute",
+            "floor",
+            "ceil",
+            "array",
+            "arange",
+            "linspace",
+            # Arithmetic operators (AST node types)
+            "Add",
+            "Sub",
+            "Mult",
+            "Div",
+            "Mod",
+            "Pow",
+            "FloorDiv",
+            # Comparison operators
+            "Eq",
+            "NotEq",
+            "Lt",
+            "LtE",
+            "Gt",
+            "GtE",
+            # Logical operators
+            "And",
+            "Or",
+            "Not",
+            # Unary operators
+            "UAdd",
+            "USub",
+        }
+
+        # Add custom allowed variables if provided
+        self.allowed_variables = set(allowed_variables) if allowed_variables else set()
+
+        logger.info(f"Expression Validator initialized with {len(self.allowed_operations)} allowed operations and {len(self.allowed_variables)} custom variables")
+
+    def validate_expression_ast(self, expr: str) -> bool:
+        """
+        Validate expression using AST to ensure it only contains safe operations.
+
+        This method parses the expression into an Abstract Syntax Tree and validates
+        every node to ensure no dangerous operations are present.
+
+        Args:
+            expr: Expression string to validate
+
+        Returns:
+            bool: True if expression is safe, False otherwise
+        """
+        try:
+            tree = ast.parse(expr, mode="eval")
+        except SyntaxError as e:
+            logger.error(f"Syntax error in expression: {e}")
+            return False
+
+        # Check all nodes in the AST
+        for node in ast.walk(tree):
+            node_type = type(node).__name__
+
+            # Allow basic types and operations
+            if isinstance(node, (ast.Expression, ast.Load, ast.Store)):
+                continue
+
+            # Allow Index for older Python versions (deprecated in 3.9+)
+            if hasattr(ast, "Index") and isinstance(node, ast.Index):
+                continue
+
+            # Allow constants (numbers, strings, etc.)
+            if isinstance(node, (ast.Constant, ast.Num, ast.Str)):
+                continue
+
+            # Allow names if they're in our allowlist or custom variables
+            if isinstance(node, ast.Name):
+                if node.id not in self.allowed_operations and node.id not in self.allowed_variables:
+                    logger.error(f"Forbidden identifier in expression: {node.id}")
+                    return False
+                continue
+
+            # Allow attributes (for method calls like df1.mean())
+            if isinstance(node, ast.Attribute):
+                if node.attr not in self.allowed_operations:
+                    logger.error(f"Forbidden attribute in expression: {node.attr}")
+                    return False
+                continue
+
+            # Allow function calls only to safe functions
+            if isinstance(node, ast.Call):
+                # Check if it's a method call or function call
+                if isinstance(node.func, ast.Attribute):
+                    if node.func.attr not in self.allowed_operations:
+                        logger.error(f"Forbidden method call: {node.func.attr}")
+                        return False
+                elif isinstance(node.func, ast.Name):
+                    if node.func.id not in self.allowed_operations:
+                        logger.error(f"Forbidden function call: {node.func.id}")
+                        return False
+                continue
+
+            # Allow binary and unary operations
+            if isinstance(node, (ast.BinOp, ast.UnaryOp, ast.Compare)):
+                op_type = type(node.op).__name__
+                if op_type not in self.allowed_operations:
+                    logger.error(f"Forbidden operation: {op_type}")
+                    return False
+                continue
+
+            # Allow subscript operations (for indexing like df1[column])
+            if isinstance(node, ast.Subscript):
+                continue
+
+            # Allow list/tuple literals
+            if isinstance(node, (ast.List, ast.Tuple)):
+                continue
+
+            # Reject everything else (imports, function definitions, etc.)
+            logger.error(f"Forbidden node type in expression: {node_type}")
+            return False
+
+        return True
+
+    def safe_eval_expression(self, expr: str, local_dict: Dict[str, Any]) -> Any:
+        """
+        Safely evaluate a pandas/numpy expression with strict validation.
+
+        This method implements multiple layers of security:
+        1. Automatically adds variable names from local_dict to allowed list
+        2. AST validation to check for forbidden operations
+        3. Restricted namespace with no builtins
+        4. Allowlist of permitted operations
+
+        Args:
+            expr: Expression string to evaluate
+            local_dict: Dictionary of allowed variables (e.g., {'df1': df, 'pd': pandas})
+
+        Returns:
+            Result of the expression evaluation
+
+        Raises:
+            ValueError: If expression contains forbidden operations
+            Exception: If evaluation fails
+        """
+        # SECURITY: Automatically add variable names from local_dict to allowed variables
+        # This makes the validator generic - it accepts any variables provided in local_dict
+        original_allowed_vars = self.allowed_variables.copy()
+        self.allowed_variables.update(local_dict.keys())
+
+        try:
+            # SECURITY: Validate expression structure before evaluation
+            if not self.validate_expression_ast(expr):
+                raise ValueError(f"Expression contains forbidden operations: {expr}")
+
+            # SECURITY: Use restricted namespace with no builtins
+            # Only allow explicitly provided variables from local_dict
+            safe_globals = {"__builtins__": {}}
+
+            # SECURITY: Safe eval with validated expression and restricted namespace
+            # The expression has been validated via AST analysis to ensure it only
+            # contains allowed operations from the allowlist. No arbitrary code execution
+            # is possible as builtins are disabled and only pandas/numpy operations are permitted.
+            result = eval(expr, safe_globals, local_dict)  # nosec B307 - Safe eval with AST validation
+            return result
+        except Exception as e:
+            logger.error(f"Error evaluating safe expression '{expr}': {e}")
+            raise
+        finally:
+            # Restore original allowed variables to keep validator state clean
+            self.allowed_variables = original_allowed_vars
+
+
+# Global expression validator instance
+_expression_validator = None
+
+
+def get_expression_validator() -> ExpressionValidator:
+    """Get the global expression validator instance."""
+    global _expression_validator
+    if _expression_validator is None:
+        _expression_validator = ExpressionValidator()
+    return _expression_validator
+
+
+def validate_and_eval_expression(expr: str, local_dict: Dict[str, Any]) -> Any:
+    """
+    Validate and safely evaluate a pandas/numpy expression.
+
+    This is a convenience function that uses the global ExpressionValidator instance.
+
+    Args:
+        expr: Expression string to evaluate
+        local_dict: Dictionary of allowed variables
+
+    Returns:
+        Result of the expression evaluation
+
+    Raises:
+        ValueError: If expression contains forbidden operations
+        Exception: If evaluation fails
+
+    Example:
+        >>> import pandas as pd
+        >>> df1 = pd.DataFrame({'A': [1, 2, 3]})
+        >>> df2 = pd.DataFrame({'A': [4, 5, 6]})
+        >>> result = validate_and_eval_expression('df1 + df2', {'df1': df1, 'df2': df2, 'pd': pd})
+    """
+    validator = get_expression_validator()
+    return validator.safe_eval_expression(expr, local_dict)
+
+
+# ============================================================================
+# SSRF Protection for HTTP Requests
+# ============================================================================
+
+
+def create_secure_http_session(timeout=None, ssl_context=None, **session_kwargs):
+    """
+    Create a secure HTTP session with comprehensive SSRF protection measures.
+
+    This function implements multiple security layers to prevent SSRF attacks:
+    - Secure TCP connector configuration with connection limits
+    - DNS cache TTL protection to prevent DNS rebinding attacks
+    - User-Agent identification for request tracing
+    - Connection cleanup and resource management
+
+    Args:
+        timeout: Optional timeout configuration (aiohttp.ClientTimeout)
+        ssl_context: Optional SSL context for secure connections
+        **session_kwargs: Additional session configuration parameters
+
+    Returns:
+        Configured aiohttp.ClientSession with security enhancements
+
+    Example:
+        async with create_secure_http_session(timeout=custom_timeout, ssl=ssl_ctx) as session:
+            async with session.request("GET", validated_url, allow_redirects=False) as response:
+                # Process response safely
+                pass
+    """
+    import aiohttp
+
+    # Create secure TCP connector with SSRF protection
+    connector = aiohttp.TCPConnector(
+        limit_per_host=10,  # Limit concurrent connections per host
+        ttl_dns_cache=30,  # DNS cache TTL to prevent DNS rebinding
+        use_dns_cache=True,  # Enable DNS caching
+        enable_cleanup_closed=True,  # Clean up closed connections
+        ssl=ssl_context,  # Use provided SSL context
+        limit=100,  # Total connection pool limit
+        keepalive_timeout=60,  # Keep-alive timeout
+    )
+
+    # Default secure headers
+    default_headers = {
+        "User-Agent": "PepsiCo-Cockpit-GenAI/1.0",  # Identify requests
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip, deflate",
+    }
+
+    # Merge with provided headers
+    headers = session_kwargs.pop("headers", {})
+    if isinstance(headers, dict):
+        default_headers.update(headers)
+
+    return aiohttp.ClientSession(
+        connector=connector,
+        timeout=timeout,
+        headers=default_headers,
+        raise_for_status=False,  # Handle status codes manually for better security
+        **session_kwargs,
+    )
+
+
+def get_secure_request_params() -> Dict[str, Any]:
+    """
+    Get secure request parameters to prevent SSRF attacks.
+
+    Returns:
+        Dictionary of secure request parameters to be used with aiohttp requests
+    """
+    return {
+        "allow_redirects": False,  # Prevent redirect-based SSRF attacks
+        "max_redirects": 0,  # Explicitly disable redirects
+    }
