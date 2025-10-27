@@ -109,6 +109,9 @@ class SummaryService:
             
             # Append Report Type and Scenario to assumptions as markdown table
             assumptions_text = formatted_json.get("assumptions", "")
+
+            scenario = None
+            report_type = None
             
             # If not present in backend_response, extract from SQL assumptions
             if (not scenario or not report_type) and sql_outputs_section:
