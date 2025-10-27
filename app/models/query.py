@@ -30,6 +30,7 @@ class BackendData(BaseModel):
     framed_question: str
     intent: str
     scenario: Optional[str] = None
+    report_type: Optional[str] = None
     sort_on: Optional[list] = []
     terms: Optional[list] = []
     glossary: list = []

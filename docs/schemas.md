@@ -54,7 +54,8 @@ This document provides detailed documentation of all Pydantic schemas used in th
 - `question` (str): Original user question
 - `framed_question` (str): Processed/refined question
 - `intent` (str): Detected intent category
-- `scenario` (str, optional): Query scenario
+- `scenario` (str, optional): Query scenario (e.g., "Actual", "Budget", "Forecast")
+- `report_type` (str, optional): Report type classification (e.g., "P&L", "Balance Sheet", "Cash Flow")
 - `sort_on` (list, optional, default: []): Sorting criteria
 - `terms` (list, optional, default: []): Extracted terms
 - `glossary` (list, default: []): Glossary definitions
@@ -71,6 +72,8 @@ This document provides detailed documentation of all Pydantic schemas used in th
 - `error` (str, optional): Error message if any
 - **Class Methods:**
   - `fallback_token_error()`: Creates fallback response for token errors
+
+**Note**: The `scenario` and `report_type` fields are automatically appended to the `assumptions` field in `SummaryResponse` as markdown strings when present.
 
 ### BackendResponse
 
@@ -112,6 +115,15 @@ class SummaryResponse(BaseModel):
 - Financial values ($1,500,000) are scaled to appropriate units ($1.5M)
 - Large numbers (≥1000) are scaled based on glossary or default to millions
 - Chart data and calculations remain unscaled for accuracy
+
+**Assumptions Field Enhancement:**
+
+The `assumptions` field automatically includes scenario and report type information when available from the backend as a markdown table:
+
+| Scenario | Actual |
+| Report Type | P&L |
+
+Example: If `scenario = "Actual"` and `report_type = "P&L"`, the table above will be appended to any existing assumptions from the LLM response.
 
 ### SQLQueryResult
 

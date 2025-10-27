@@ -83,12 +83,14 @@ Quick reference table of all available endpoints:
 - **Response:** See [`FinalResponse`](./schemas.md#finalresponse) schema
   - `backend_response`: Backend processing details ([`BackendResponse`](./schemas.md#backendresponse) object)
     - `status` (str): Response status
-    - `data` ([`BackendData`](./schemas.md#backenddata)): Contains message_id, question, framed_question, intent, glossary, answer, dashboards, sql_query, exec_time, etc.
+    - `data` ([`BackendData`](./schemas.md#backenddata)): Contains message_id, question, framed_question, intent, scenario, report_type, glossary, answer, dashboards, sql_query, exec_time, etc.
+      - **New Fields**: `scenario` and `report_type` are automatically included in the summary's `assumptions` field as a markdown table
   - `sql_outputs`: List of SQL query results grouped by sub-master (see [`SQLOutput`](./schemas.md#sqloutput) structure)
     - Each group contains `group_label` (str) and `queries` array with [`SQLQueryResult`](./schemas.md#sqlqueryresult) objects
     - SQLQueryResult includes: user_query, sql_query, sql_query_label, response, assumptions, status, error (if any), is_empty flag
   - `summary_response`: LLM-generated summary with intelligent scaling ([`SummaryResponse`](./schemas.md#summaryresponse) object)
     - `answer`: User-facing text with intelligently scaled numeric values (preserves years/quarters/months)
+    - `assumptions`: Includes query assumptions plus automatically appended scenario and report type table (when available)
     - `calculations`, `chart_data`: Raw unscaled data for accuracy
     - `scaling_metadata`: Details about what scaling was applied
     - `raw_data`: Original unscaled content for follow-up processing

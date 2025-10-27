@@ -106,6 +106,42 @@ class SummaryService:
             # Format all fields to ensure proper markdown formatting
             formatted_json = format_json_response(parsed_json, self.logger)
             formatted_json["glossary"] = glossary_to_markdown(glossary)
+            
+            # Append Report Type and Scenario to assumptions as markdown table
+            assumptions_text = formatted_json.get("assumptions", "")
+            
+            # If not present in backend_response, extract from SQL assumptions
+            if (not scenario or not report_type) and sql_outputs_section:
+                for sql_group in sql_outputs_section:
+                    queries = sql_group.get("queries", [])
+                    for query in queries:
+                        assumptions = query.get("assumptions", {})
+                        if not scenario and assumptions.get("SCENARIO"):
+                            scenario = assumptions["SCENARIO"]
+                        if not report_type and assumptions.get("REPORT_TYPE"):
+                            report_type = assumptions["REPORT_TYPE"]
+                        # Break if we found both
+                        if scenario and report_type:
+                            break
+                    if scenario and report_type:
+                        break
+            
+            # Create markdown table if we have any data
+            if scenario or report_type:
+                table_rows = []
+                if scenario:
+                    table_rows.append(f"| Scenario | {scenario} |")
+                if report_type:
+                    table_rows.append(f"| Report Type | {report_type} |")
+                
+                # Build the markdown table without headers
+                markdown_table = "\n\n" + "\n".join(table_rows)
+                
+                # Append to assumptions
+                if assumptions_text:
+                    formatted_json["assumptions"] = assumptions_text + markdown_table
+                else:
+                    formatted_json["assumptions"] = markdown_table.strip()
 
             # Apply intelligent text scaling only to the answer field
             if "answer" in formatted_json and formatted_json["answer"]:
