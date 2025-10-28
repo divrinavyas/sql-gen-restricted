@@ -2,19 +2,11 @@ import asyncio
 import json
 import os
 import time
+
 import pandas as pd
 
-from app.models.query import (
-    BackendData,
-    BackendResponse,
-    QueryExecutionPipelineResponse,
-    QueryPayload,
-)
-from app.services.backend_call_evaluator import (
-    AIHelper,
-    BackendCallEvaluator,
-    process_previous_messages,
-)
+from app.models.query import BackendData, BackendResponse, QueryExecutionPipelineResponse, QueryPayload
+from app.services.backend_call_evaluator import AIHelper, BackendCallEvaluator, process_previous_messages
 from app.services.background_reflection_service import BackgroundReflectionService
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_service import process_groups
@@ -24,9 +16,8 @@ from app.utils.dataframe_operations import transform_column_names_for_display
 from app.utils.exchange_token import exchange_token
 from app.utils.keyvault_secrets import get_settings
 from app.utils.markdown_utils import df_to_markdown
-from app.utils.summary_prompt_component_sorting import (
-    sort_narrative_summary_by_group_index,
-)
+from app.utils.security_validator import validate_response_data
+from app.utils.summary_prompt_component_sorting import sort_narrative_summary_by_group_index
 from app.utils.timed_request import timed_request
 
 settings = get_settings()
@@ -85,7 +76,11 @@ class QueryExecutionPipeline:
             )
 
             backend_time = time.time() - start_time
-            backend_response = BackendResponse(**backend_response.get("response"))
+
+            # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+            # Using validate_response_data ensures untrusted backend response data is safely extracted
+            response_data = validate_response_data(backend_response, "response", {})
+            backend_response = BackendResponse(**response_data)
 
             self.logger.info(f"Validate query - backend_response is: {backend_response.data}")
             self.logger.info(f"Validate query - execute completed in {backend_time}")
@@ -105,7 +100,14 @@ class QueryExecutionPipeline:
 
                 aihelp_response = AIHelper(self.auth_token, self.logger)
                 help_response = await aihelp_response.process_unprofessional_query(self.payload.schema_name, self.payload.query)
-                help_response_comment = help_response if isinstance(help_response, str) else help_response.get("comment", "Unable to provide the help response")
+
+                # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+                # Using validate_response_data ensures untrusted help response data is safely extracted
+                if isinstance(help_response, str):
+                    help_response_comment = help_response
+                else:
+                    help_response_comment = validate_response_data(help_response, "comment", "Unable to provide the help response")
+
                 self.logger.info(f"AI Help : Comment form AI help {help_response_comment}")
 
                 # Create basic exec_time structure
@@ -251,7 +253,11 @@ class QueryExecutionPipeline:
                 )
 
                 backend_time = time.time() - start_time
-                backend_response = BackendResponse(**backend_response.get("response"))
+
+                # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+                # Using validate_response_data ensures untrusted backend response data is safely extracted
+                response_data = validate_response_data(backend_response, "response", {})
+                backend_response = BackendResponse(**response_data)
 
                 self.logger.debug(f"execute completed in {backend_time}")
                 self.logger.debug(f"backend_response is: {backend_response}")
@@ -371,7 +377,12 @@ class QueryExecutionPipeline:
                     self.logger.debug(f"Narrative summary: {narrative_summary}")
 
                 sql_response = backend_response.data.sql_query
-                if sql_response and sql_response.get("code", 200) == 200:
+
+                # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+                # Using validate_response_data ensures untrusted backend response data is safely extracted
+                response_code = validate_response_data(sql_response, "code", 200) if sql_response else 200
+
+                if sql_response and response_code == 200:
                     # Exchange the bearer token for a Microsoft token only if there's a SQL response
                     self.logger.info(f"{self.user_email} - attempting token exchange")
                     start = time.time()
@@ -702,7 +713,7 @@ class QueryExecutionPipeline:
             summary_response_data = {
                 "answer": response_dict.get("answer", "No answer field found in summary response"),
                 "chart_data": response_dict.get("chart_data", "No chart_data field found in summary response"),
-                "chart_type": response_dict.get("chart_type", "No chart_type field found in summary response")
+                "chart_type": response_dict.get("chart_type", "No chart_type field found in summary response"),
             }
 
             # Add LLM time to summary time since it's part of the summary generation process
