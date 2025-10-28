@@ -718,6 +718,14 @@ class ExpressionValidator:
                     return False
                 continue
 
+            # These are the actual operator objects (Add, Sub, Mult, Div, etc.)
+            if isinstance(node, (ast.operator, ast.unaryop, ast.cmpop)):
+                op_type = type(node).__name__
+                if op_type not in self.allowed_operations:
+                    logger.error(f"Forbidden operator node: {op_type}")
+                    return False
+                continue
+
             # Allow subscript operations (for indexing like df1[column])
             if isinstance(node, ast.Subscript):
                 continue
