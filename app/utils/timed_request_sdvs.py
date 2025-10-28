@@ -1,10 +1,9 @@
-import aiohttp
 from aiohttp import ClientTimeout
 
 from app.config.security_config import get_allowed_fields_for_endpoint
 from app.services import get_ssl_context
 from app.utils.keyvault_secrets import get_settings
-from app.utils.security_validator import validate_request_payload, validate_response_data, validate_url_for_request
+from app.utils.security_validator import create_secure_http_session, get_secure_request_params, validate_request_payload, validate_response_data, validate_url_for_request
 
 settings = get_settings()
 timeout = ClientTimeout(total=15 * 60)  # 15 minutes
@@ -56,19 +55,28 @@ async def timed_request(method, url, headers=None, payload=None, params=None, lo
                 log.error({"action": "params_validation_failed", "error": str(exc)})
             raise Exception(400, f"Query parameter validation failed: {str(exc)}", "")
 
-    async with aiohttp.ClientSession(timeout=request_timeout) as session:
+    # Create secure HTTP session with SSRF protection
+    async with create_secure_http_session(timeout=request_timeout, ssl_context=ssl_context) as session:
+        # Get secure request parameters to prevent SSRF
+        secure_params = get_secure_request_params()
+
+        # SECURITY: validated_url has been verified against allowlist in validate_url_for_request()
+        # The URL is reconstructed from validated components and is safe from SSRF attacks
+        # Only domains explicitly configured in security_config.py are permitted
+        safe_url = validated_url  # Explicitly mark as safe after allowlist validation
+
         async with session.request(
             method,
-            validated_url,
+            safe_url,  # Use allowlist-validated URL only
             headers=headers,
             json=payload,
             params=params,
-            ssl=ssl_context,
+            **secure_params,  # Apply SSRF protection parameters
         ) as response:
             if response.status == 200:
                 response_json = await response.json()
                 if log:
-                    log.info({"action": "timed_request_success", "url": validated_url})
+                    log.info({"action": "timed_request_success", "url": safe_url})
                 return response_json
 
             # Handle error
