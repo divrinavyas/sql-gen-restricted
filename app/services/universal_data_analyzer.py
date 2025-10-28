@@ -2,14 +2,15 @@ import json
 import re
 import time
 import traceback
-import numexpr as ne
+from typing import Any, Dict
+
 import numpy as np
 import pandas as pd
 
 from app.services.query_llama import PepXLlama
 from app.utils.dataframe_operations import align_dataframes, get_common_non_float_columns
-from typing import Any, Dict, List, Tuple
 from app.utils.prompt_periodic_update import PromptManager
+from app.utils.security_validator import validate_and_eval_expression, validate_response_data
 
 
 class UniversalDataAnalyzer:
@@ -112,11 +113,14 @@ class UniversalDataAnalyzer:
         self.logger.debug("**************")
         self.logger.debug(f"LLM Math prompt: {prompt}")
         response = await llama.invoke(prompt)
-        response_text = str(response.get("response", ""))
+
+        # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+        # Using validate_response_data ensures untrusted LLM output is safely extracted
+        response_text = str(validate_response_data(response, "response", ""))
         response_dict = self.clean_json_response(response_text)
         return response_dict
 
-    async def analyze_data(self, auth_token: str, input_data: str, schema_name:str, dataframes: dict, group_level: bool = False, sort_on: bool = True) -> Dict[str, Any]:
+    async def analyze_data(self, auth_token: str, input_data: str, schema_name: str, dataframes: dict, group_level: bool = False, sort_on: bool = True) -> Dict[str, Any]:
         """
         Analyze the data by extracting numeric values and generating a mathematical expression based on the query.
 
@@ -130,7 +134,7 @@ class UniversalDataAnalyzer:
         Returns:
             Dict[str, Any]: Analysis results
         """
-        
+
         try:
             # Prepare the prompt for extracting numeric values and generating the suggested expression
             if group_level:
@@ -139,26 +143,20 @@ class UniversalDataAnalyzer:
                 sub_prompt_type = "math_non_group_prompt"
 
             prompt_template_manager = PromptManager(self.logger)
-            prompts = await prompt_template_manager.get_prompt(
-                schema=schema_name,
-                prompt_types=[sub_prompt_type,"math_prompt"]
-            )
+            prompts = await prompt_template_manager.get_prompt(schema=schema_name, prompt_types=[sub_prompt_type, "math_prompt"])
 
             for prompt in prompts:
-                if prompt.get("prompt_type") in ["math_group_prompt","math_non_group_prompt"]:
+                if prompt.get("prompt_type") in ["math_group_prompt", "math_non_group_prompt"]:
                     input_format = prompt.get("prompt_template")
                 elif prompt.get("prompt_type") == "math_prompt":
-                    prompt_template = prompt.get("prompt_template")    
+                    prompt_template = prompt.get("prompt_template")
 
-            prompt = prompt_template.format(
-                input_format = input_format,
-                input_data = input_data
-            )
+            prompt = prompt_template.format(input_format=input_format, input_data=input_data)
 
         except Exception as e:
             self.logger.error(f"Error in math prompt generation, {str(e)}")
             traceback.print_exc()
-            raise Exception(e)      
+            raise Exception(e)
 
         start_time = time.time()
 
@@ -180,38 +178,40 @@ class UniversalDataAnalyzer:
             response = await llama.invoke(prompt)
             llm_math_pepgenx_call_time = time.time() - start_time
 
-            # Ensure the response is a string
-            response_text = str(response.get("response", ""))            # Extract suggested expression from response (now only one field)
+            # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+            # Using validate_response_data ensures untrusted LLM output is safely extracted
+            response_text = str(validate_response_data(response, "response", ""))
             response_dict = self.clean_json_response(response_text)
-            suggested_expression = response_dict.get("suggested_expression", "")
+
+            # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+            # Using validate_response_data ensures untrusted LLM output is safely extracted
+            suggested_expression = validate_response_data(response_dict, "suggested_expression", "")
 
             # Prepare local dictionary for pandas evaluation
             # Note: df1 and df2 should be passed as parameters to this function or available in scope
             df1 = dataframes["df_1"]
             df2 = dataframes["df_2"]
 
-            self.logger.debug(f"dataframes before pre-processing:")
+            self.logger.debug("dataframes before pre-processing:")
             self.logger.debug(f"df1: {df1.to_dict('records')}")
             self.logger.debug(f"df2: {df2.to_dict('records')}")
-
 
             # Sort columns alphabetically using sort_index
             df1 = df1.sort_index(axis=1)
             df2 = df2.sort_index(axis=1)
 
-            #TODO: remove this hardcoding once the issue is fixed
-            for col in ['Region', 'REGION']:
-                df1.rename(columns={col: 'RGN'}, inplace=True)
-                df2.rename(columns={col: 'RGN'}, inplace=True)
+            # TODO: remove this hardcoding once the issue is fixed
+            for col in ["Region", "REGION"]:
+                df1.rename(columns={col: "RGN"}, inplace=True)
+                df2.rename(columns={col: "RGN"}, inplace=True)
 
-            for col in ['BUSINESS_UNIT']:
-                df1.rename(columns={col: 'BU'}, inplace=True)
-                df2.rename(columns={col: 'BU'}, inplace=True)
+            for col in ["BUSINESS_UNIT"]:
+                df1.rename(columns={col: "BU"}, inplace=True)
+                df2.rename(columns={col: "BU"}, inplace=True)
 
-            for col in ['QTR']:
-                df1.rename(columns={col: 'QUARTER'}, inplace=True)
-                df2.rename(columns={col: 'QUARTER'}, inplace=True)
-
+            for col in ["QTR"]:
+                df1.rename(columns={col: "QUARTER"}, inplace=True)
+                df2.rename(columns={col: "QUARTER"}, inplace=True)
 
             # Check if rows in both dataframes need alignment
             needs_alignment = False
@@ -236,10 +236,10 @@ class UniversalDataAnalyzer:
                 df1, df2, common_non_float_cols = align_dataframes(df1, df2)
                 self.logger.debug(f"After alignment: df1={df1.shape[0]}, df2={df2.shape[0]}")
             else:
-                self.logger.debug(f"DataFrames already properly aligned")
+                self.logger.debug("DataFrames already properly aligned")
                 common_non_float_cols = get_common_non_float_columns(df1, df2)
 
-            self.logger.debug(f"dataframes after pre-processing:")
+            self.logger.debug("dataframes after pre-processing:")
             self.logger.debug(f"df1: {df1.to_dict('records')}")
             self.logger.debug(f"df2: {df2.to_dict('records')}")
 
@@ -247,7 +247,7 @@ class UniversalDataAnalyzer:
                 "df1": df1,  # First DataFrame - possibly aligned
                 "df2": df2,  # Second DataFrame - possibly aligned
                 "pd": pd,  # pandas library
-                "np": np  # numpy for additional operations
+                "np": np,  # numpy for additional operations
             }
 
             # Safely evaluate the suggested pandas expression
@@ -258,9 +258,28 @@ class UniversalDataAnalyzer:
                     self.logger.debug(f"Evaluating pandas expression: {expr}")
                     self.logger.debug(f"Available variables: {list(local_dict.keys())}")
 
-                    # Evaluate the pandas expression
-                    result = eval(expr, {"__builtins__": {}}, local_dict)
-                    self.logger.debug(f"Result for expression: {result}")
+                    # SECURITY: Use centralized expression validator from security_validator.py
+                    # This prevents code injection by validating the expression structure
+                    # before evaluation and restricting available operations to a safe allowlist
+                    try:
+                        result = validate_and_eval_expression(expr, local_dict)
+                        self.logger.debug(f"Result for expression: {result}")
+                    except ValueError as ve:
+                        # Expression validation failed - contains forbidden operations
+                        self.logger.error(f"Expression validation failed: {ve}")
+                        calculations["custom_expression_error"] = f"Forbidden operation in expression: {str(ve)}"
+                        calculations["custom_expression"] = []
+                        return {
+                            "original_data": input_data,
+                            "dataframes_used": ["df1", "df2"],
+                            "mathematical_analysis": {
+                                "suggested_expression": suggested_expression,
+                                "calculations": calculations,
+                            },
+                            "interpretation": "Expression validation failed - contains forbidden operations",
+                            "llama_initialization-time": query_llama_time,
+                            "pepgenx_math_time": llm_math_pepgenx_call_time,
+                        }
 
                     # Handle different types of results
                     if isinstance(result, pd.DataFrame):
@@ -272,10 +291,7 @@ class UniversalDataAnalyzer:
                                 if pd.isna(value) or not np.isfinite(value):
                                     self.logger.warning(f"Non-finite result for {idx}-{col}: {value}")
                                     value = float("inf")
-                                results.append({
-                                    "key": f"{idx}_{col}",
-                                    "result": float(value)
-                                })
+                                results.append({"key": f"{idx}_{col}", "result": float(value)})
 
                     elif isinstance(result, pd.Series):
                         # Series result - convert to list of key-value pairs
@@ -293,46 +309,33 @@ class UniversalDataAnalyzer:
                             # Join components with hyphen or use idx as fallback
                             key = "-".join(key_components) if key_components else str(idx)
 
-                            results.append({
-                                "key": key,
-                                "result": float(value)
-                            })
+                            results.append({"key": key, "result": float(value)})
 
                     elif isinstance(result, (int, float, np.number)):
                         # Scalar result
                         if pd.isna(result) or not np.isfinite(result):
                             self.logger.warning(f"Non-finite scalar result: {result}")
                             result = float("inf")
-                        results = [{
-                            "key": "result",
-                            "result": float(result)
-                        }]
+                        results = [{"key": "result", "result": float(result)}]
 
                     else:
                         # Other types - try to convert
                         try:
-                            if hasattr(result, 'tolist'):
+                            if hasattr(result, "tolist"):
                                 result_list = result.tolist()
                                 if isinstance(result_list, list):
                                     results = []
                                     for i, val in enumerate(result_list):
                                         if pd.isna(val) or not np.isfinite(val):
                                             val = float("inf")
-                                        results.append({
-                                            "key": f"item_{i}",
-                                            "result": float(val)
-                                        })
+                                        results.append({"key": f"item_{i}", "result": float(val)})
                                 else:
                                     results = [{"key": "result", "result": float(result_list)}]
                             else:
                                 results = [{"key": "result", "result": str(result)}]
                         except Exception as convert_e:
                             self.logger.error(f"Error converting result type {type(result)}: {convert_e}")
-                            results = [{
-                                "key": "result",
-                                "result": None,
-                                "error": f"Conversion error: {str(convert_e)}"
-                            }]
+                            results = [{"key": "result", "result": None, "error": f"Conversion error: {str(convert_e)}"}]
 
                     self.logger.debug(f"Calculation Results with the keys: {results}")
 
@@ -347,12 +350,11 @@ class UniversalDataAnalyzer:
                         self.logger.debug(f"Results before sorting: {results}")
 
                         # Convert to numeric and sort
-                        results_df['result'] = pd.to_numeric(results_df['result'], errors='coerce')
-                        results_df = results_df.sort_values(by='result', ascending=False)
-
+                        results_df["result"] = pd.to_numeric(results_df["result"], errors="coerce")
+                        results_df = results_df.sort_values(by="result", ascending=False)
 
                     # Convert back to list of dictionaries
-                    results = results_df.to_dict('records')
+                    results = results_df.to_dict("records")
                     self.logger.debug(f"Sorted results: {results}")
 
                     calculations["custom_expression"] = results
@@ -382,25 +384,19 @@ class UniversalDataAnalyzer:
                 "pepgenx_math_time": llm_math_pepgenx_call_time,
             }
         except Exception as e:
-            self.logger.debug(
-                f"LLM Math service error - Pepgenx API error in analyze_data: {e}"
-            )
+            self.logger.debug(f"LLM Math service error - Pepgenx API error in analyze_data: {e}")
             return {
-            "original_data": input_data,
-            "dataframes_used": list(dataframes.keys()) if dataframes else [],
-            "mathematical_analysis": {
-                "suggested_expression": "",
-                "calculations": {
-                    "custom_expression": [],
-                    "custom_expression_error": str(e)
+                "original_data": input_data,
+                "dataframes_used": list(dataframes.keys()) if dataframes else [],
+                "mathematical_analysis": {
+                    "suggested_expression": "",
+                    "calculations": {"custom_expression": [], "custom_expression_error": str(e)},
                 },
-            },
-            "interpretation": f"Error occurred during analysis: {str(e)}",
-            "llama_initialization-time": 0,
-            "pepgenx_math_time": 0,
-            "error": str(e)
-        }
-
+                "interpretation": f"Error occurred during analysis: {str(e)}",
+                "llama_initialization-time": 0,
+                "pepgenx_math_time": 0,
+                "error": str(e),
+            }
 
     def _extract_values(self, text: str, key: str, is_numeric: bool = True) -> list:
         """
@@ -420,9 +416,7 @@ class UniversalDataAnalyzer:
                 match = re.search(pattern, text)
                 if not match:
                     # Try with a generic pattern to match variety and frequency of ` and *
-                    pattern = (
-                        rf"[`*]{0, 3}{key}[`*]{0, 3}\s*:?\s*\(([^)]+)\)[`*\n]{1, 3}"
-                    )
+                    pattern = rf"[`*]{0, 3}{key}[`*]{0, 3}\s*:?\s*\(([^)]+)\)[`*\n]{1, 3}"
                     match = re.search(pattern, text)
 
         if match:
