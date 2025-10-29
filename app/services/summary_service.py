@@ -109,37 +109,62 @@ class SummaryService:
             
             # Append Report Type and Scenario to assumptions as markdown table
             assumptions_text = formatted_json.get("assumptions", "")
-
-            scenario = None
-            report_type = None
             
-            # If not present in backend_response, extract from SQL assumptions
-            if (not scenario or not report_type) and sql_outputs_section:
+            # Collect all scenario/report_type pairs from SQL assumptions
+            scenario_report_pairs = []
+            if sql_outputs_section:
                 for sql_group in sql_outputs_section:
                     queries = sql_group.get("queries", [])
                     for query in queries:
+                        user_query = query.get("user_query", "")
                         assumptions = query.get("assumptions", {})
-                        if not scenario and assumptions.get("SCENARIO"):
-                            scenario = assumptions["SCENARIO"]
-                        if not report_type and assumptions.get("REPORT_TYPE"):
-                            report_type = assumptions["REPORT_TYPE"]
-                        # Break if we found both
-                        if scenario and report_type:
-                            break
-                    if scenario and report_type:
-                        break
+                        scenario = assumptions.get("SCENARIO")
+                        report_type = assumptions.get("REPORT_TYPE")
+                        
+                        if scenario or report_type:
+                            scenario_report_pairs.append({
+                                "subquery": user_query,
+                                "scenario": scenario,
+                                "report_type": report_type
+                            })
             
-            # Create markdown table if we have any data
-            if scenario or report_type:
-                # Build markdown table with headers
-                table_lines = ["| Field | Value |", "| --- | --- |"]
-                if scenario:
-                    table_lines.append(f"| Scenario | {scenario} |")
-                if report_type:
-                    table_lines.append(f"| Report Type | {report_type} |")
+            # Create markdown table(s) based on collected data
+            if scenario_report_pairs:
+                # Check if all scenario/report_type pairs are the same
+                first_pair = scenario_report_pairs[0]
+                all_same = all(
+                    pair["scenario"] == first_pair["scenario"] and 
+                    pair["report_type"] == first_pair["report_type"]
+                    for pair in scenario_report_pairs
+                )
                 
-                # Build the markdown table with headers
-                markdown_table = "\n\n" + "\n".join(table_lines)
+                if all_same:
+                    # All are the same - show one table without subquery
+                    table_lines = ["| Field | Value |", "| --- | --- |"]
+                    if first_pair["scenario"]:
+                        table_lines.append(f"| Scenario | {first_pair['scenario']} |")
+                    if first_pair["report_type"]:
+                        table_lines.append(f"| Report Type | {first_pair['report_type']} |")
+                    
+                    markdown_table = "\n\n" + "\n".join(table_lines)
+                else:
+                    # Different values - show each subquery with its table
+                    markdown_sections = []
+                    for pair in scenario_report_pairs:
+                        # Add subquery as a heading
+                        section = f"\n\n**Sub-query:** {pair['subquery']}\n\n"
+                        
+                        # Add table for this subquery
+                        table_lines = ["| Field | Value |", "| --- | --- |"]
+                        if pair["scenario"]:
+                            table_lines.append(f"| Scenario | {pair['scenario']} |")
+                        if pair["report_type"]:
+                            table_lines.append(f"| Report Type | {pair['report_type']} |")
+                        
+                        section += "\n".join(table_lines)
+                        markdown_sections.append(section)
+                    
+                    markdown_table = "".join(markdown_sections)
                 
                 # Append to assumptions
                 if assumptions_text:
