@@ -14,7 +14,6 @@ from tenacity import (
 from app.services import get_ssl_context
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import transaction_context, user_context
-from app.utils.prompt_capture import save_captured_prompt_with_usage
 
 ENV_MODE = os.getenv("ENV_MODE")
 
@@ -223,9 +222,6 @@ class PepXLlama:
                         try:
                             formatted_res = await self.log_and_format_response(
                                 response, prompt, time_taken
-                            )
-                            save_captured_prompt_with_usage(
-                                sanitized_prompt, await response.json()
                             )
                         except Exception as e:
                             self.logger.warning(
