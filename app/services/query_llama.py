@@ -1,29 +1,23 @@
 import os
-import traceback
 import time
+import traceback
 from enum import Enum
-from typing import Dict, Any
+from typing import Any, Dict
+
 import aiohttp
 from aiohttp import ClientResponseError
-from tenacity import (
-    retry,
-    stop_after_attempt,
-    wait_exponential,
-    retry_if_exception_type,
-)
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+
 from app.services import get_ssl_context
 from app.utils.keyvault_secrets import get_settings
 from app.utils.logger import transaction_context, user_context
-from app.utils.prompt_capture import save_captured_prompt_with_usage
 
 ENV_MODE = os.getenv("ENV_MODE")
 
 # Define the retry logic
 retry_attempt = 3
 we = wait_exponential(multiplier=1, min=2, max=10)
-exception_call_back = retry_if_exception_type(
-    (aiohttp.ClientResponseError, aiohttp.ClientConnectionError)
-)
+exception_call_back = retry_if_exception_type((aiohttp.ClientResponseError, aiohttp.ClientConnectionError))
 
 
 class PepGenAPIVersion(Enum):
@@ -109,11 +103,7 @@ class PepXLlama:
     async def log_and_format_response(self, res, prmpt, latency_ms):
         # Parse response
         self.response_json = await res.json()
-        content = (
-            self.response_json.get("choices", [{}])[0]
-            .get("message", {})
-            .get("content", "")
-        )
+        content = self.response_json.get("choices", [{}])[0].get("message", {}).get("content", "")
 
         # Format prompt for logging
         p = " ".join(p["content"] for p in prmpt) if isinstance(prmpt, list) else prmpt
@@ -127,9 +117,7 @@ class PepXLlama:
         # Calculate cost (example rates - adjust based on your models)
         cost_rates = {"llama-3.3": {"prompt": 0, "completion": 0}}
         model_rates = cost_rates.get(self.model, {"prompt": 0, "completion": 0})
-        cost_usd = (prompt_tokens * model_rates["prompt"]) + (
-            completion_tokens * model_rates["completion"]
-        )
+        cost_usd = (prompt_tokens * model_rates["prompt"]) + (completion_tokens * model_rates["completion"])
         self.logger.info(
             f"Pepgenx Resrtricted Request Metrics - "
             f"prompt_tokens: {prompt_tokens}, "
@@ -192,9 +180,7 @@ class PepXLlama:
 
         except Exception as e:
             # If any errors occur during sanitization, log them and continue with original prompt
-            self.logger.warning(
-                f"Error during prompt sanitization: {e}. Using original prompt."
-            )
+            self.logger.warning(f"Error during prompt sanitization: {e}. Using original prompt.")
             sanitized_prompt = prompt
 
         body = {
@@ -215,31 +201,20 @@ class PepXLlama:
             start_time = time.time()
 
             async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    endpoint, headers=headers, json=body, ssl=ssl_context
-                ) as response:
+                async with session.post(endpoint, headers=headers, json=body, ssl=ssl_context) as response:
                     time_taken = time.time() - start_time
                     if response.status == 200:
                         # Capture the sanitized prompt with usage statistics
                         try:
-                            formatted_res = await self.log_and_format_response(
-                                response, prompt, time_taken
-                            )
-                            save_captured_prompt_with_usage(
-                                sanitized_prompt, await response.json()
-                            )
+                            formatted_res = await self.log_and_format_response(response, prompt, time_taken)
                         except Exception as e:
-                            self.logger.warning(
-                                f"Failed to capture prompt with usage stats: {e}"
-                            )
+                            self.logger.warning(f"Failed to capture prompt with usage stats: {e}")
 
                         return formatted_res
                     else:
                         # Properly await the json response
                         res = await response.text()
-                        self.logger.error(
-                            f"Error in Llama invoke. Status: {response.status}, Reason: {res}"
-                        )
+                        self.logger.error(f"Error in Llama invoke. Status: {response.status}, Reason: {res}")
                         response.raise_for_status()
         except Exception as e:
             self.logger.error(f"Failed generating response. Reason: {e}")
