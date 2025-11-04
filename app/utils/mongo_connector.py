@@ -20,6 +20,7 @@ class MongoCollections(Enum):
     GLOSSARY_COLLECTION_O = "Glossary-o"
     CHAT_HISTORY_COLLECTION = "ChatHistory"
     PROMPT_TEMPLATE_COLLECTION = "PromptTemplates"
+    AIHELP_MARKDOWN_COLLECTION = "AIHelp"
 
 
 async def is_connected(client):

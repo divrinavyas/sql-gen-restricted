@@ -11,6 +11,7 @@ from app.models.query import BackendResponse, QueryPayload
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
 from app.utils import clean_json_response
+from app.utils.mongo_connector import MongoAdapter, MongoCollections
 from app.utils.prompt_periodic_update import PromptManager
 from app.utils.security_validator import validate_response_data
 
@@ -400,6 +401,8 @@ class AIHelper:
         self.auth_token = auth_token
         self.logger = logger
         self.check_for_help_intent = check_for_help_intent
+        self.mongo_provider = MongoAdapter(logger)
+        self.help_md_collection = MongoCollections.AIHELP_MARKDOWN_COLLECTION.value
 
     async def process_unprofessional_query(self, schema: str, user_query: str):
         self.logger.info("AI Help : Processing unprofessional query")
@@ -478,10 +481,9 @@ class AIHelper:
             traceback.print_exc()
 
     async def _get_help_response_prompt(self, schema: str, query: str) -> str:
-        ai_help_file_path = "docs/ai_help.md"
         try:
-            with open(ai_help_file_path, "r", encoding="utf-8") as f:
-                ai_help_content = f.read()
+            res = await self.mongo_provider.execute_query(collection_name=self.help_md_collection, query={})
+            ai_help_content = res[0]["content"]
 
             prompt_template_manager = PromptManager(self.logger)
             prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["aihelp_help_response_prompt"])
@@ -491,7 +493,7 @@ class AIHelper:
             return prompt
 
         except FileNotFoundError:
-            self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
+            self.logger.debug("FileNotFound Error: The AI Help content was not found.")
             raise
         except Exception as e:
             self.logger.info(f"AI Help : An error occurred: {e}")
@@ -499,10 +501,9 @@ class AIHelper:
             traceback.print_exc()
 
     async def _get_unprofessional_query_response_prompt(self, schema: str, query: str) -> str:
-        ai_help_file_path = "docs/ai_help.md"
         try:
-            with open(ai_help_file_path, "r", encoding="utf-8") as f:
-                ai_help_content = f.read()
+            res = await self.mongo_provider.execute_query(collection_name=self.help_md_collection, query={})
+            ai_help_content = res[0]["content"]
 
             prompt_template_manager = PromptManager(self.logger)
             prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["aihelp_unprofessional_query_response_prompt"])
@@ -510,8 +511,21 @@ class AIHelper:
             prompt = prompt_template.format(ai_help_content=ai_help_content, query=query)
             return prompt
         except FileNotFoundError:
-            self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
+            self.logger.debug("FileNotFound Error: The AI Help content was not found.")
         except Exception as e:
             self.logger.info(f"AI Help : An error occurred: {e}")
             self.logger.error(f"Error in 'aihelp_unprofessional_query_response_prompt' prompt generation, {str(e)}")
             traceback.print_exc()
+
+    async def _read_help_markdown(self) -> str:
+        try:
+            res = await self.mongo_provider.execute_query(collection_name=self.help_md_collection, query={})
+            return res[0]["content"]
+        except Exception as e:
+            self.logger.error(f"Failed to read help guide from {self.help_md_collection}: {e}")
+
+            return (
+                "Supported: definitions, data/dashboard retrieval, and calculations. "
+                "Include a clear metric (e.g., Net Revenue), optional filters (year, region, BU), "
+                "and keep metrics to 1–3. Ask: 'What metrics are available in [Schema]?' if unsure."
+            )
