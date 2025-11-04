@@ -10,8 +10,9 @@ import pandas as pd
 from app.models.query import BackendResponse, QueryPayload
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
-from app.utils.prompt_periodic_update import PromptManager
 from app.utils import clean_json_response
+from app.utils.prompt_periodic_update import PromptManager
+from app.utils.security_validator import validate_response_data
 
 
 class BackendCallEvaluator:
@@ -146,11 +147,7 @@ class BackendCallEvaluator:
         # if dataframes_present and previous_response_type not in exclude_intent:
         if dataframes_present and previous_response_type in ["sql", "complex_metrics_sql"]:
             # Prepare LLM prompt
-            llm_prompt = await self.should_call_backend_prompt(
-                query=self.payload.query,
-                context_bundle=context_bundle,
-                logger=self.logger
-            )
+            llm_prompt = await self.should_call_backend_prompt(query=self.payload.query, context_bundle=context_bundle, logger=self.logger)
             self.logger.debug(f"final should_call_backend_prompt: \n{llm_prompt}")
 
             # LLM invocation
@@ -168,8 +165,9 @@ class BackendCallEvaluator:
             self.logger.debug(f"LLM Response Time: {llm_response_time}")
             self.logger.debug(f"should_call_backend llm decision (raw): {llm_decision_raw}")
 
-            # Parse JSON safely
-            llm_response_str = llm_decision_raw.get("response", "")
+            # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+            # Using validate_response_data ensures untrusted LLM output is safely extracted
+            llm_response_str = validate_response_data(llm_decision_raw, "response", "")
             if isinstance(llm_response_str, str):
                 try:
                     llm_decision = json.loads(llm_response_str.strip().strip("`"))
@@ -184,7 +182,7 @@ class BackendCallEvaluator:
 
         # Check if user's intent is to seek help; if yes, then process for response
         ai_help = AIHelper(self.auth_token, self.logger, not seeking_help)
-        ai_help_response = await ai_help.process_query_for_help(schema=self.payload.schema_name,user_query=self.payload.query)
+        ai_help_response = await ai_help.process_query_for_help(schema=self.payload.schema_name, user_query=self.payload.query)
         self.logger.debug(f"AI Help : process_query_for_help response: {ai_help_response}")
 
         if ai_help_response:
@@ -204,28 +202,22 @@ class BackendCallEvaluator:
         context_bundle: Dict[str, Any],
         logger,
     ) -> str:
-
         schema = self.payload.schema_name
         try:
             prompt_template_manager = PromptManager(logger)
-            prompts = await prompt_template_manager.get_prompt(
-                    schema=schema,
-                    prompt_types=["backend_call_check_prompt"]
-                )
-            prompt_template =  prompts[0].get("prompt_template")
+            prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["backend_call_check_prompt"])
+            prompt_template = prompts[0].get("prompt_template")
 
             prompt = prompt_template.format(
-                        query=query,
-                        previous_user_query=context_bundle.get("previous_user_query", ""),
-                        previous_rephrased_query=context_bundle.get("previous_rephrased_query", ""),
-                        prompt_lines=context_bundle.get("prompt_lines", "")
-                    )
+                query=query,
+                previous_user_query=context_bundle.get("previous_user_query", ""),
+                previous_rephrased_query=context_bundle.get("previous_rephrased_query", ""),
+                prompt_lines=context_bundle.get("prompt_lines", ""),
+            )
         except Exception as e:
             logger.error(f"Error in Backend Call check prompt generation, {str(e)}")
             traceback.print_exc()
             raise Exception(e)
-
-
 
         return prompt
 
@@ -263,23 +255,16 @@ async def process_previous_messages(
 
 
 async def process_calculations_for_follow_up(auth_token, schema, data, dataframes, logger):
-
     try:
         prompt_template_manager = PromptManager(logger)
-        prompts = await prompt_template_manager.get_prompt(
-                    schema=schema,
-                    prompt_types=["backend_call_follow_up_math_prompt"]
-                )
+        prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["backend_call_follow_up_math_prompt"])
         prompt_template = prompts[0].get("prompt_template")
-        prompt = prompt_template.format(
-                 data=data
-                )
+        prompt = prompt_template.format(data=data)
 
     except Exception as e:
         logger.error(f"Error in backend call follow up math prompt generation, {str(e)}")
         traceback.print_exc()
         raise Exception(e)
-
 
     start_time = time.time()
     llama = PepXLlama(
@@ -416,35 +401,41 @@ class AIHelper:
         self.logger = logger
         self.check_for_help_intent = check_for_help_intent
 
-    async def process_unprofessional_query(self, schema:str,user_query: str):
+    async def process_unprofessional_query(self, schema: str, user_query: str):
         self.logger.info("AI Help : Processing unprofessional query")
-        unprofessional_query_prompt = await self._get_unprofessional_query_response_prompt(schema=schema,query=user_query)
+        unprofessional_query_prompt = await self._get_unprofessional_query_response_prompt(schema=schema, query=user_query)
         unprofessional_query_response = await self._call_llm_service(unprofessional_query_prompt)
         unprofessional_query_response = clean_json_response(unprofessional_query_response)
-        unprofessional_query_response = unprofessional_query_response.get("answer", "")
+        # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+        # Using validate_response_data ensures untrusted LLM output is safely extracted
+        unprofessional_query_response = validate_response_data(unprofessional_query_response, "answer", "")
         self.logger.info(f"AI Help : process_unprofessional_query type {type(unprofessional_query_response)}; response: {unprofessional_query_response}")
         if not unprofessional_query_response:
             return "Unable to provide help response to this query."
 
         return unprofessional_query_response
 
-    async def process_query_for_help(self,schema:str, user_query: str) -> Union[str, None]:
+    async def process_query_for_help(self, schema: str, user_query: str) -> Union[str, None]:
         if self.check_for_help_intent:
-            help_intent_prompt = await self._is_user_seeking_help_prompt(schema=schema,query=user_query)
+            help_intent_prompt = await self._is_user_seeking_help_prompt(schema=schema, query=user_query)
             help_intent_response = await self._call_llm_service(help_intent_prompt)
             help_intent_response = clean_json_response(help_intent_response)
-            is_seeking_help = help_intent_response.get("seeking_help", False)
+            # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+            # Using validate_response_data ensures untrusted LLM output is safely extracted
+            is_seeking_help = validate_response_data(help_intent_response, "seeking_help", False)
             self.logger.debug(f"AI Help : Response from Intent recognition {is_seeking_help}")
             if not is_seeking_help:
                 return None
 
         try:
             self.logger.debug("AI Help : Sending the prompt to Llama for Help related response !")
-            help_prompt = await self._get_help_response_prompt(schema=schema,query=user_query)
-            self.logger.debug("Help Prompt",help_prompt)
+            help_prompt = await self._get_help_response_prompt(schema=schema, query=user_query)
+            self.logger.debug("Help Prompt", help_prompt)
             help_response = await self._call_llm_service(help_prompt)
             help_response = clean_json_response(help_response)
-            help_response = help_response.get("answer", "")
+            # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+            # Using validate_response_data ensures untrusted LLM output is safely extracted
+            help_response = validate_response_data(help_response, "answer", "")
             return help_response
         except Exception as e:
             self.logger.error(f"AI Help : Error in processing help response {str(e)}")
@@ -466,22 +457,19 @@ class AIHelper:
         llm_response_time = time.time() - start_llm_timer
 
         self.logger.debug(f"AI Help : LLM Response Time: {llm_response_time}")
-        self.logger.debug(f"AI Help : Raw response from Llama 3.3 (raw) :: {type(llm_decision_raw)} :: {llm_decision_raw.get('response', None)}")
+        # SECURITY: Validate response data extraction to prevent potential SSRF/injection
+        # Using validate_response_data ensures untrusted LLM output is safely extracted
+        llm_response = validate_response_data(llm_decision_raw, "response", None)
+        self.logger.debug(f"AI Help : Raw response from Llama 3.3 (raw) :: {type(llm_decision_raw)} :: {llm_response}")
 
-        return llm_decision_raw.get("response", None)
+        return llm_response
 
-    async def _is_user_seeking_help_prompt(self, schema:str, query: str) -> str:
-
+    async def _is_user_seeking_help_prompt(self, schema: str, query: str) -> str:
         try:
             prompt_template_manager = PromptManager(self.logger)
-            prompts = await prompt_template_manager.get_prompt(
-                        schema=schema,
-                        prompt_types=["aihelp_user_seeking_help_prompt"]
-                    )
+            prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["aihelp_user_seeking_help_prompt"])
             prompt_template = prompts[0].get("prompt_template")
-            intent_prompt = prompt_template.format(
-                    query=query
-                    )
+            intent_prompt = prompt_template.format(query=query)
 
             return intent_prompt
 
@@ -489,24 +477,16 @@ class AIHelper:
             self.logger.error(f"Error in 'aihelp_user_seeking_help_prompt' prompt generation, {str(e)}")
             traceback.print_exc()
 
-
-
-    async def _get_help_response_prompt(self, schema:str,query: str) -> str:
+    async def _get_help_response_prompt(self, schema: str, query: str) -> str:
         ai_help_file_path = "docs/ai_help.md"
         try:
-            with open(ai_help_file_path, "r", encoding='utf-8') as f:
+            with open(ai_help_file_path, "r", encoding="utf-8") as f:
                 ai_help_content = f.read()
 
             prompt_template_manager = PromptManager(self.logger)
-            prompts = await prompt_template_manager.get_prompt(
-                        schema=schema,
-                        prompt_types=["aihelp_help_response_prompt"]
-                        )
+            prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["aihelp_help_response_prompt"])
             prompt_template = prompts[0].get("prompt_template")
-            prompt = prompt_template.format(
-                        ai_help_content=ai_help_content,
-                        query=query
-                     )
+            prompt = prompt_template.format(ai_help_content=ai_help_content, query=query)
             self.logger.debug(f"AI Help : Help Response Prompt generated \n {prompt}")
             return prompt
 
@@ -518,22 +498,16 @@ class AIHelper:
             self.logger.error(f"Error in 'aihelp_help_response_prompt' prompt generation, {str(e)}")
             traceback.print_exc()
 
-    async def _get_unprofessional_query_response_prompt(self,schema:str, query: str) -> str:
+    async def _get_unprofessional_query_response_prompt(self, schema: str, query: str) -> str:
         ai_help_file_path = "docs/ai_help.md"
         try:
-            with open(ai_help_file_path, "r", encoding='utf-8') as f:
+            with open(ai_help_file_path, "r", encoding="utf-8") as f:
                 ai_help_content = f.read()
 
             prompt_template_manager = PromptManager(self.logger)
-            prompts = await prompt_template_manager.get_prompt(
-                    schema=schema,
-                    prompt_types=["aihelp_unprofessional_query_response_prompt"]
-                    )
+            prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["aihelp_unprofessional_query_response_prompt"])
             prompt_template = prompts[0].get("prompt_template")
-            prompt = prompt_template.format(
-                    ai_help_content=ai_help_content,
-                    query=query
-                    )
+            prompt = prompt_template.format(ai_help_content=ai_help_content, query=query)
             return prompt
         except FileNotFoundError:
             self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
@@ -541,4 +515,3 @@ class AIHelper:
             self.logger.info(f"AI Help : An error occurred: {e}")
             self.logger.error(f"Error in 'aihelp_unprofessional_query_response_prompt' prompt generation, {str(e)}")
             traceback.print_exc()
-
