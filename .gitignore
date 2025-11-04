@@ -3,6 +3,9 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# Security-sensitive files
+prompt_capture.py
+
 # C extensions
 *.so
 
