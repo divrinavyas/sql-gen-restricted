@@ -180,15 +180,29 @@ class BackendCallEvaluator:
                     raise ValueError("LLM did not return valid JSON.")
             else:
                 raise ValueError("LLM response missing or not a string.")
-
-        # Check if user's intent is to seek help; if yes, then process for response
-        ai_help = AIHelper(self.auth_token, self.logger, not seeking_help)
-        ai_help_response = await ai_help.process_query_for_help(schema=self.payload.schema_name, user_query=self.payload.query)
+                
+        # Only trigger AI Help when the classifier explicitly says seeking_help == true
+        ai_help = AIHelper(self.auth_token, self.logger, True)
+        ai_help_response = await ai_help.process_query_for_help(schema=self.payload.schema_name,
+                                                                user_query=self.payload.query)
+        
         self.logger.debug(f"AI Help : process_query_for_help response: {ai_help_response}")
-
+        
         if ai_help_response:
-            context_bundle["ai_help_response"] = ai_help_response
-            context_bundle["response_type"] = "ai_help"
+            try:
+                parsed: dict = (
+                    json.loads(ai_help_response)
+                    if isinstance(ai_help_response, str)
+                    else ai_help_response
+                )
+                
+                if isinstance(parsed, dict) and parsed.get("seeking_help") is True:
+                    context_bundle["ai_help_response"] = ai_help_response
+                    context_bundle["response_type"] = "ai_help"
+            
+            except Exception:
+                # If parsing fails, we do not short-circuit to AI help
+                pass
 
         if is_backend_call_needed or seeking_help:
             follow_up = False
@@ -432,16 +446,16 @@ class AIHelper:
             return "Unable to provide help response to this query."
 
         return unprofessional_query_response
-
+    
     async def process_query_for_help(self, schema: str, user_query: str) -> Union[str, None]:
         """
-        Process a user query to determine if the user is seeking help and generate a help response if needed.
-        Args:
-            schema (str): The schema name for context.
-            user_query (str): The user's query string.
-        Returns:
-            Union[str, None]: The help response string if applicable, otherwise None.
-        """
+                Process a user query to determine if the user is seeking help and generate a help response if needed.
+                Args:
+                    schema (str): The schema name for context.
+                    user_query (str): The user's query string.
+                Returns:
+                    Union[str, None]: The help response string if applicable, otherwise None.
+                """
         if self.check_for_help_intent:
             help_intent_prompt = await self._is_user_seeking_help_prompt(schema=schema, query=user_query)
             help_intent_response = await self._call_llm_service(help_intent_prompt)
@@ -462,7 +476,7 @@ class AIHelper:
             # SECURITY: Validate response data extraction to prevent potential SSRF/injection
             # Using validate_response_data ensures untrusted LLM output is safely extracted
             help_response = validate_response_data(help_response, "answer", "")
-            return help_response
+            return help_response if help_response else "Unable to provide help response to this query."
         except Exception as e:
             self.logger.error(f"AI Help : Error in processing help response {str(e)}")
             return "Unable to provide help response to this query."

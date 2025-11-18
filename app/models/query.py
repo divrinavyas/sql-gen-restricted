@@ -145,3 +145,4 @@ class FinalResponse(BaseModel):
     summary_response: SummaryResponse
     # charts: Optional[list[ChartMetadata]] = Field(default_factory=list)
     time_taken: Optional[dict] = Field(default_factory=dict)
+    schema_name: Optional[str] = Field(default=None, description="The exact schema name fetched and used by backend code")
