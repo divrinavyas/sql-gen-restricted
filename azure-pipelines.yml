@@ -40,7 +40,6 @@ resources:
     - repository: templates
       type: git
       name: EIAP_DevOps/pep-fpa-cockpit-pipeline-asip-templates
-      ref: argocd
    
 variables:
   - template: variables.yaml@templates
