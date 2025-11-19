@@ -30,6 +30,11 @@ parameters:
   type: string
   default: 'null'
 
+- name: ci_value
+  displayName: 'ci_value'
+  type: string
+  default: 'GLOBAL PREDICTIVE FORECASTING (FP&A) PROD' 
+
 - name: Manual_Approval_Prod
   displayName: 'Manual_Approval_Prod'
   type: boolean
@@ -40,6 +45,7 @@ resources:
     - repository: templates
       type: git
       name: EIAP_DevOps/pep-fpa-cockpit-pipeline-asip-templates
+      ref: argocd
    
 variables:
   - template: variables.yaml@templates
@@ -53,6 +59,8 @@ variables:
     value: ${{ parameters.ImageTag }}
   - name: cr_number
     value: ${{ parameters.cr_number }}
+  - name: ci_value
+    value: ${{ parameters.ci_value }}
   - name: Manual_Approval_Prod
     value: ${{ parameters.Manual_Approval_Prod }}
     

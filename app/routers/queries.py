@@ -1,21 +1,12 @@
 import asyncio
 import time
 import traceback
+from uuid import uuid4 as uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
-from uuid import uuid4 as uuid
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
-
-
 from app.controller.query_controller import QueryExecutionPipeline
-from app.models.query import (
-    ErrorResponse,
-    FinalResponse,
-    NotFoundResponse,
-    QueryPayload,
-)
+from app.models.query import ErrorResponse, FinalResponse, NotFoundResponse, QueryPayload
 from app.routers import get_bearer_token, get_user_email
 from app.utils.convert_df_to_records import convert_df_to_records
 from app.utils.keyvault_secrets import get_settings
@@ -24,6 +15,7 @@ from app.utils.warehouse import send_simple_query
 
 settings = get_settings()
 router = APIRouter()
+
 
 @router.post(
     "/api/v2/execute_query",
@@ -76,6 +68,7 @@ async def execute_query(
 
         # Log execution time
         logger.info(f"Query execution completed in {total_time:.2f} seconds")
+        logger.info(f"Backend fetched schema: {payload.schema_name}")
 
         logger.debug(f"Final Response: {response}")
 
@@ -85,6 +78,8 @@ async def execute_query(
             if "time_taken" not in response:
                 response["time_taken"] = {}
             response["time_taken"]["total_time_taken"] = round(total_time, 2)
+            # Add schema name to show exact value fetched by backend
+            response["schema_name"] = payload.schema_name
             # Convert back to FinalResponse model if needed
             if not isinstance(response, FinalResponse):
                 response = FinalResponse(**response)
@@ -94,6 +89,8 @@ async def execute_query(
             if "time_taken" not in response_dict:
                 response_dict["time_taken"] = {}
             response_dict["time_taken"]["total_time_taken"] = round(total_time, 2)
+            # Add schema name to show exact value fetched by backend
+            response_dict["schema_name"] = payload.schema_name
             response = FinalResponse(**response_dict)
         logger.info(f"Execution timings : {response.time_taken}")
 

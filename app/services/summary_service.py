@@ -106,6 +106,71 @@ class SummaryService:
             # Format all fields to ensure proper markdown formatting
             formatted_json = format_json_response(parsed_json, self.logger)
             formatted_json["glossary"] = glossary_to_markdown(glossary)
+            
+            # Append Report Type and Scenario to assumptions as markdown table
+            assumptions_text = formatted_json.get("assumptions", "")
+            
+            # Collect all scenario/report_type pairs from SQL assumptions
+            scenario_report_pairs = []
+            if sql_outputs_section:
+                for sql_group in sql_outputs_section:
+                    queries = sql_group.get("queries", [])
+                    for query in queries:
+                        user_query = query.get("user_query", "")
+                        assumptions = query.get("assumptions", {})
+                        scenario = assumptions.get("SCENARIO")
+                        report_type = assumptions.get("REPORT_TYPE")
+                        
+                        if scenario or report_type:
+                            scenario_report_pairs.append({
+                                "subquery": user_query,
+                                "scenario": scenario,
+                                "report_type": report_type
+                            })
+            
+            # Create markdown table(s) based on collected data
+            if scenario_report_pairs:
+                # Check if all scenario/report_type pairs are the same
+                first_pair = scenario_report_pairs[0]
+                all_same = all(
+                    pair["scenario"] == first_pair["scenario"] and 
+                    pair["report_type"] == first_pair["report_type"]
+                    for pair in scenario_report_pairs
+                )
+                
+                if all_same:
+                    # All are the same - show one table without subquery
+                    table_lines = ["| Field | Value |", "| --- | --- |"]
+                    if first_pair["scenario"]:
+                        table_lines.append(f"| Scenario | {first_pair['scenario']} |")
+                    if first_pair["report_type"]:
+                        table_lines.append(f"| Report Type | {first_pair['report_type']} |")
+                    
+                    markdown_table = "\n\n" + "\n".join(table_lines)
+                else:
+                    # Different values - show each subquery with its table
+                    markdown_sections = []
+                    for pair in scenario_report_pairs:
+                        # Add subquery as a heading
+                        section = f"\n\n**Sub-query:** {pair['subquery']}\n\n"
+                        
+                        # Add table for this subquery
+                        table_lines = ["| Field | Value |", "| --- | --- |"]
+                        if pair["scenario"]:
+                            table_lines.append(f"| Scenario | {pair['scenario']} |")
+                        if pair["report_type"]:
+                            table_lines.append(f"| Report Type | {pair['report_type']} |")
+                        
+                        section += "\n".join(table_lines)
+                        markdown_sections.append(section)
+                    
+                    markdown_table = "".join(markdown_sections)
+                
+                # Append to assumptions
+                if assumptions_text:
+                    formatted_json["assumptions"] = assumptions_text + markdown_table
+                else:
+                    formatted_json["assumptions"] = markdown_table.strip()
 
             # Apply intelligent text scaling only to the answer field
             if "answer" in formatted_json and formatted_json["answer"]:

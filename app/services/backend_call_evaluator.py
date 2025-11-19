@@ -11,6 +11,7 @@ from app.models.query import BackendResponse, QueryPayload
 from app.services.chat_history import ChatHistoryManager
 from app.services.query_llama import PepXLlama
 from app.utils import clean_json_response
+from app.utils.mongo_connector import MongoAdapter, MongoCollections
 from app.utils.prompt_periodic_update import PromptManager
 from app.utils.security_validator import validate_response_data
 
@@ -179,15 +180,29 @@ class BackendCallEvaluator:
                     raise ValueError("LLM did not return valid JSON.")
             else:
                 raise ValueError("LLM response missing or not a string.")
-
-        # Check if user's intent is to seek help; if yes, then process for response
-        ai_help = AIHelper(self.auth_token, self.logger, not seeking_help)
-        ai_help_response = await ai_help.process_query_for_help(schema=self.payload.schema_name, user_query=self.payload.query)
+                
+        # Only trigger AI Help when the classifier explicitly says seeking_help == true
+        ai_help = AIHelper(self.auth_token, self.logger, True)
+        ai_help_response = await ai_help.process_query_for_help(schema=self.payload.schema_name,
+                                                                user_query=self.payload.query)
+        
         self.logger.debug(f"AI Help : process_query_for_help response: {ai_help_response}")
-
+        
         if ai_help_response:
-            context_bundle["ai_help_response"] = ai_help_response
-            context_bundle["response_type"] = "ai_help"
+            try:
+                parsed: dict = (
+                    json.loads(ai_help_response)
+                    if isinstance(ai_help_response, str)
+                    else ai_help_response
+                )
+                
+                if isinstance(parsed, dict) and parsed.get("seeking_help") is True:
+                    context_bundle["ai_help_response"] = ai_help_response
+                    context_bundle["response_type"] = "ai_help"
+            
+            except Exception:
+                # If parsing fails, we do not short-circuit to AI help
+                pass
 
         if is_backend_call_needed or seeking_help:
             follow_up = False
@@ -397,16 +412,32 @@ def safe_float(val):
 
 class AIHelper:
     def __init__(self, auth_token, logger, check_for_help_intent=False):
+        """
+        Initialize the AIHelper class.
+        Args:
+            auth_token (str): Authorization token for LLM and DB access.
+            logger: Logger instance for logging.
+            check_for_help_intent (bool): Whether to check if user is seeking help before generating help response.
+        """
         self.auth_token = auth_token
         self.logger = logger
         self.check_for_help_intent = check_for_help_intent
+        self.mongo_provider = MongoAdapter(logger)
+        self.help_md_collection = MongoCollections.AIHELP_MARKDOWN_COLLECTION.value
 
     async def process_unprofessional_query(self, schema: str, user_query: str):
+        """
+        Process a user query that may be unprofessional or inappropriate and generate a suitable response using LLM.
+        Args:
+            schema (str): The schema name for context.
+            user_query (str): The user's query string.
+        Returns:
+            str: The LLM-generated response or a default message if unavailable.
+        """
         self.logger.info("AI Help : Processing unprofessional query")
         unprofessional_query_prompt = await self._get_unprofessional_query_response_prompt(schema=schema, query=user_query)
         unprofessional_query_response = await self._call_llm_service(unprofessional_query_prompt)
         unprofessional_query_response = clean_json_response(unprofessional_query_response)
-
         # SECURITY: Validate response data extraction to prevent potential SSRF/injection
         # Using validate_response_data ensures untrusted LLM output is safely extracted
         unprofessional_query_response = validate_response_data(unprofessional_query_response, "answer", "")
@@ -415,13 +446,20 @@ class AIHelper:
             return "Unable to provide help response to this query."
 
         return unprofessional_query_response
-
+    
     async def process_query_for_help(self, schema: str, user_query: str) -> Union[str, None]:
+        """
+                Process a user query to determine if the user is seeking help and generate a help response if needed.
+                Args:
+                    schema (str): The schema name for context.
+                    user_query (str): The user's query string.
+                Returns:
+                    Union[str, None]: The help response string if applicable, otherwise None.
+                """
         if self.check_for_help_intent:
             help_intent_prompt = await self._is_user_seeking_help_prompt(schema=schema, query=user_query)
             help_intent_response = await self._call_llm_service(help_intent_prompt)
             help_intent_response = clean_json_response(help_intent_response)
-
             # SECURITY: Validate response data extraction to prevent potential SSRF/injection
             # Using validate_response_data ensures untrusted LLM output is safely extracted
             is_seeking_help = validate_response_data(help_intent_response, "seeking_help", False)
@@ -435,16 +473,22 @@ class AIHelper:
             self.logger.debug("Help Prompt", help_prompt)
             help_response = await self._call_llm_service(help_prompt)
             help_response = clean_json_response(help_response)
-
             # SECURITY: Validate response data extraction to prevent potential SSRF/injection
             # Using validate_response_data ensures untrusted LLM output is safely extracted
             help_response = validate_response_data(help_response, "answer", "")
-            return help_response
+            return help_response if help_response else "Unable to provide help response to this query."
         except Exception as e:
             self.logger.error(f"AI Help : Error in processing help response {str(e)}")
             return "Unable to provide help response to this query."
 
     async def _call_llm_service(self, llm_prompt: str) -> Dict:
+        """
+        Call the LLM service with the provided prompt and return the validated response.
+        Args:
+            llm_prompt (str): The prompt string to send to the LLM.
+        Returns:
+            Dict: The validated LLM response.
+        """
         self.logger.debug(f"AI Help : Sending the prompt to Llama: \n{llm_prompt}")
 
         # LLM invocation
@@ -460,7 +504,6 @@ class AIHelper:
         llm_response_time = time.time() - start_llm_timer
 
         self.logger.debug(f"AI Help : LLM Response Time: {llm_response_time}")
-
         # SECURITY: Validate response data extraction to prevent potential SSRF/injection
         # Using validate_response_data ensures untrusted LLM output is safely extracted
         llm_response = validate_response_data(llm_decision_raw, "response", None)
@@ -469,6 +512,14 @@ class AIHelper:
         return llm_response
 
     async def _is_user_seeking_help_prompt(self, schema: str, query: str) -> str:
+        """
+        Generate a prompt to determine if the user is seeking help based on their query.
+        Args:
+            schema (str): The schema name for context.
+            query (str): The user's query string.
+        Returns:
+            str: The formatted intent recognition prompt.
+        """
         try:
             prompt_template_manager = PromptManager(self.logger)
             prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["aihelp_user_seeking_help_prompt"])
@@ -482,12 +533,19 @@ class AIHelper:
             traceback.print_exc()
 
     async def _get_help_response_prompt(self, schema: str, query: str) -> str:
-        ai_help_file_path = "docs/aihelp.md"
-        ai_help_content = ""
-
+        """
+        Generate a help response prompt using the help markdown content and user query.
+        Args:
+            schema (str): The schema name for context.
+            query (str): The user's query string.
+        Returns:
+            str: The formatted help response prompt.
+        Raises:
+            FileNotFoundError: If the help markdown content is not found.
+        """
         try:
-            with open(ai_help_file_path, "r", encoding="utf-8") as f:
-                ai_help_content = f.read()
+            res = await self.mongo_provider.execute_query(collection_name=self.help_md_collection, query={})
+            ai_help_content = res[0]["content"]
 
             prompt_template_manager = PromptManager(self.logger)
             prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["aihelp_help_response_prompt"])
@@ -497,7 +555,7 @@ class AIHelper:
             return prompt
 
         except FileNotFoundError:
-            self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
+            self.logger.debug("FileNotFound Error: The AI Help content was not found.")
             raise
         except Exception as e:
             self.logger.info(f"AI Help : An error occurred: {e}")
@@ -505,12 +563,17 @@ class AIHelper:
             traceback.print_exc()
 
     async def _get_unprofessional_query_response_prompt(self, schema: str, query: str) -> str:
-        ai_help_file_path = "docs/aihelp.md"
-        ai_help_content = ""
-
+        """
+        Generate a prompt for handling unprofessional or inappropriate user queries.
+        Args:
+            schema (str): The schema name for context.
+            query (str): The user's query string.
+        Returns:
+            str: The formatted unprofessional query response prompt.
+        """
         try:
-            with open(ai_help_file_path, "r", encoding="utf-8") as f:
-                ai_help_content = f.read()
+            res = await self.mongo_provider.execute_query(collection_name=self.help_md_collection, query={})
+            ai_help_content = res[0]["content"]
 
             prompt_template_manager = PromptManager(self.logger)
             prompts = await prompt_template_manager.get_prompt(schema=schema, prompt_types=["aihelp_unprofessional_query_response_prompt"])
@@ -518,8 +581,26 @@ class AIHelper:
             prompt = prompt_template.format(ai_help_content=ai_help_content, query=query)
             return prompt
         except FileNotFoundError:
-            self.logger.debug(f"FileNotFound Error: The AI Help file '{ai_help_file_path}' was not found.")
+            self.logger.debug("FileNotFound Error: The AI Help content was not found.")
         except Exception as e:
             self.logger.info(f"AI Help : An error occurred: {e}")
             self.logger.error(f"Error in 'aihelp_unprofessional_query_response_prompt' prompt generation, {str(e)}")
             traceback.print_exc()
+
+    async def _read_help_markdown(self) -> str:
+        """
+        Read the help markdown content from the configured MongoDB collection.
+        Returns:
+            str: The help markdown content, or a default help message if reading fails.
+        """
+        try:
+            res = await self.mongo_provider.execute_query(collection_name=self.help_md_collection, query={})
+            return res[0]["content"]
+        except Exception as e:
+            self.logger.error(f"Failed to read help guide from {self.help_md_collection}: {e}")
+
+            return (
+                "Supported: definitions, data/dashboard retrieval, and calculations. "
+                "Include a clear metric (e.g., Net Revenue), optional filters (year, region, BU), "
+                "and keep metrics to 1–3. Ask: 'What metrics are available in [Schema]?' if unsure."
+            )
